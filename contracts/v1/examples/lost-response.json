@@ -1,0 +1,350 @@
+{
+  "scenario": "lost-response",
+  "steps": [
+    {
+      "request": {
+        "method": "POST",
+        "path": "/api/externalnat/v1/check",
+        "body": {
+          "expectedRevision": "10",
+          "candidates": [
+            {
+              "id": "entry-a",
+              "family": "IPv4",
+              "interface": "wan",
+              "mode": "DNAT",
+              "protocol": "TCP",
+              "addressType": "Static",
+              "externalAddress": "10.40.0.2",
+              "externalPort": 8443,
+              "targetAddress": "10.50.0.10",
+              "targetPort": 443,
+              "addressPolicy": "AllowPrivate"
+            }
+          ]
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "apiVersion": "v1",
+          "revision": "10",
+          "results": [
+            {
+              "id": "entry-a",
+              "decision": "Allow",
+              "reason": null
+            }
+          ]
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "path": "/api/externalnat/v1/apply",
+        "body": {
+          "expectedRevision": "10",
+          "upsert": [
+            {
+              "intent": "Create",
+              "entry": {
+                "id": "entry-a",
+                "family": "IPv4",
+                "interface": "wan",
+                "mode": "DNAT",
+                "protocol": "TCP",
+                "addressType": "Static",
+                "externalAddress": "10.40.0.2",
+                "externalPort": 8443,
+                "targetAddress": "10.50.0.10",
+                "targetPort": 443,
+                "addressPolicy": "AllowPrivate"
+              }
+            }
+          ],
+          "delete": []
+        }
+      },
+      "response": null,
+      "transport": "ResponseLost"
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/api/externalnat/v1/observe"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "apiVersion": "v1",
+          "revision": "12",
+          "changeToken": "c12",
+          "protection": {
+            "complete": true,
+            "emergencyDisabled": false,
+            "retiring": false,
+            "incidents": []
+          },
+          "coverage": {
+            "declarations": true,
+            "commits": true,
+            "runtime": true,
+            "pending": true,
+            "conflicts": true,
+            "reasons": []
+          },
+          "hooks": {
+            "rdr": {
+              "anchor": "externalnat",
+              "placement": "Tail",
+              "count": 1,
+              "order": "Match"
+            },
+            "filter": {
+              "anchor": "externalnat",
+              "placement": "Tail",
+              "count": 1,
+              "order": "Match"
+            }
+          },
+          "entries": [
+            {
+              "entry": {
+                "id": "entry-a",
+                "family": "IPv4",
+                "interface": "wan",
+                "mode": "DNAT",
+                "protocol": "TCP",
+                "addressType": "Static",
+                "externalAddress": "10.40.0.2",
+                "externalPort": 8443,
+                "targetAddress": "10.50.0.10",
+                "targetPort": 443
+              },
+              "phase": "Committed",
+              "reasons": [],
+              "entryVersion": "e11",
+              "baseRevision": "10",
+              "commit": {
+                "entryVersion": "e11",
+                "result": "Succeeded",
+                "appliedAt": "2026-12-24T10:00:00Z"
+              },
+              "runtime": {
+                "result": "Match",
+                "checkedAt": "2026-12-24T10:00:03Z",
+                "rules": [
+                  {
+                    "kind": "Rdr",
+                    "anchor": "externalnat",
+                    "device": "vtnet0",
+                    "family": "IPv4",
+                    "direction": "In",
+                    "protocol": "TCP",
+                    "source": "any",
+                    "sourcePort": "any",
+                    "destination": "10.40.0.2",
+                    "destinationPort": 8443,
+                    "action": "Rdr",
+                    "translation": {
+                      "address": "10.50.0.10",
+                      "port": 443
+                    },
+                    "tag": "en_a",
+                    "tagged": null,
+                    "quick": null,
+                    "state": null,
+                    "replyTo": null,
+                    "label": null
+                  },
+                  {
+                    "kind": "Filter",
+                    "anchor": "externalnat",
+                    "device": "vtnet0",
+                    "family": "IPv4",
+                    "direction": "In",
+                    "protocol": "TCP",
+                    "source": "any",
+                    "sourcePort": "any",
+                    "destination": "10.50.0.10",
+                    "destinationPort": 443,
+                    "action": "Pass",
+                    "translation": null,
+                    "tag": null,
+                    "tagged": "en_a",
+                    "quick": true,
+                    "state": "keep state",
+                    "replyTo": null,
+                    "label": "en_a"
+                  }
+                ]
+              },
+              "deviations": []
+            }
+          ],
+          "risks": [],
+          "conflicts": []
+        }
+      }
+    },
+    {
+      "actor": "device-test",
+      "request": {
+        "method": "POST",
+        "path": "/api/externalnat/v1/apply",
+        "body": {
+          "expectedRevision": "10",
+          "upsert": [
+            {
+              "intent": "Create",
+              "entry": {
+                "id": "entry-a",
+                "family": "IPv4",
+                "interface": "wan",
+                "mode": "DNAT",
+                "protocol": "TCP",
+                "addressType": "Static",
+                "externalAddress": "10.40.0.2",
+                "externalPort": 8443,
+                "targetAddress": "10.50.0.10",
+                "targetPort": 443,
+                "addressPolicy": "AllowPrivate"
+              }
+            }
+          ],
+          "delete": []
+        }
+      },
+      "response": {
+        "status": 409,
+        "body": {
+          "apiVersion": "v1",
+          "revision": "12",
+          "error": {
+            "code": "RevisionConflict"
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/api/externalnat/v1/observe"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "apiVersion": "v1",
+          "revision": "12",
+          "changeToken": "c12",
+          "protection": {
+            "complete": true,
+            "emergencyDisabled": false,
+            "retiring": false,
+            "incidents": []
+          },
+          "coverage": {
+            "declarations": true,
+            "commits": true,
+            "runtime": true,
+            "pending": true,
+            "conflicts": true,
+            "reasons": []
+          },
+          "hooks": {
+            "rdr": {
+              "anchor": "externalnat",
+              "placement": "Tail",
+              "count": 1,
+              "order": "Match"
+            },
+            "filter": {
+              "anchor": "externalnat",
+              "placement": "Tail",
+              "count": 1,
+              "order": "Match"
+            }
+          },
+          "entries": [
+            {
+              "entry": {
+                "id": "entry-a",
+                "family": "IPv4",
+                "interface": "wan",
+                "mode": "DNAT",
+                "protocol": "TCP",
+                "addressType": "Static",
+                "externalAddress": "10.40.0.2",
+                "externalPort": 8443,
+                "targetAddress": "10.50.0.10",
+                "targetPort": 443
+              },
+              "phase": "Committed",
+              "reasons": [],
+              "entryVersion": "e11",
+              "baseRevision": "10",
+              "commit": {
+                "entryVersion": "e11",
+                "result": "Succeeded",
+                "appliedAt": "2026-12-24T10:00:00Z"
+              },
+              "runtime": {
+                "result": "Match",
+                "checkedAt": "2026-12-24T10:00:08Z",
+                "rules": [
+                  {
+                    "kind": "Rdr",
+                    "anchor": "externalnat",
+                    "device": "vtnet0",
+                    "family": "IPv4",
+                    "direction": "In",
+                    "protocol": "TCP",
+                    "source": "any",
+                    "sourcePort": "any",
+                    "destination": "10.40.0.2",
+                    "destinationPort": 8443,
+                    "action": "Rdr",
+                    "translation": {
+                      "address": "10.50.0.10",
+                      "port": 443
+                    },
+                    "tag": "en_a",
+                    "tagged": null,
+                    "quick": null,
+                    "state": null,
+                    "replyTo": null,
+                    "label": null
+                  },
+                  {
+                    "kind": "Filter",
+                    "anchor": "externalnat",
+                    "device": "vtnet0",
+                    "family": "IPv4",
+                    "direction": "In",
+                    "protocol": "TCP",
+                    "source": "any",
+                    "sourcePort": "any",
+                    "destination": "10.50.0.10",
+                    "destinationPort": 443,
+                    "action": "Pass",
+                    "translation": null,
+                    "tag": null,
+                    "tagged": "en_a",
+                    "quick": true,
+                    "state": "keep state",
+                    "replyTo": null,
+                    "label": "en_a"
+                  }
+                ]
+              },
+              "deviations": []
+            }
+          ],
+          "risks": [],
+          "conflicts": []
+        }
+      }
+    }
+  ]
+}

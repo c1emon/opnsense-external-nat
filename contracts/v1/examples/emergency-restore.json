@@ -1,0 +1,366 @@
+{
+  "scenario": "emergency-restore",
+  "steps": [
+    {
+      "request": {"method": "GET", "path": "/api/externalnat/v1/status"},
+      "response": {
+        "status": 200,
+        "body": {
+          "apiVersion": "v1",
+          "revision": "13",
+          "changeToken": "c13",
+          "health": "Degraded",
+          "reasons": ["EmergencyDisabled"],
+          "lastInspectionAt": "2026-12-24T10:00:12Z",
+          "lastAccessAt": "2026-12-24T10:00:12Z",
+          "capacity": {"used": 1, "limit": 8},
+          "protection": {"complete": true, "emergencyDisabled": true, "retiring": false, "incidents": []}
+        }
+      }
+    },
+    {
+      "request": {"method": "GET", "path": "/api/externalnat/v1/observe"},
+      "response": {
+        "status": 200,
+        "body": {
+          "apiVersion": "v1",
+          "revision": "14",
+          "changeToken": "c14",
+          "protection": {"complete": true, "emergencyDisabled": false, "retiring": false, "incidents": []},
+          "coverage": {"declarations": true, "commits": true, "runtime": true, "pending": true, "conflicts": true, "reasons": []},
+          "hooks": {
+            "rdr": {"anchor": "externalnat", "placement": "Tail", "count": 1, "order": "Match"},
+            "filter": {"anchor": "externalnat", "placement": "Tail", "count": 1, "order": "Match"}
+          },
+          "entries": [
+            {
+              "entry": {
+                "id": "entry-a",
+                "family": "IPv4",
+                "interface": "wan",
+                "mode": "DNAT",
+                "protocol": "TCP",
+                "addressType": "Static",
+                "externalAddress": "10.40.0.2",
+                "externalPort": 8443,
+                "targetAddress": "10.50.0.10",
+                "targetPort": 443
+              },
+              "phase": "Stopped",
+              "reasons": ["RecoveryBlocked"],
+              "entryVersion": "e11",
+              "baseRevision": "10",
+              "commit": {"entryVersion": "e11", "result": "Succeeded", "appliedAt": "2026-12-24T10:00:00Z"},
+              "runtime": {"result": "Missing", "checkedAt": "2026-12-24T10:00:20Z", "rules": []},
+              "deviations": []
+            }
+          ],
+          "risks": [],
+          "conflicts": []
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "path": "/api/externalnat/v1/apply",
+        "body": {
+          "expectedRevision": "14",
+          "upsert": [
+            {
+              "intent": "Create",
+              "entry": {
+                "id": "entry-a",
+                "family": "IPv4",
+                "interface": "wan",
+                "mode": "DNAT",
+                "protocol": "TCP",
+                "addressType": "Static",
+                "externalAddress": "10.40.0.2",
+                "externalPort": 8443,
+                "targetAddress": "10.50.0.10",
+                "targetPort": 443,
+                "addressPolicy": "AllowPrivate"
+              }
+            }
+          ],
+          "delete": []
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "apiVersion": "v1",
+          "revision": "14",
+          "results": [
+            {
+              "id": "entry-a",
+              "operation": "Create",
+              "outcome": "Unchanged",
+              "entryVersion": "e11",
+              "appliedAt": "2026-12-24T10:00:00Z",
+              "reason": "Stopped",
+              "effects": []
+            }
+          ],
+          "risks": []
+        }
+      },
+      "actor": "device-test"
+    },
+    {
+      "request": {
+        "method": "POST",
+        "path": "/api/externalnat/v1/apply",
+        "body": {
+          "expectedRevision": "14",
+          "upsert": [
+            {
+              "intent": "Restore",
+              "entry": {
+                "id": "entry-a",
+                "family": "IPv4",
+                "interface": "wan",
+                "mode": "DNAT",
+                "protocol": "TCP",
+                "addressType": "Static",
+                "externalAddress": "10.40.0.2",
+                "externalPort": 8443,
+                "targetAddress": "10.50.0.10",
+                "targetPort": 443,
+                "addressPolicy": "AllowPrivate"
+              }
+            }
+          ],
+          "delete": []
+        }
+      },
+      "response": null,
+      "transport": "ResponseLost"
+    },
+    {
+      "request": {"method": "GET", "path": "/api/externalnat/v1/observe"},
+      "response": {
+        "status": 200,
+        "body": {
+          "apiVersion": "v1",
+          "revision": "16",
+          "changeToken": "c16",
+          "protection": {"complete": true, "emergencyDisabled": false, "retiring": false, "incidents": []},
+          "coverage": {"declarations": true, "commits": true, "runtime": true, "pending": true, "conflicts": true, "reasons": []},
+          "hooks": {
+            "rdr": {"anchor": "externalnat", "placement": "Tail", "count": 1, "order": "Match"},
+            "filter": {"anchor": "externalnat", "placement": "Tail", "count": 1, "order": "Match"}
+          },
+          "entries": [
+            {
+              "entry": {
+                "id": "entry-a",
+                "family": "IPv4",
+                "interface": "wan",
+                "mode": "DNAT",
+                "protocol": "TCP",
+                "addressType": "Static",
+                "externalAddress": "10.40.0.2",
+                "externalPort": 8443,
+                "targetAddress": "10.50.0.10",
+                "targetPort": 443
+              },
+              "phase": "Pending",
+              "reasons": ["RecoveryBlocked", "SaveFailed"],
+              "entryVersion": "e15",
+              "baseRevision": "14",
+              "commit": {"entryVersion": "e15", "result": "Failed", "appliedAt": null},
+              "runtime": {"result": "Missing", "checkedAt": "2026-12-24T10:00:27Z", "rules": []},
+              "deviations": []
+            }
+          ],
+          "risks": [],
+          "conflicts": []
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "path": "/api/externalnat/v1/apply",
+        "body": {
+          "expectedRevision": "16",
+          "upsert": [
+            {
+              "intent": "Retry",
+              "entry": {
+                "id": "entry-a",
+                "family": "IPv4",
+                "interface": "wan",
+                "mode": "DNAT",
+                "protocol": "TCP",
+                "addressType": "Static",
+                "externalAddress": "10.40.0.2",
+                "externalPort": 8443,
+                "targetAddress": "10.50.0.10",
+                "targetPort": 443,
+                "addressPolicy": "AllowPrivate"
+              }
+            }
+          ],
+          "delete": []
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "apiVersion": "v1",
+          "revision": "16",
+          "results": [
+            {
+              "id": "entry-a",
+              "operation": "Retry",
+              "outcome": "Rejected",
+              "entryVersion": null,
+              "appliedAt": null,
+              "reason": "RecoveryBlocked",
+              "effects": []
+            }
+          ],
+          "risks": []
+        }
+      },
+      "actor": "device-test"
+    },
+    {
+      "request": {
+        "method": "POST",
+        "path": "/api/externalnat/v1/apply",
+        "body": {
+          "expectedRevision": "16",
+          "upsert": [
+            {
+              "intent": "Restore",
+              "entry": {
+                "id": "entry-a",
+                "family": "IPv4",
+                "interface": "wan",
+                "mode": "DNAT",
+                "protocol": "TCP",
+                "addressType": "Static",
+                "externalAddress": "10.40.0.2",
+                "externalPort": 8443,
+                "targetAddress": "10.50.0.10",
+                "targetPort": 443,
+                "addressPolicy": "AllowPrivate"
+              }
+            }
+          ],
+          "delete": []
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "apiVersion": "v1",
+          "revision": "18",
+          "results": [
+            {
+              "id": "entry-a",
+              "operation": "Restore",
+              "outcome": "Committed",
+              "entryVersion": "e17",
+              "appliedAt": "2026-12-24T10:00:30Z",
+              "reason": null,
+              "effects": ["PendingSaved", "AnchorLoaded", "CommitSaved", "RevisionAdvanced"]
+            }
+          ],
+          "risks": []
+        }
+      }
+    },
+    {
+      "request": {"method": "GET", "path": "/api/externalnat/v1/observe"},
+      "response": {
+        "status": 200,
+        "body": {
+          "apiVersion": "v1",
+          "revision": "18",
+          "changeToken": "c18",
+          "protection": {"complete": true, "emergencyDisabled": false, "retiring": false, "incidents": []},
+          "coverage": {"declarations": true, "commits": true, "runtime": true, "pending": true, "conflicts": true, "reasons": []},
+          "hooks": {
+            "rdr": {"anchor": "externalnat", "placement": "Tail", "count": 1, "order": "Match"},
+            "filter": {"anchor": "externalnat", "placement": "Tail", "count": 1, "order": "Match"}
+          },
+          "entries": [
+            {
+              "entry": {
+                "id": "entry-a",
+                "family": "IPv4",
+                "interface": "wan",
+                "mode": "DNAT",
+                "protocol": "TCP",
+                "addressType": "Static",
+                "externalAddress": "10.40.0.2",
+                "externalPort": 8443,
+                "targetAddress": "10.50.0.10",
+                "targetPort": 443
+              },
+              "phase": "Committed",
+              "reasons": [],
+              "entryVersion": "e17",
+              "baseRevision": "16",
+              "commit": {"entryVersion": "e17", "result": "Succeeded", "appliedAt": "2026-12-24T10:00:30Z"},
+              "runtime": {
+                "result": "Match",
+                "checkedAt": "2026-12-24T10:00:31Z",
+                "rules": [
+                  {
+                    "kind": "Rdr",
+                    "anchor": "externalnat",
+                    "device": "vtnet0",
+                    "family": "IPv4",
+                    "direction": "In",
+                    "protocol": "TCP",
+                    "source": "any",
+                    "sourcePort": "any",
+                    "destination": "10.40.0.2",
+                    "destinationPort": 8443,
+                    "action": "Rdr",
+                    "translation": {"address": "10.50.0.10", "port": 443},
+                    "tag": "en_a",
+                    "tagged": null,
+                    "quick": null,
+                    "state": null,
+                    "replyTo": null,
+                    "label": null
+                  },
+                  {
+                    "kind": "Filter",
+                    "anchor": "externalnat",
+                    "device": "vtnet0",
+                    "family": "IPv4",
+                    "direction": "In",
+                    "protocol": "TCP",
+                    "source": "any",
+                    "sourcePort": "any",
+                    "destination": "10.50.0.10",
+                    "destinationPort": 443,
+                    "action": "Pass",
+                    "translation": null,
+                    "tag": null,
+                    "tagged": "en_a",
+                    "quick": true,
+                    "state": "keep state",
+                    "replyTo": null,
+                    "label": "en_a"
+                  }
+                ]
+              },
+              "deviations": []
+            }
+          ],
+          "risks": [],
+          "conflicts": []
+        }
+      }
+    }
+  ]
+}
