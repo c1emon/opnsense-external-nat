@@ -53,7 +53,8 @@ final class RuntimeReader
             return true;
         }
         $records = (new StateStore())->mappings()['records'];
-        $owned = array_filter($records, static fn($row) => $row['phase'] === 'Active' && $row['result'] === 'Succeeded' && !$row['withdraw']);
+        $owned = array_filter($records, static fn($row) => $row['phase'] === 'Active' && $row['result'] === 'Succeeded'
+            && !$row['withdraw'] && !$row['confirming']);
         $pairs = StaticAnchor::reconcile($owned, [
             'stable' => true, 'children' => [], 'hooks' => true, 'nat' => [],
             'rdrRules' => PfObservation::lines($nat), 'filterRules' => PfObservation::lines($filter),

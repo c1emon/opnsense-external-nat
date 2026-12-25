@@ -23,9 +23,12 @@ try {
     } elseif ($argc === 2 && $argv[1] === 'status') {
         $data = Snapshot::local($store);
         $confirmed = [
+            'rollbackId' => $data['rollbackId'],
             'apiVersion' => 'v1', 'revision' => $data['revision'], 'interface' => $data['interface'],
             'registerAnchors' => $data['registerAnchors'], 'limits' => Snapshot::limits($data),
         ] + Snapshot::capabilities($data) + Snapshot::status($data);
+    } elseif ($argc === 4 && $argv[1] === 'acknowledge-rollback') {
+        $confirmed = (new MappingService($store))->acknowledgeRollback($argv[2], $argv[3]);
     } elseif ($argc === 2 && $argv[1] === 'mappings') {
         $confirmed = (new MappingService($store))->execute('mappings', (object)[]);
     } elseif ($argc === 2 && $argv[1] === 'export') {

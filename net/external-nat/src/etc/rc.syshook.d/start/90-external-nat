@@ -1,0 +1,21 @@
+#!/usr/local/bin/php
+<?php
+
+use Clemon\ExternalNat\MappingService;
+use Clemon\ExternalNat\StateStore;
+
+try {
+    foreach (['MappingRequest', 'MappingService', 'StateStore', 'StaticPolicy', 'StaticAnchor',
+              'InterfaceFacts', 'RuntimeReader', 'DnatConflict', 'PfObservation'] as $class) {
+        require_once "/usr/local/opnsense/mvc/app/library/Clemon/ExternalNat/$class.php";
+    }
+    $store = new StateStore();
+    $store->recoverStorage();
+    $result = (new MappingService($store))->execute('recover', (object)[]);
+    if ($result['risks']) {
+        throw new RuntimeException();
+    }
+} catch (Throwable) {
+    syslog(LOG_CRIT, 'External NAT startup reconciliation incomplete. Check storage and firewall registration.');
+    exit(1);
+}

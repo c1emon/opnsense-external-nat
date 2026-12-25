@@ -5,6 +5,8 @@ namespace Clemon\ExternalNat;
 use RuntimeException;
 use SQLite3;
 
+require_once __DIR__ . '/RestoreAudit.php';
+
 /** Local authority. No fallback to XML or to an empty database. */
 final class StateStore
 {
@@ -18,6 +20,9 @@ final class StateStore
             register_anchors INTEGER NOT NULL CHECK (register_anchors IN (0, 1))
         ) STRICT',
         'authorization' => 'CREATE TABLE authorization (id INTEGER PRIMARY KEY CHECK (id = 1), rules TEXT NOT NULL) STRICT',
+        'protection' => 'CREATE TABLE protection (
+            id INTEGER PRIMARY KEY CHECK (id = 1), incidents TEXT NOT NULL, audit TEXT, rollback_id TEXT
+        ) STRICT',
         'declarations' => 'CREATE TABLE declarations (
             mapping_id TEXT PRIMARY KEY, mapping_version INTEGER NOT NULL,
             endpoint_version INTEGER, payload TEXT NOT NULL, UNIQUE(mapping_id, mapping_version)
@@ -92,7 +97,8 @@ final class StateStore
                 }
                 $db->exec("INSERT INTO gateway VALUES (1, 0, 'wan', 0, 0, 0)");
                 $db->exec("INSERT INTO authorization VALUES (1, '[]')");
-                $db->exec('PRAGMA user_version = 5');
+                $db->exec("INSERT INTO protection VALUES (1, '[]', NULL, NULL)");
+                $db->exec('PRAGMA user_version = 6');
                 $db->exec('COMMIT');
             } finally {
                 $db->close();
@@ -108,7 +114,7 @@ final class StateStore
 
     private function readGateway(SQLite3 $db): array
     {
-        if ($db->querySingle('PRAGMA user_version') !== 5 || $db->querySingle('PRAGMA quick_check(1)') !== 'ok') {
+        if ($db->querySingle('PRAGMA user_version') !== 6 || $db->querySingle('PRAGMA quick_check(1)') !== 'ok') {
             throw new RuntimeException('Invalid state database');
         }
         foreach (self::TABLES as $name => $ddl) {
@@ -129,7 +135,53 @@ final class StateStore
         ];
         $config['rules'] = json_decode($rules, false, 10, JSON_THROW_ON_ERROR);
         $config = StaticPolicy::decoded($config);
-        return $config + ['registerAnchors' => (bool)$row['register_anchors']];
+        $protection = $db->querySingle('SELECT * FROM protection WHERE id=1', true);
+        $incidents = json_decode($protection['incidents'] ?? '', true, 12, JSON_THROW_ON_ERROR);
+        if (!is_array($incidents)
+            || ($protection['audit'] !== null && !preg_match('/^[a-f0-9]{64}$/D', $protection['audit']))
+            || ($protection['rollback_id'] !== null && (!$protection['audit']
+                || !preg_match('/^[a-f0-9]{32}$/D', $protection['rollback_id'])))) {
+            throw new RuntimeException('Missing protection');
+        }
+        self::publicIncidents($incidents);
+        return $config + ['registerAnchors' => (bool)$row['register_anchors'], 'incidents' => $incidents,
+            'audit' => $protection['audit'], 'rollbackId' => $protection['rollback_id']];
+    }
+
+    public static function publicIncidents(array $incidents): array
+    {
+        $result = [];
+        foreach ($incidents as $id => $event) {
+            if (!preg_match('/^[a-f0-9]{32}$/D', $id)
+                || !in_array($event['reason'] ?? null, ['PortViolation', 'IsolationViolation'], true)
+                || !MappingRequest::id($event['mappingId'] ?? null)
+                || !self::version($event['mappingVersion'] ?? null) || !self::version($event['endpointVersion'] ?? null)
+                || empty($event['expected']) || empty($event['observed'])) {
+                throw new RuntimeException('Invalid incident');
+            }
+            $result[] = ['eventId' => $id, 'reason' => $event['reason'], 'mappingIds' => [$event['mappingId']]];
+        }
+        return $result;
+    }
+
+    public static function markers($lock): array
+    {
+        $raw = stream_get_contents($lock, -1, 0);
+        return $raw === '' ? [] : json_decode($raw, true, 16, JSON_THROW_ON_ERROR);
+    }
+
+    /** Before firewall generation, let SQLite roll back a hot journal under its own locks. */
+    public function recoverStorage(): array
+    {
+        return $this->locked(function () {
+            $db = $this->open(SQLITE3_OPEN_READWRITE);
+            try {
+                $this->readGateway($db);
+            } finally {
+                $db->close();
+            }
+            return $this->mappings();
+        });
     }
 
     public function snapshot(): array
@@ -168,6 +220,8 @@ final class StateStore
             || !in_array($row['phase'] ?? null, ['Active', 'Paused', 'Stopped', 'Deleting'], true)
             || !array_key_exists('reason', $row) || ($row['reason'] !== null && !is_string($row['reason']))
             || ($row['phase'] === 'Stopped' && !$row['reason'])
+            || !is_bool($row['confirming'] ?? null)
+            || ($row['confirming'] && $row['result'] !== 'Succeeded')
             || !is_bool($row['withdraw'] ?? null) || !is_array($row['deviations'] ?? null)
             || !array_is_list($row['deviations']) || array_diff_key(self::ATTEMPT, $row)) {
             throw new RuntimeException('Invalid declaration');
@@ -246,6 +300,15 @@ final class StateStore
             $stmt = $db->prepare('UPDATE authorization SET rules=?');
             $stmt->bindValue(1, json_encode($state['rules'], JSON_THROW_ON_ERROR), SQLITE3_TEXT);
             $stmt->execute()->finalize();
+            if (array_diff_key($current['incidents'], $state['incidents'])) {
+                throw new RuntimeException('Cannot remove incidents');
+            }
+            self::publicIncidents($state['incidents']);
+            $stmt = $db->prepare('UPDATE protection SET incidents=?, audit=?, rollback_id=?');
+            $stmt->bindValue(1, json_encode($state['incidents'], JSON_THROW_ON_ERROR), SQLITE3_TEXT);
+            $stmt->bindValue(2, $state['audit'], $state['audit'] === null ? SQLITE3_NULL : SQLITE3_TEXT);
+            $stmt->bindValue(3, $state['rollbackId'], $state['rollbackId'] === null ? SQLITE3_NULL : SQLITE3_TEXT);
+            $stmt->execute()->finalize();
             $db->exec('DELETE FROM attempts');
             $db->exec('DELETE FROM declarations');
             $logical = $db->prepare('INSERT INTO declarations (mapping_id, mapping_version, payload, endpoint_version) VALUES(?, ?, ?, ?)');
@@ -280,12 +343,32 @@ final class StateStore
 
     public function enableAnchors(string $revision): array
     {
-        return $this->locked(function () use ($revision) {
+        return $this->locked(function ($lock) use ($revision) {
             $state = $this->mappings();
             if ($state['revision'] !== $revision) {
                 throw new RuntimeException('Stale revision');
             }
             if (!$state['registerAnchors']) {
+                if (self::markers($lock)) {
+                    throw new RuntimeException('Unresolved protection');
+                }
+                $signal = RestoreAudit::latest();
+                if ($signal && $signal !== $state['audit']) {
+                    $restriction = ['rollbackId' => bin2hex(random_bytes(16)), 'audit' => $signal];
+                    syslog(LOG_CRIT, 'External NAT detected configuration restore. Isolate and review gateway.');
+                    try {
+                        $state = $this->saveMappings(array_replace($state, $restriction));
+                    } catch (\Throwable $error) {
+                        $raw = json_encode(['rollback' => $restriction], JSON_THROW_ON_ERROR);
+                        if (!rewind($lock) || fwrite($lock, $raw) !== strlen($raw) || !fflush($lock)) {
+                            syslog(LOG_CRIT, 'External NAT cannot share protection. Isolate immediately.');
+                        }
+                        throw $error;
+                    }
+                }
+                if ($state['rollbackId'] || $state['incidents']) {
+                    throw new RuntimeException('Gateway protected');
+                }
                 $state['registerAnchors'] = true;
                 $this->saveMappings($state);
             }

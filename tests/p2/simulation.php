@@ -49,6 +49,7 @@ class StaticAnchor
     public static array $nat = [];
     public static ?array $natAfterLoad = null;
     public static int $writes = 0;
+    public static array $modified = [];
 
     public static function read(array $records): array
     {
@@ -58,6 +59,11 @@ class StaticAnchor
                 continue;
             }
             $entry = $row['entry'];
+            if (isset(self::$modified[$key])) {
+                $reports[$key] = ['conflict' => 'Clear', 'reasons' => [],
+                    'runtime' => ['result' => 'Different', 'checkedAt' => gmdate('c'), 'rules' => self::$modified[$key]]];
+                continue;
+            }
             $match = (self::$live[$key] ?? null) === $row['endpointVersion'];
             if ($match) {
                 $live[$key] = $row;
@@ -74,6 +80,7 @@ class StaticAnchor
     {
         verify(is_resource($lock));
         self::$writes++;
+        self::$modified = [];
         if (self::$natAfterLoad !== null) {
             self::$nat = self::$natAfterLoad;
             self::$natAfterLoad = null;

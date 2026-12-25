@@ -87,7 +87,7 @@ $state = $store->mappings();
 $state['records']['@m-a'] = [
     'entry' => (array)$item, 'baseRevision' => '1', 'mappingVersion' => '2',
     'phase' => 'Active', 'reason' => 'CapacityExceeded', 'withdraw' => false, 'deviations' => [],
-    'endpointVersion' => null, 'device' => null, 'result' => null, 'appliedAt' => null,
+    'confirming' => false, 'endpointVersion' => null, 'device' => null, 'result' => null, 'appliedAt' => null,
 ];
 $state = $store->locked(fn() => $store->saveMappings($state));
 $config = StateStore::configuration($state);

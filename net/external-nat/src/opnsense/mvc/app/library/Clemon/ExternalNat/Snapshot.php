@@ -8,12 +8,15 @@ final class Snapshot
 {
     public static function local(StateStore $store): array
     {
-        $state = $store->mappings();
+        [$state, $pending] = $store->locked(static fn($lock) => [$store->mappings(), StateStore::markers($lock)]);
         $data = [
             'revision' => $state['revision'], 'maxMappings' => $state['maxMappings'],
             'maxEndpoints' => $state['maxEndpoints'], 'registerAnchors' => $state['registerAnchors'],
             'interface' => $state['interface'], 'authorized' => in_array(true, array_column($state['rules'], 'enabled'), true),
             'usage' => StaticAllocation::usage($state['records']),
+            'incidents' => StateStore::publicIncidents($state['incidents'] + ($pending['incidents'] ?? [])),
+            'saveFailed' => (bool)$pending,
+            'rollbackId' => $pending['rollback']['rollbackId'] ?? $state['rollbackId'],
         ];
         foreach (['core' => 'platformVersion', 'external-nat' => 'pluginVersion'] as $product => $field) {
             $raw = @file_get_contents('/usr/local/opnsense/version/' . $product);
@@ -49,8 +52,11 @@ final class Snapshot
     public static function status(array $data): array
     {
         return [
-            'changeToken' => null, 'health' => 'Unknown', 'usage' => $data['usage'],
-            'protection' => ['complete' => false, 'emergencyDisabled' => null, 'retiring' => null, 'incidents' => []],
+            'changeToken' => null, 'health' => !empty($data['saveFailed']) || !empty($data['incidents'])
+                || !empty($data['rollbackId']) ? 'Degraded' : 'Unknown',
+            'usage' => $data['usage'],
+            'protection' => ['complete' => false, 'emergencyDisabled' => null, 'retiring' => null,
+                'incidents' => $data['incidents'] ?? []],
         ];
     }
 

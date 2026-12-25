@@ -70,13 +70,21 @@ final class StaticAnchor
         return compact('live', 'reports', 'complete');
     }
 
-    public static function read(array $records): array
+    public static function read(array $records, bool $cleanup = false): array
     {
         $sets = PfObservation::sample(RuntimeReader::pf(...));
-        if (empty($sets['hooks'])) {
+        if (!$sets || (!$sets['hooks'] && !$cleanup)) {
             throw new RuntimeException('Unverified hooks');
         }
+        // Compare the child rules independently for shrink-only operations.
+        // A missing parent never proves absence and never qualifies an opening.
+        $hooks = $sets['hooks'];
+        if (!$hooks) {
+            syslog(LOG_ERR, 'External NAT call points unavailable. Verify registration and coordinate firewall reload.');
+            $sets['hooks'] = true;
+        }
         return self::reconcile($records, $sets) + [
+            'hooks' => $hooks,
             'nat' => array_diff($sets['nat'], ['rdr-anchor "external-nat" all']),
         ];
     }

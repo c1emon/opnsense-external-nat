@@ -1,0 +1,30 @@
+<?php
+namespace Clemon\ExternalNat;
+require __DIR__ . '/../p2/common.php';
+[$store, $service] = guest();
+verify(!$store->mappings()['incidents']);
+$op = example('create-delete')[1]->request->body->upsert[0];
+configure($store, $service, ['rules' => [rule()], 'maxMappings' => 2, 'maxEndpoints' => 2]);
+applyBatch($store, $service, [$op]);
+$state = $store->mappings();
+$row = $state['records']['@m-a'];
+verify($row['result'] === 'Succeeded' && !$row['confirming']);
+$state['records']['@m-a']['confirming'] = true;
+$store->locked(fn() => $store->saveMappings($state));
+$service->execute('recover', (object)[]);
+verify($store->mappings()['records']['@m-a'] === array_replace($row, ['phase' => 'Stopped', 'reason' => 'RecoveryBlocked']));
+verify(PfObservation::emptyAnchor(RuntimeReader::pf(...)));
+applyBatch($store, $service, [], ['m-a']);
+applyBatch($store, $service, [$op]);
+$rules = $store->mappings()['records'];
+$rules['@m-a']['entry']['externalPort'] = 9443;
+$store->locked(function ($lock) use ($rules) {
+    StaticAnchor::load($rules, $lock);
+    return [];
+});
+$view = $service->execute('observe', (object)[]);
+verify($view['protection']['incidents'][0]['reason'] === 'PortViolation');
+verify($view['mappings'][0]['phase'] === 'Stopped' && PfObservation::emptyAnchor(RuntimeReader::pf(...)));
+clearLab($store, $service);
+verify(count($store->mappings()['incidents']) === 1);
+echo "Guest confirmation guard, unrequested port withdrawal and persistent incident passed\n";

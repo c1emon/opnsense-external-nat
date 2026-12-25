@@ -1,0 +1,16 @@
+#!/usr/local/bin/php
+<?php
+
+use Clemon\ExternalNat\StateStore;
+
+try {
+    foreach (['MappingRequest', 'StaticPolicy', 'StateStore'] as $class) {
+        require_once "/usr/local/opnsense/mvc/app/library/Clemon/ExternalNat/$class.php";
+    }
+    (new StateStore())->recoverStorage();
+} catch (Throwable) {
+    $message = 'External NAT storage recovery failed. Check storage and anchor registration before use.';
+    syslog(LOG_CRIT, $message);
+    fwrite(STDERR, $message . PHP_EOL);
+    exit(1);
+}
