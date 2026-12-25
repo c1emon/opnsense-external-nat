@@ -1,6 +1,6 @@
 # OPNsense 的 Gateway API v1 接入
 
-**目标修订 v1-d1 · 2026-12-25**　唯一规范为同级 Controller 仓库的 [Gateway API](../../external-nat-controller/docs/gateway-api.md) 和[共用 JSON 样例](../../external-nat-controller/contracts/gateway/v1/examples/README.md)。按同一修订联调并在发布前固定对应提交。这里仅定义 OPNsense 绑定、权限和本机实现边界。0.3.0 沿用[历史夹具](../contracts/v1/examples/README.md)，不能宣称与新协议兼容。无兼容别名或自动回退。
+**目标修订 v1-d2 · Controller `4e349b9`**　同级仓库的 [Gateway API](../../external-nat-controller/docs/gateway-api.md) 和[共用 JSON 样例](../../external-nat-controller/contracts/gateway/v1/examples/README.md)是唯一协议来源。双方联验和发布记录同一提交。线上仍用 `apiVersion: "v1"`，修订号不参与版本协商或网关 revision。本文说明 OPNsense 绑定及分阶段支持范围。不接受旧草案请求。
 
 ## 传输与权限
 
@@ -20,13 +20,32 @@
 
 原生 ACL 分离 Read、Write 和 Settings，Controller 只获前两项。Controller 不得直接操作 configd、修改设置或调用管理员强制清理。读请求不携带修复命令。原生认证、ACL 和传输层可能提前终止而无 JSON，不能据此确定是否提交。兼容、错误、退避及重查均按[共同规则](../../external-nat-controller/docs/gateway-api.md#错误与退避)。
 
-## 能力与诊断
+## 兼容等级与退避
 
-- 设备端按验证通过的补丁、族、模式、协议、地址来源及共享组合公布最终能力和限制。未验证的组合不公布。0.3.4 的静态 IPv4 TCP 私网授权只适合隔离实验，完整兼容和只清理兼容均未验证。
-- [地址查询](../../external-nat-controller/contracts/gateway/v1/examples/discovery.json)只披露获准接口和允许的候选。设备名、链路原始信息、标志、寿命及诊断留在插件。[技术设计](design.md#6-设备事件与地址事实)说明如何用本地辅助程序和 ioctl 采集。只读枚举不改变授权或触发开放。
-- 设备在本地核对两处主调用点、受管 Anchor、设备绑定、地址、转换与过滤语义及可见冲突，向 Controller 报告统一的 commit、runtime、偏差和风险。原生标签、规则清单和命令输出不进入统一协议。读取不全不等于不存在。
-- 设备管理地址范围和能力组合。静态、动态仅区分地址来源。OPNsense 首版均用精确规则。无地址的动态授权也能持久接纳，实际开放还须通过本地核实。执行边界见[正式需求](requirements.md)和[提交设计](design.md#5-提交退出与故障恢复)。
+上表列出目标路由。正式 Controller 先查已认证的 capabilities，再取[兼容等级](../../external-nat-controller/docs/gateway-api.md#兼容性与操作范围)、原生权限和实际保护条件的交集。
+
+| 兼容等级 | 允许的管理请求 |
+| --- | --- |
+| Full | 五项读取，以及有 Write 权限的 apply 和 resume |
+| CleanupOnly | 同样的五项读取，含 POST interfaces、check。写入仍需 Write，只能提交 upsert 为空且 delete 非空的纯删除。禁止混合提交和 resume |
+| Unsupported 或兼容性未知 | 仅复查 capabilities，保留未决及清理责任，不允许纯删除 |
+
+P1 的 0.3.4 固定报告 Unsupported。P2 继续按 Unsupported 规划。隔离 VM 通过受限测试探针验证子集，不能据此放开正式客户端。兼容等级不解除插件的本地保护职责。
+
+插件首版不主动限流。按[退避范围](../../external-nat-controller/docs/gateway-api.md#错误与退避)，有效 Retry-After 配合 `error.retryScope=Write` 限制 apply（含纯删除）和 resume。All、范围缺失或无法识别时限制全部请求，包括 capabilities。范围本身不指定时长。等待、重读与重算由 Controller 负责，不重放旧请求。参见[仅清理退避](../../external-nat-controller/contracts/gateway/v1/examples/cleanup-backoff.json)和[不兼容复查](../../external-nat-controller/contracts/gateway/v1/examples/unsupported.json)。
+
+## P2 设备侧目标
+
+- **capabilities 与 status**　两者均返回 limits，包含双额度和请求限制。仅 capabilities 返回当前账户的 permissions 和 profiles。后者仅公布[启用规则所覆盖的已验证组合](requirements.md#p2-本地授权规则)，P2 的 multipleExternalEntries 为空数组。status 从持久责任统计 usage，无法核实时对应值为 null。按已知事实报告 health 和 protection，未实现完整保护时 complete 为 false。status 和 observe 不能可靠提供 changeToken 时返回 null，不以 revision 代替。
+- **interfaces**　`{}` 枚举获准的接口和族，无映射或无地址也可查，无获准组合时列表为空。过滤条件中任何组合未获准或不存在，统一返回 403 LocalDenied。获准且已配置的组合采集失败仍返回 200，该项为 Unknown。确认无可用地址为 NotReady，有 Available 地址为 Ready。仅披露允许的候选、类别、状态、原因及观察时间。见[接口样例](../../external-nat-controller/contracts/gateway/v1/examples/discovery.json)，只对照已支持的部分。
+- **check**　锁内比较 expectedRevision。逐项检查本地授权和支持范围，不占位、不仲裁。每个候选 mappingId 恰好返回一项，不返回请求外 ID，按 ID 关联，顺序任意。授权未知不能当作明确拒绝来排除竞争。见[预检关联](../../external-nat-controller/contracts/gateway/v1/examples/check-association.json)。
+- **apply**　按[声明操作](design.md#远程批次)支持静态 Create、Update 和按 ID Delete。过期整批未执行返回 409。可表达的逐项拒绝、部分成功及未决结果随 200 返回，每个输入按 ID 关联一项。effects 只列本次已核实的副作用。Accepted 表示持久接纳，实际开放另查。恢复停止项的 Restore 和解除事件的 resume 留给 P4。
+- **observe**　分别报告声明、实际尝试的 commit、当前 runtime、偏差和风险。已接纳的静态声明首次因实际额度不足等待时，phase 为 Active，endpoints 为空。已知且可披露的未尝试地址及 CapacityExceeded 列入 waiting，不虚构版本。等待、暂停、停止或规则缺失均不证明清理完成。coverage 与 protection 各自说明完整程度，局部未知保留独立可信事实。
+
+设备在本地核对主调用点、专用 Anchor、设备绑定、实际规则及可见冲突。设备名、内核标志、寿命、PF 标签、原生规则和命令输出留在本机。控制台 JSON 配置与业务 Mapping 的字段各自独立，Controller 不传本地规则或能力设置。
 
 ## 联调范围
 
-M1 使用同版[创建删除](../../external-nat-controller/contracts/gateway/v1/examples/create-delete.json)、[本地拒绝](../../external-nat-controller/contracts/gateway/v1/examples/local-denial.json)、[响应丢失](../../external-nat-controller/contracts/gateway/v1/examples/lost-response.json)。请求相对路径拼接上表固定前缀。示例私网需管理员本地授权。正式字段采用 mappingId、mappingVersion 和 endpointVersion，旧预览请求和验证记录只作历史对照。0.3.4 直接使用新请求和响应结构，限静态实验的 Create、Delete 及相关读取。未实现展示字段、Update、Restore、resume、完整保护及主动巡检，compatibility 固定为 Unsupported。
+M1 使用同版[创建删除](../../external-nat-controller/contracts/gateway/v1/examples/create-delete.json)、[本地拒绝](../../external-nat-controller/contracts/gateway/v1/examples/local-denial.json)、[响应丢失](../../external-nat-controller/contracts/gateway/v1/examples/lost-response.json)。请求相对路径拼接上表固定前缀。各场景独立。[本地配置示例](design.md#p2-本地-json-配置)显式授权私网，匹配上述三组及 check-association 的预检前提。允许 m-a 和 m-c，拒绝 m-b。预检拒绝后的直接提交和丢回执后的旧版探针只用于设备对照。
+
+P1 历史实验按 v1-d1 初版 `42d4ef6` 执行，0.3.4 仅支持受限静态 Create、Delete 及相关读取。v1-d2 包含 `7c84fa3` 删除回执勘误。第二次删除已不存在的 ID 仍持久推进版本，核清后返回 Deleted、`mappingVersion: null`，effects 恰含 RevisionAdvanced 和 WithdrawalVerified。旧版检查只断言撤净标记，须补验完整集合。确认清理还要核实原身份、完整观察和风险。
