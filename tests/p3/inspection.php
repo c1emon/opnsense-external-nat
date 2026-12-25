@@ -1,0 +1,56 @@
+<?php
+namespace Clemon\ExternalNat;
+require __DIR__ . '/../p2/simulation.php';
+
+$op = example('create-delete')[1]->request->body->upsert[0];
+$inspect = fn() => (new MappingService($store))->execute('inspect', (object)[]);
+$observe = fn() => $service->execute('observe', (object)[])['changeToken'];
+$reset = fn() => $store->locked(function () use ($store) {
+    $store->hint->reset();
+    return [];
+});
+$reset();
+verify(applyBatch($store, $service, [$op])['results'][0]['outcome'] === 'Rejected');
+verify(!$inspect()['failure']);
+verify(is_string($observe()) && $observe() === $store->hint->token($store->snapshot()['revision']));
+applyBatch($store, $service, [$op]);
+$before = $store->mappings();
+$token = $observe();
+verify(is_string($token) && $store->hint->token($before['revision']) === $token);
+verify(!$inspect()['failure'] && $observe() === $token && $store->mappings() === $before && StaticAnchor::$writes === 1);
+InterfaceFacts::$addresses[] = '10.40.0.4';
+$inspect();
+array_pop(InterfaceFacts::$addresses);
+verify($observe() !== $token);
+$token = $observe();
+StaticAnchor::$readable = false;
+rejects($inspect);
+verify($store->hint->get()['failure'] && $store->hint->token($before['revision']) === null);
+StaticAnchor::$readable = true;
+verify($observe() !== $token);
+$a = $store->hint->get()['interfaces'];
+InterfaceFacts::$addresses[] = '10.40.0.5';
+$token = $observe();
+array_pop(InterfaceFacts::$addresses);
+$items = InterfaceQuery::discover($before, InterfaceFacts::current(...))['interfaces'];
+unset($items[0]['observedAt']);
+$store->locked(function () use ($store, $before, $items) {
+    $store->hint->sample($before['revision'], 'interfaces', $items);
+    return [];
+});
+verify($store->hint->get()['interfaces'] === $a && $store->hint->token($before['revision']) === null && $observe() !== $token);
+$token = $observe();
+RuntimeReader::$readable = false;
+$service->execute('check', (object)['candidates' => [$op->mapping]]);
+verify($store->hint->token($before['revision']) === null);
+verify($inspect()['failure'] && $store->hint->token($before['revision']) === null);
+RuntimeReader::$readable = true;
+verify($observe() !== $token);
+$token = $observe();
+$reset();
+$inspect();
+verify($observe() !== $token && $store->mappings() === $before);
+StaticAnchor::$nat = ['rdr on vtnet2 inet proto tcp from any to 10.40.0.2 port = 8443 -> 10.50.0.12 port 443'];
+$inspect();
+verify(!StaticAnchor::$live && $store->mappings()['records']['@m-a']['phase'] === 'Stopped');
+echo "Inspection, startup guard, stable token, reverted facts and autonomous withdrawal passed\n";

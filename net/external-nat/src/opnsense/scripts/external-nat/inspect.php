@@ -1,0 +1,64 @@
+<?php
+
+use Clemon\ExternalNat\MappingService;
+use Clemon\ExternalNat\StateStore;
+
+if (PHP_SAPI !== 'cli' || $argc !== 1) {
+    exit(1);
+}
+
+umask(0077);
+$pending = '/var/run/external-nat.pending';
+$worker = fopen('/var/run/external-nat.worker', 'c+e');
+if (!$worker || !touch($pending)) {
+    syslog(LOG_ERR, 'External NAT inspection cannot signal worker');
+    exit(1);
+}
+if (!flock($worker, LOCK_EX | LOCK_NB)) {
+    exit;
+}
+foreach (['MappingRequest', 'MappingService', 'StateStore', 'StaticPolicy', 'StaticAnchor',
+          'InterfaceFacts', 'RuntimeReader', 'DnatConflict', 'PfObservation'] as $class) {
+    require_once "/usr/local/opnsense/mvc/app/library/Clemon/ExternalNat/$class.php";
+}
+$store = new StateStore();
+$service = new MappingService($store);
+for ($round = 0; $round < 2; ++$round) {
+    // Concurrent prompts coalesce. Cron also retries after a lost prompt or an interrupted worker.
+    clearstatcache();
+    if (!file_exists($pending)) {
+        break;
+    }
+    unlink($pending);
+    try {
+        $boot = @fopen('/var/run/booting', 're');
+        if (!$boot && file_exists('/var/run/booting')) {
+            throw new RuntimeException();
+        }
+        if ($boot && !flock($boot, LOCK_SH | LOCK_NB)) {
+            exit;
+        }
+        if ($boot) {
+            fclose($boot);
+        }
+        $state = $store->recoverStorage();
+        if (!$state['registerAnchors'] && !$state['records']) {
+            exit;
+        }
+        $result = $service->execute('inspect', (object)[]);
+        if ($result['failure']) {
+            throw new RuntimeException();
+        }
+        if ($service->needsRebind()) {
+            $service->execute('rebind', (object)[]);
+        }
+    } catch (Throwable) {
+        touch($pending);
+        if (!$round) {
+            usleep(500000);
+            continue;
+        }
+        syslog(LOG_ERR, 'External NAT inspection incomplete. Check storage and actual firewall rules.');
+        exit(1);
+    }
+}

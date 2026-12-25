@@ -15,6 +15,10 @@ try {
     if ($result['risks']) {
         throw new RuntimeException();
     }
+    exec('/usr/local/sbin/configctl -d external-nat inspect >/dev/null 2>&1', $output, $code);
+    if ($code !== 0) {
+        throw new RuntimeException();
+    }
 } catch (Throwable) {
     syslog(LOG_CRIT, 'External NAT startup reconciliation incomplete. Check storage and firewall registration.');
     exit(1);

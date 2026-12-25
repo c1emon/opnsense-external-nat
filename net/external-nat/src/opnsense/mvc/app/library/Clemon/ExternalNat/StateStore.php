@@ -6,10 +6,12 @@ use RuntimeException;
 use SQLite3;
 
 require_once __DIR__ . '/RestoreAudit.php';
+require_once __DIR__ . '/RuntimeHint.php';
 
 /** Local authority. No fallback to XML or to an empty database. */
 final class StateStore
 {
+    public readonly RuntimeHint $hint;
     private const TABLES = [
         'gateway' => 'CREATE TABLE gateway (
             id INTEGER PRIMARY KEY CHECK (id = 1),
@@ -39,6 +41,7 @@ final class StateStore
         private readonly string $directory = '/usr/local/var/external-nat',
         private readonly string $lockFile = '/var/run/external-nat.lock'
     ) {
+        $this->hint = new RuntimeHint($lockFile . '.hint');
     }
 
     private function open(int $flags): SQLite3
@@ -103,6 +106,7 @@ final class StateStore
             } finally {
                 $db->close();
             }
+            $this->hint->set(['ready' => true]);
             return $this->snapshot();
         });
     }

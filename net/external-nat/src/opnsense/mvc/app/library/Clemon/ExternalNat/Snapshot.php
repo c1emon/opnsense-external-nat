@@ -8,7 +8,9 @@ final class Snapshot
 {
     public static function local(StateStore $store): array
     {
-        [$state, $pending] = $store->locked(static fn($lock) => [$store->mappings(), StateStore::markers($lock)]);
+        [$state, $pending, $hint] = $store->locked(static fn($lock) => [
+            $store->mappings(), StateStore::markers($lock), $store->hint->get(),
+        ]);
         $data = [
             'revision' => $state['revision'], 'maxMappings' => $state['maxMappings'],
             'maxEndpoints' => $state['maxEndpoints'], 'registerAnchors' => $state['registerAnchors'],
@@ -16,6 +18,8 @@ final class Snapshot
             'usage' => StaticAllocation::usage($state['records']),
             'incidents' => StateStore::publicIncidents($state['incidents'] + ($pending['incidents'] ?? [])),
             'saveFailed' => (bool)$pending,
+            'changeToken' => !$pending && ($hint['revision'] ?? null) === $state['revision'] ? ($hint['token'] ?? null) : null,
+            'inspection' => array_intersect_key($hint, array_flip(['ready', 'checkedAt', 'failure'])),
             'rollbackId' => $pending['rollback']['rollbackId'] ?? $state['rollbackId'],
         ];
         foreach (['core' => 'platformVersion', 'external-nat' => 'pluginVersion'] as $product => $field) {
@@ -52,7 +56,7 @@ final class Snapshot
     public static function status(array $data): array
     {
         return [
-            'changeToken' => null, 'health' => !empty($data['saveFailed']) || !empty($data['incidents'])
+            'changeToken' => $data['changeToken'] ?? null, 'health' => !empty($data['saveFailed']) || !empty($data['incidents'])
                 || !empty($data['rollbackId']) ? 'Degraded' : 'Unknown',
             'usage' => $data['usage'],
             'protection' => ['complete' => false, 'emergencyDisabled' => null, 'retiring' => null,

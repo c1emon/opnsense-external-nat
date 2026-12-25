@@ -24,6 +24,7 @@ try {
         $data = Snapshot::local($store);
         $confirmed = [
             'rollbackId' => $data['rollbackId'],
+            'inspection' => $data['inspection'],
             'apiVersion' => 'v1', 'revision' => $data['revision'], 'interface' => $data['interface'],
             'registerAnchors' => $data['registerAnchors'], 'limits' => Snapshot::limits($data),
         ] + Snapshot::capabilities($data) + Snapshot::status($data);

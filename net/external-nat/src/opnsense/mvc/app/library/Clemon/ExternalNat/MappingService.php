@@ -6,6 +6,7 @@ use RuntimeException;
 use Throwable;
 
 require_once __DIR__ . '/StaticAllocation.php';
+require_once __DIR__ . '/InterfaceQuery.php';
 
 /** One exact IPv4 TCP endpoint per mapping in the static lab. */
 final class MappingService
@@ -27,7 +28,7 @@ final class MappingService
         if ($signal && $signal !== $this->state['audit']) {
             $this->recoverStop(true, $signal);
         }
-        return $this->state['incidents'] || $this->state['rollbackId'];
+        return $this->state['incidents'] || $this->state['rollbackId'] || empty($this->store->hint->get()['ready']);
     }
 
     public function acknowledgeRollback(string $revision, string $event): array
@@ -61,7 +62,7 @@ final class MappingService
     {
         return $this->store->locked(function ($lock) use ($action, $body) {
             $this->lock = $lock;
-            $this->followUp = $action === 'observe';
+            $this->followUp = in_array($action, ['observe', 'inspect'], true);
             $this->halt = $this->blocked = false;
             try {
                 $this->state = $this->store->mappings();
@@ -96,6 +97,7 @@ final class MappingService
                     'apply' => $this->apply($body),
                     'rebind' => $this->rebind(),
                     'recover' => $this->recover(),
+                    'inspect' => $this->inspect(),
                 };
             }
             return ['apiVersion' => 'v1', 'revision' => $this->state['revision']] + $response;
@@ -318,6 +320,7 @@ final class MappingService
         } catch (Throwable) {
             $local = null;
         }
+        $this->store->hint->sample($this->state['revision'], 'local', $local);
         foreach ($items as $item) {
             $reason = StaticPolicy::denial($item, $this->state);
             if (!$reason && $local === null) {
@@ -704,10 +707,33 @@ final class MappingService
         if ($before !== $this->state['records']) {
             $this->saveDeclaration();
         }
-        return ['risks' => $this->risks()];
+        $risks = $this->risks();
+        if (!$risks) {
+            $this->store->hint->set(['ready' => true] + $this->store->hint->get());
+        }
+        return compact('risks');
     }
 
-    private function observe(bool $readOnly): array
+    private function inspect(): array
+    {
+        $failure = 'EvidenceIncomplete';
+        try {
+            $this->recover();
+            $view = $this->observe(true, true);
+            if ($view['changeToken'] !== null && !$view['risks']) {
+                $failure = null;
+            }
+            return ['risks' => $view['risks'], 'failure' => $failure];
+        } finally {
+            $hint = $this->store->hint->get();
+            if ($failure) {
+                $hint['token'] = null;
+            }
+            $this->store->hint->set(['checkedAt' => gmdate('c'), 'failure' => $failure] + $hint);
+        }
+    }
+
+    private function observe(bool $readOnly, bool $inspection = false): array
     {
         $pf = $facts = $local = null;
         if ($readOnly) {
@@ -725,6 +751,10 @@ final class MappingService
             try {
                 $facts = $this->withdraw();
                 $local = $facts['local'] ?? null;
+                if (!$this->state['records']) {
+                    $facts = InterfaceFacts::current($this->state['interface']);
+                    $local = RuntimeReader::localAddresses();
+                }
             } catch (Throwable) {
                 $this->blocked = true;
                 $this->state = $this->store->mappings();
@@ -732,7 +762,7 @@ final class MappingService
         }
         try {
             $pf = StaticAnchor::read($this->state['records']);
-            if (!$readOnly) {
+            if (!$readOnly || $inspection) {
                 try {
                     $this->captureIncident($pf);
                 } catch (Throwable) {
@@ -812,13 +842,31 @@ final class MappingService
             $this->blocked = true;
         }
         $complete = !$this->blocked && ($pf['complete'] ?? false);
-        return [
+        $view = [
             'changeToken' => null, 'mappings' => $mappings, 'risks' => $this->risks(),
             'protection' => ['complete' => false, 'emergencyDisabled' => null, 'retiring' => null,
                 'incidents' => StateStore::publicIncidents($this->state['incidents'] + ($pending['incidents'] ?? []))],
             'coverage' => ['declarations' => true, 'runtime' => $complete && $runtimeKnown,
                 'risks' => $complete, 'reasons' => $complete && $runtimeKnown ? [] : ['EvidenceIncomplete']],
         ];
+        $sample = $view;
+        foreach ($sample['mappings'] as &$mapping) {
+            foreach ($mapping['endpoints'] as &$endpoint) {
+                unset($endpoint['runtime']['checkedAt']);
+            }
+        }
+        unset($mapping, $endpoint);
+        if ($facts) {
+            $items = InterfaceQuery::discover($this->state, static fn() => $facts)['interfaces'];
+            unset($items[0]['observedAt']);
+            $this->store->hint->sample($this->state['revision'], 'interfaces', $items);
+        }
+        unset($facts['observedAt'], $facts['local']);
+        $this->store->hint->sample($this->state['revision'], 'local', $local);
+        $view['changeToken'] = $this->store->hint->sample($this->state['revision'], 'runtime',
+            $complete && $runtimeKnown && !$pending && $facts && $local
+                ? [$sample, $facts, $local, array_column($pf['reports'], 'conflict')] : null);
+        return $view;
     }
 
     private function result(string $id, string $operation, string $outcome, ?string $reason = null,

@@ -50,9 +50,13 @@ class StaticAnchor
     public static ?array $natAfterLoad = null;
     public static int $writes = 0;
     public static array $modified = [];
+    public static bool $readable = true;
 
     public static function read(array $records): array
     {
+        if (!self::$readable) {
+            throw new \RuntimeException('PF unavailable');
+        }
         $live = $reports = [];
         foreach ($records as $key => $row) {
             if ($row['endpointVersion'] === null) {
@@ -96,6 +100,9 @@ $store->enableAnchors('0');
 $service = new MappingService($store);
 configure($store, $service, ['maxMappings' => 4, 'maxEndpoints' => 4, 'rules' => [rule()]]);
 register_shutdown_function(static function () use ($dir) {
+    if (file_exists($dir . '.lock.hint')) {
+        unlink($dir . '.lock.hint');
+    }
     unlink($dir . '/state.sqlite');
     rmdir($dir);
     unlink($dir . '.lock');
