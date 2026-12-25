@@ -26,9 +26,9 @@ class SettingsController extends ApiControllerBase
         }
         return [
             'revision' => $settings['revision'],
-            'capacity' => (string)$settings['capacity'],
+            'capacity' => (string)$settings['maxMappings'],
             'registerAnchors' => $settings['registerAnchors'],
-            'readWan' => $settings['readWan'],
+            'readWan' => $settings['wanAuthorized'],
         ];
     }
 }

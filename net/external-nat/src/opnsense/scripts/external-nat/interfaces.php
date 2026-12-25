@@ -38,8 +38,17 @@ try {
     if ($state['revision'] !== $data['revision'] || $store->snapshot()['revision'] !== $data['revision']) {
         throw new RuntimeException();
     }
-    if ($state['readWan']) {
-        $data['allowed'] = $state['grant']['wan'] ?? null;
+    $data['allowed'] = [];
+    foreach ($data['IPv4']['addresses'] ?? [] as $address) {
+        foreach ($state['rules'] as $rule) {
+            if (\Clemon\ExternalNat\StaticPolicy::allowsAddress($rule, $address['address'])) {
+                $data['allowed'][] = $address['address'];
+                break;
+            }
+        }
+    }
+    if (isset($data['error'])) {
+        unset($data['allowed']);
     }
     echo json_encode($data, JSON_THROW_ON_ERROR), PHP_EOL;
 } catch (Throwable $error) {

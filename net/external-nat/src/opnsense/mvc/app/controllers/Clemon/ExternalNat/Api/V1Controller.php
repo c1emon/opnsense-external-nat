@@ -153,7 +153,7 @@ class V1Controller extends ApiControllerBase
         }
         $result['revision'] = $snapshot['revision'];
         $result['limits'] = [
-            'maxMappings' => $snapshot['capacity'], 'maxEndpoints' => $snapshot['capacity'],
+            'maxMappings' => $snapshot['maxMappings'], 'maxEndpoints' => $snapshot['maxEndpoints'],
             'maxBatch' => 8, 'maxRequestBytes' => MappingRequest::LIMIT,
         ];
         if ($capabilities) {
@@ -166,7 +166,7 @@ class V1Controller extends ApiControllerBase
                 'platformVersion' => $snapshot['platformVersion'],
                 'compatibility' => 'Unsupported',
                 'permissions' => $permissions,
-                'profiles' => !$snapshot['capacity'] ? [] : [[
+                'profiles' => !$snapshot['wanAuthorized'] ? [] : [[
                     'family' => 'IPv4', 'mode' => 'DNAT', 'protocol' => 'TCP',
                     'addressType' => 'Static', 'multipleExternalEntries' => [],
                 ]],

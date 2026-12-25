@@ -59,7 +59,7 @@ final class InterfaceFacts
     {
         $before = $snapshot();
         $result = ['revision' => $before['revision']];
-        if (!$before['readWan']) {
+        if (!$before['wanAuthorized']) {
             return $result + ['error' => 'LocalDenied'];
         }
 

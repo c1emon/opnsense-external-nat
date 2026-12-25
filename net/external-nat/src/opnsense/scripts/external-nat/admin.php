@@ -1,6 +1,7 @@
 <?php
 
 use Clemon\ExternalNat\StateStore;
+use Clemon\ExternalNat\MappingService;
 use Clemon\ExternalNat\StaticPolicy;
 use Clemon\ExternalNat\RuntimeReader;
 use Clemon\ExternalNat\PfObservation;
@@ -10,19 +11,25 @@ if (PHP_SAPI !== 'cli' || trim((string)shell_exec('/usr/bin/id -u')) !== '0') {
     exit(1);
 }
 
-require_once '/usr/local/opnsense/mvc/app/library/Clemon/ExternalNat/StateStore.php';
-require_once '/usr/local/opnsense/mvc/app/library/Clemon/ExternalNat/StaticPolicy.php';
-require_once '/usr/local/opnsense/mvc/app/library/Clemon/ExternalNat/MappingRequest.php';
-require_once '/usr/local/opnsense/mvc/app/library/Clemon/ExternalNat/RuntimeReader.php';
-require_once '/usr/local/opnsense/mvc/app/library/Clemon/ExternalNat/PfObservation.php';
+foreach (['MappingRequest', 'MappingService', 'StateStore', 'StaticPolicy', 'StaticAnchor',
+          'InterfaceFacts', 'RuntimeReader', 'DnatConflict', 'PfObservation'] as $class) {
+    require_once "/usr/local/opnsense/mvc/app/library/Clemon/ExternalNat/$class.php";
+}
 try {
     $store = new StateStore();
     if ($argc === 2 && $argv[1] === 'initialize-new') {
         $confirmed = $store->initialize();
-    } elseif ($argc === 6 && $argv[1] === 'allow-static') {
-        $confirmed = $store->configure($argv[2], StaticPolicy::grant($argv[3], $argv[4], $argv[5]));
-    } elseif ($argc === 3 && $argv[1] === 'deny-static') {
-        $confirmed = $store->configure($argv[2], null);
+    } elseif ($argc === 2 && $argv[1] === 'export') {
+        $confirmed = StateStore::configuration($store->mappings());
+    } elseif ($argc === 2 && in_array($argv[1], ['preflight', 'commit'], true)) {
+        try {
+            $config = StaticPolicy::parse(stream_get_contents(STDIN));
+        } catch (InvalidArgumentException | JsonException $invalid) {
+            throw new DomainException($invalid->getMessage());
+        }
+        $confirmed = (new MappingService($store))->configure($config, $argv[1] === 'preflight');
+    } elseif ($argc === 2 && $argv[1] === 'retry-withdrawals') {
+        $confirmed = (new MappingService($store))->retryWithdrawals();
     } elseif ($argc === 2 && $argv[1] === 'inspect-anchors') {
         $current = $store->snapshot();
         $empty = $current['registerAnchors'] && PfObservation::emptyAnchor(RuntimeReader::pf(...))
@@ -36,15 +43,18 @@ try {
         }
         $confirmed = match ($argv[1]) {
             'enable-anchors' => $store->enableAnchors($argv[2]),
-            'allow-wan-read', 'deny-wan-read' => $store->allowWanRead($argv[2], $argv[1] === 'allow-wan-read'),
             default => throw new InvalidArgumentException(),
         };
     } else {
-        fwrite(STDERR, "Usage: admin.php initialize-new | inspect-anchors | {enable-anchors|allow-wan-read|deny-wan-read|deny-static} <revision> | allow-static <revision> <WAN> <VIP> <external:target,...>\n");
+        fwrite(STDERR, "Usage: admin.php initialize-new | inspect-anchors | enable-anchors <revision> | export | {preflight|commit} < config.json | retry-withdrawals\n");
         exit(2);
     }
     echo json_encode($confirmed, JSON_THROW_ON_ERROR), PHP_EOL;
+    exit(empty($confirmed['risks']) ? 0 : 3);
+} catch (DomainException $error) {
+    fwrite(STDERR, "Configuration rejected: " . $error->getMessage() . "\n");
+    exit(2);
 } catch (Throwable $error) {
-    fwrite(STDERR, "Cannot confirm External NAT settings. Check storage and current revision.\n");
+    fwrite(STDERR, "Cannot confirm External NAT settings. Check storage, export and retry-withdrawals. Isolate if protection is uncertain.\n");
     exit(1);
 }

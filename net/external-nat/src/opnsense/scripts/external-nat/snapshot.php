@@ -8,6 +8,9 @@ if (PHP_SAPI !== 'cli' || $argc !== 1) {
 
 require_once '/usr/local/opnsense/mvc/app/library/Clemon/ExternalNat/StateStore.php';
 
+require_once '/usr/local/opnsense/mvc/app/library/Clemon/ExternalNat/StaticPolicy.php';
+require_once '/usr/local/opnsense/mvc/app/library/Clemon/ExternalNat/MappingRequest.php';
+
 try {
     $snapshot = (new StateStore())->snapshot();
     foreach (['core' => 'platformVersion', 'external-nat' => 'pluginVersion'] as $product => $field) {

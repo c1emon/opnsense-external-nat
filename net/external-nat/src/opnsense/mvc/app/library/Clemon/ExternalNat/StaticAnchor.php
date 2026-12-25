@@ -32,6 +32,7 @@ final class StaticAnchor
         if (!$sets['stable'] || $sets['children'] || !isset($sets['rdrRules'], $sets['filterRules'])) {
             throw new RuntimeException('Unstable or nested anchor');
         }
+        $records = array_filter($records, static fn($row) => $row['endpointVersion'] !== null);
         $complete = true;
         $tags = $pairs = $live = $reports = [];
         foreach ($records as $key => $row) {

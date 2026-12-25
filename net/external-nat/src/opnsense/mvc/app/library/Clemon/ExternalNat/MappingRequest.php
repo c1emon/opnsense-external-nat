@@ -35,14 +35,20 @@ final class MappingRequest
         return $count;
     }
 
-    public static function parse(string $action, string $raw): object
+    public static function decode(string $raw): object
     {
-        self::require(strlen($raw) <= self::LIMIT);
         $body = json_decode($raw, false, 10, JSON_THROW_ON_ERROR);
         // After JSON syntax validation only object separators remain outside string tokens.
         // A repeated key (including an escaped equivalent) was collapsed by json_decode.
         $tokens = preg_replace('~"(?:[^"\\\\]++|\\\\.)*+"~s', '', $raw);
         self::require(is_object($body) && is_string($tokens) && substr_count($tokens, ':') === self::members($body));
+        return $body;
+    }
+
+    public static function parse(string $action, string $raw): object
+    {
+        self::require(strlen($raw) <= self::LIMIT);
+        $body = self::decode($raw);
         if ($action === 'observe') {
             self::require(!(array)$body);
             return $body;

@@ -4,7 +4,7 @@
 
 首版为 OPNsense 26.7 Community Edition 提供受限的入站映射管理。本文规定插件必须实现的行为，具体支持的补丁版本和能力以隔离验证结果为准。已完成 [M1.4 静态路径隔离实验](m14-validation.md)，尚未发布。
 
-按同级 Controller [统一契约 v1-d2](../../external-nat-controller/docs/gateway-api.md)（`4e349b9`）、[业务设计](../../external-nat-controller/docs/gateway-adapter-design.md)及[验收](../../external-nat-controller/docs/acceptance.md)对齐。本文规定目标行为。P1 实验包 0.3.4 仍为 `Unsupported`，P2 设计已确定，尚未实现。
+按同级 Controller [统一契约 v1-d2](../../external-nat-controller/docs/gateway-api.md)（`4e349b9`）、[业务设计](../../external-nat-controller/docs/gateway-adapter-design.md)及[验收](../../external-nat-controller/docs/acceptance.md)对齐。本文规定目标行为。[P2.1 实验包 0.4.0](p21-validation.md) 仍为 `Unsupported`，后续目标按路线图分期实现。
 
 ## 1. 所有权与访问边界
 

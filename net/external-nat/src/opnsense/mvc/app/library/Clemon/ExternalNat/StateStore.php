@@ -8,22 +8,27 @@ use SQLite3;
 /** Local authority. No fallback to XML or to an empty database. */
 final class StateStore
 {
-    private const STATIC_TABLE = 'CREATE TABLE static_state (
-        id INTEGER PRIMARY KEY CHECK (id = 1),
-        payload TEXT NOT NULL
-    ) STRICT';
+    private const TABLES = [
+        'gateway' => 'CREATE TABLE gateway (
+            id INTEGER PRIMARY KEY CHECK (id = 1),
+            revision INTEGER NOT NULL CHECK (revision >= 0),
+            interface TEXT NOT NULL,
+            max_mappings INTEGER NOT NULL CHECK (max_mappings >= 0),
+            max_endpoints INTEGER NOT NULL CHECK (max_endpoints >= 0),
+            register_anchors INTEGER NOT NULL CHECK (register_anchors IN (0, 1))
+        ) STRICT',
+        'authorization' => 'CREATE TABLE authorization (id INTEGER PRIMARY KEY CHECK (id = 1), rules TEXT NOT NULL) STRICT',
+        'declarations' => 'CREATE TABLE declarations (
+            mapping_id TEXT PRIMARY KEY, mapping_version INTEGER NOT NULL,
+            endpoint_version INTEGER, payload TEXT NOT NULL, UNIQUE(mapping_id, mapping_version)
+        ) STRICT',
+        'attempts' => 'CREATE TABLE attempts (
+            mapping_id TEXT PRIMARY KEY, mapping_version INTEGER NOT NULL, payload TEXT NOT NULL,
+            FOREIGN KEY(mapping_id, mapping_version) REFERENCES declarations(mapping_id, mapping_version)
+        ) STRICT',
+    ];
 
-    private const GATEWAY_TABLE = 'CREATE TABLE gateway (
-        id INTEGER PRIMARY KEY CHECK (id = 1),
-        revision INTEGER NOT NULL CHECK (revision >= 0),
-        capacity INTEGER NOT NULL CHECK (capacity >= 0),
-        register_anchors INTEGER NOT NULL CHECK (register_anchors IN (0, 1))
-    ) STRICT';
-
-    private const POLICY_TABLE = 'CREATE TABLE read_policy (
-        id INTEGER PRIMARY KEY CHECK (id = 1),
-        wan INTEGER NOT NULL CHECK (wan IN (0, 1))
-    ) STRICT';
+    private const ATTEMPT = ['endpointVersion' => null, 'device' => null, 'result' => null, 'appliedAt' => null];
 
     public function __construct(
         private readonly string $directory = '/usr/local/var/external-nat',
@@ -48,23 +53,11 @@ final class StateStore
         $db = new SQLite3($file, $flags);
         $db->enableExceptions(true);
         $db->busyTimeout(500);
+        $db->exec('PRAGMA foreign_keys = ON');
         if ($flags & SQLITE3_OPEN_READWRITE) {
             $db->exec('PRAGMA synchronous = EXTRA');
         }
         return $db;
-    }
-
-    /** Serialize local writers through the independent post-commit read, including first install. */
-    private function writeAndConfirm(callable $operation): array
-    {
-        return $this->locked(function () use ($operation) {
-            $expected = $operation();
-            $confirmed = $this->snapshot();
-            if ($confirmed !== $expected) {
-                throw new RuntimeException('Unconfirmed state');
-            }
-            return $confirmed;
-        });
     }
 
     public function locked(callable $operation): array
@@ -87,72 +80,56 @@ final class StateStore
 
     public function initialize(): array
     {
-        return $this->writeAndConfirm(function () {
+        return $this->locked(function () {
             if (file_exists($this->directory) || is_link($this->directory) || !mkdir($this->directory, 0700)) {
                 throw new RuntimeException('New private directory required');
             }
             $db = $this->open(SQLITE3_OPEN_READWRITE | SQLITE3_OPEN_CREATE);
             try {
                 $db->exec('BEGIN IMMEDIATE');
-                $db->exec(self::GATEWAY_TABLE);
-                $db->exec('INSERT INTO gateway VALUES (1, 0, 0, 0)');
-                $db->exec(self::POLICY_TABLE);
-                $db->exec('INSERT INTO read_policy VALUES(1, 0)');
-                $db->exec(self::STATIC_TABLE);
-                $db->exec('INSERT INTO static_state VALUES(1, \'{"grant":null,"records":[]}\')');
-                $db->exec('PRAGMA user_version = 4');
+                foreach (self::TABLES as $ddl) {
+                    $db->exec($ddl);
+                }
+                $db->exec("INSERT INTO gateway VALUES (1, 0, 'wan', 0, 0, 0)");
+                $db->exec("INSERT INTO authorization VALUES (1, '[]')");
+                $db->exec('PRAGMA user_version = 5');
                 $db->exec('COMMIT');
-                return ['revision' => '0', 'capacity' => 0, 'registerAnchors' => false, 'readWan' => false];
             } finally {
                 $db->close();
             }
+            return $this->snapshot();
         });
+    }
+
+    public static function configuration(array $state): array
+    {
+        return array_intersect_key($state, array_flip(['revision', 'interface', 'maxMappings', 'maxEndpoints', 'rules']));
     }
 
     private function readGateway(SQLite3 $db): array
     {
-        $version = $db->querySingle('PRAGMA user_version');
-        if ($version !== 4 || $db->querySingle('PRAGMA quick_check(1)') !== 'ok') {
+        if ($db->querySingle('PRAGMA user_version') !== 5 || $db->querySingle('PRAGMA quick_check(1)') !== 'ok') {
             throw new RuntimeException('Invalid state database');
         }
-        // user_version and quick_check cannot establish the singleton constraint.
-        $ddl = $db->querySingle("SELECT sql FROM sqlite_schema WHERE type = 'table' AND name = 'gateway'");
-        if (
-            !is_string($ddl)
-            || $ddl !== self::GATEWAY_TABLE
-            || $db->querySingle('SELECT count(*) FROM gateway') !== 1
-        ) {
-            throw new RuntimeException('Unexpected gateway schema or row count');
+        foreach (self::TABLES as $name => $ddl) {
+            if ($db->querySingle("SELECT sql FROM sqlite_schema WHERE name='$name'") !== $ddl) {
+                throw new RuntimeException('Unexpected schema');
+            }
         }
-        $row = $db->querySingle('SELECT id, revision, capacity, register_anchors FROM gateway', true);
-        $static = $db->querySingle("SELECT sql FROM sqlite_schema WHERE name = 'static_state'");
-        if ($static !== self::STATIC_TABLE || $db->querySingle('SELECT count(*) FROM static_state') !== 1) {
-            throw new RuntimeException('Invalid static state');
-        }
-        if (
-            ($row['id'] ?? null) !== 1
-            || !is_int($row['revision']) || $row['revision'] < 0
-            || !is_int($row['capacity']) || $row['capacity'] < 0
-            || !in_array($row['register_anchors'], [0, 1], true)
-            // Version zero is reserved for the untouched M1.2 defaults.
-            || ($row['revision'] === 0 && ($row['register_anchors'] !== 0 || $row['capacity'] !== 0))
-        ) {
+        $row = $db->querySingle('SELECT * FROM gateway WHERE id=1', true);
+        $rules = $db->querySingle('SELECT rules FROM authorization WHERE id=1');
+        if (!$row || !is_string($rules) || !in_array($row['register_anchors'], [0, 1], true)
+            || ($row['revision'] === 0 && ($row['register_anchors'] || $row['interface'] !== 'wan'
+                || $row['max_mappings'] || $row['max_endpoints'] || $rules !== '[]'))) {
             throw new RuntimeException('Invalid gateway record');
         }
-        $policy = $db->querySingle("SELECT sql FROM sqlite_schema WHERE name = 'read_policy'");
-        if ($policy !== self::POLICY_TABLE || $db->querySingle('SELECT count(*) FROM read_policy') !== 1) {
-            throw new RuntimeException('Invalid read policy');
-        }
-        $wan = $db->querySingle('SELECT wan FROM read_policy WHERE id = 1');
-        if (!in_array($wan, [0, 1], true)) {
-            throw new RuntimeException('Invalid WAN permission');
-        }
-        return [
-            'revision' => (string)$row['revision'],
-            'capacity' => $row['capacity'],
-            'registerAnchors' => $row['register_anchors'] === 1,
-            'readWan' => $wan === 1,
+        $config = [
+            'revision' => (string)$row['revision'], 'interface' => $row['interface'],
+            'maxMappings' => $row['max_mappings'], 'maxEndpoints' => $row['max_endpoints'],
         ];
+        $config['rules'] = json_decode($rules, false, 10, JSON_THROW_ON_ERROR);
+        $config = StaticPolicy::decoded($config);
+        return $config + ['registerAnchors' => (bool)$row['register_anchors']];
     }
 
     public function snapshot(): array
@@ -160,9 +137,57 @@ final class StateStore
         $db = $this->open(SQLITE3_OPEN_READONLY);
         try {
             $db->exec('BEGIN');
-            return $this->readGateway($db);
+            $gateway = $this->readGateway($db);
+            return [
+                'revision' => $gateway['revision'], 'maxMappings' => $gateway['maxMappings'],
+                'maxEndpoints' => $gateway['maxEndpoints'], 'registerAnchors' => $gateway['registerAnchors'],
+                'wanAuthorized' => $gateway['interface'] === 'wan' && in_array(true, array_column($gateway['rules'], 'enabled'), true),
+            ];
         } finally {
             $db->close();
+        }
+    }
+
+    private static function version(mixed $value): bool
+    {
+        return is_string($value) && ctype_digit($value) && (string)(int)$value === $value;
+    }
+
+    /** Validate identity and history independently of present authorization and limits. */
+    private static function validate(string $key, array $row, array $state): void
+    {
+        $entry = $row['entry'] ?? [];
+        if (!MappingRequest::id($entry['mappingId'] ?? null) || $key !== '@' . $entry['mappingId']
+            || count($entry) !== 10 || !is_int($entry['externalPort'] ?? null) || !is_int($entry['targetPort'] ?? null)
+            || ($entry['interface'] ?? null) !== $state['interface'] || StaticPolicy::invalid((object)$entry)
+            || !self::version($row['mappingVersion'] ?? null) || !self::version($row['baseRevision'] ?? null)
+            || $row['baseRevision'] >= $row['mappingVersion'] || $row['mappingVersion'] > $state['revision']
+            || !in_array($row['phase'] ?? null, ['Active', 'Paused', 'Stopped', 'Deleting'], true)
+            || !array_key_exists('reason', $row) || ($row['reason'] !== null && !is_string($row['reason']))
+            || ($row['phase'] === 'Stopped' && !$row['reason'])
+            || !is_bool($row['withdraw'] ?? null) || !is_array($row['deviations'] ?? null)
+            || !array_is_list($row['deviations']) || array_diff_key(self::ATTEMPT, $row)) {
+            throw new RuntimeException('Invalid declaration');
+        }
+        foreach ($row['deviations'] as $deviation) {
+            if (!is_array($deviation) || ($deviation['endpointVersion'] ?? null) !== $row['endpointVersion']
+                || !in_array($deviation['withdrawal'] ?? null, ['Pending', 'Verified', 'Unknown'], true)) {
+                throw new RuntimeException('Invalid deviation');
+            }
+        }
+        if ($row['endpointVersion'] === null) {
+            if (array_filter(array_intersect_key($row, self::ATTEMPT), static fn($v) => $v !== null)
+                || $row['deviations']) {
+                throw new RuntimeException('Unexpected attempt evidence');
+            }
+            return;
+        }
+        if (!self::version($row['endpointVersion']) || $row['endpointVersion'] < $row['mappingVersion']
+            || $row['endpointVersion'] > $state['revision']
+            || !is_string($row['device']) || !preg_match('/^[a-zA-Z][a-zA-Z0-9_.-]{0,14}$/D', $row['device'])
+            || !in_array($row['result'], ['Pending', 'Failed', 'Succeeded'], true)
+            || ($row['result'] === 'Succeeded' ? !is_string($row['appliedAt']) : $row['appliedAt'] !== null)) {
+            throw new RuntimeException('Invalid attempt');
         }
     }
 
@@ -171,31 +196,33 @@ final class StateStore
         $db = $this->open(SQLITE3_OPEN_READONLY);
         try {
             $db->exec('BEGIN');
-            $gateway = $this->readGateway($db);
-            $data = json_decode($db->querySingle('SELECT payload FROM static_state WHERE id=1'), true, 12, JSON_THROW_ON_ERROR);
-            StaticPolicy::validate($data, $gateway);
-            return $gateway + $data;
+            $state = $this->readGateway($db) + ['records' => []];
+            if ($db->querySingle('PRAGMA foreign_key_check') !== null) {
+                throw new RuntimeException('Unbound attempt');
+            }
+            $rows = $db->query('SELECT d.*, a.payload AS attempt FROM declarations d
+                LEFT JOIN attempts a USING(mapping_id, mapping_version) ORDER BY d.rowid');
+            while ($data = $rows->fetchArray(SQLITE3_ASSOC)) {
+                $key = '@' . $data['mapping_id'];
+                $row = json_decode($data['payload'], true, 12, JSON_THROW_ON_ERROR);
+                $attempt = $data['attempt'] === null ? self::ATTEMPT : json_decode($data['attempt'], true, 12, JSON_THROW_ON_ERROR);
+                if ($data['endpoint_version'] !== (isset($attempt['endpointVersion']) ? (int)$attempt['endpointVersion'] : null)
+                    || ($row['mappingVersion'] ?? null) !== (string)$data['mapping_version']
+                    || array_intersect_key($row, self::ATTEMPT) || array_diff_key($attempt, self::ATTEMPT)
+                    || ($data['attempt'] !== null) !== isset($attempt['endpointVersion'])) {
+                    throw new RuntimeException('Invalid mapping identity');
+                }
+                $row += $attempt;
+                self::validate($key, $row, $state);
+                $state['records'][$key] = $row;
+            }
+            return $state;
         } finally {
             $db->close();
         }
     }
 
-    public function configure(string $revision, ?array $grant): array
-    {
-        return $this->locked(function () use ($revision, $grant) {
-            $state = $this->mappings();
-            if ($revision !== $state['revision'] || !$state['readWan'] || !$state['registerAnchors'] || $state['records']) {
-                throw new RuntimeException('Unsafe change');
-            }
-            if ($grant !== $state['grant']) {
-                $state['grant'] = $grant;
-                $this->saveMappings($state);
-            }
-            return $this->snapshot();
-        });
-    }
-
-    /** Called under the operation lock. The bounded preview stores at most eight records. */
+    /** Called under the operation lock. Keep PF outside this transaction. */
     public function saveMappings(array $state): array
     {
         $db = $this->open(SQLITE3_OPEN_READWRITE);
@@ -205,15 +232,39 @@ final class StateStore
             if ($current['revision'] !== $state['revision'] || (int)$state['revision'] === PHP_INT_MAX) {
                 throw new RuntimeException('Stale state');
             }
-            $payload = ['grant' => $state['grant'], 'records' => $state['records']];
-            $state['capacity'] = count($state['grant']['pairs'] ?? []);
             $state['revision'] = (string)((int)$state['revision'] + 1);
-            StaticPolicy::validate($payload, $state);
-            $stmt = $db->prepare('INSERT OR REPLACE INTO static_state VALUES(1, :payload)');
-            $stmt->bindValue(':payload', json_encode($payload, JSON_THROW_ON_ERROR), SQLITE3_TEXT);
+            StaticPolicy::config(self::configuration($state));
+            $stmt = $db->prepare('UPDATE gateway SET revision=revision+1, interface=?, max_mappings=?, max_endpoints=?, register_anchors=?');
+            $stmt->bindValue(1, $state['interface'], SQLITE3_TEXT);
+            $stmt->bindValue(2, $state['maxMappings'], SQLITE3_INTEGER);
+            $stmt->bindValue(3, $state['maxEndpoints'], SQLITE3_INTEGER);
+            $stmt->bindValue(4, (int)$state['registerAnchors'], SQLITE3_INTEGER);
             $stmt->execute()->finalize();
-            $stmt->close();
-            $db->exec('UPDATE gateway SET revision=revision+1, capacity=' . $state['capacity']);
+            $stmt = $db->prepare('UPDATE authorization SET rules=?');
+            $stmt->bindValue(1, json_encode($state['rules'], JSON_THROW_ON_ERROR), SQLITE3_TEXT);
+            $stmt->execute()->finalize();
+            $db->exec('DELETE FROM attempts');
+            $db->exec('DELETE FROM declarations');
+            $logical = $db->prepare('INSERT INTO declarations (mapping_id, mapping_version, payload, endpoint_version) VALUES(?, ?, ?, ?)');
+            $actual = $db->prepare('INSERT INTO attempts VALUES(?, ?, ?)');
+            foreach ($state['records'] as $key => $row) {
+                self::validate($key, $row, $state);
+                $pieces = [array_diff_key($row, self::ATTEMPT)];
+                if ($row['endpointVersion'] !== null) {
+                    $pieces[] = array_intersect_key($row, self::ATTEMPT);
+                }
+                foreach ($pieces as $index => $payload) {
+                    $stmt = $index ? $actual : $logical;
+                    $stmt->reset();
+                    $stmt->bindValue(1, $row['entry']['mappingId'], SQLITE3_TEXT);
+                    $stmt->bindValue(2, (int)$row['mappingVersion'], SQLITE3_INTEGER);
+                    $stmt->bindValue(3, json_encode($payload, JSON_THROW_ON_ERROR), SQLITE3_TEXT);
+                    if (!$index) {
+                        $stmt->bindValue(4, $row['endpointVersion'], $row['endpointVersion'] === null ? SQLITE3_NULL : SQLITE3_INTEGER);
+                    }
+                    $stmt->execute()->finalize();
+                }
+            }
             $db->exec('COMMIT');
         } finally {
             $db->close();
@@ -224,45 +275,18 @@ final class StateStore
         return $state;
     }
 
-    /** One-time local opt-in after reserving the anchor name. Does not reload PF. */
-    public function enableAnchors(string $expectedRevision): array
+    public function enableAnchors(string $revision): array
     {
-        return $this->change($expectedRevision, 'registerAnchors', true);
-    }
-
-    public function allowWanRead(string $expectedRevision, bool $allow): array
-    {
-        return $this->change($expectedRevision, 'readWan', $allow);
-    }
-
-    private function change(string $expectedRevision, string $field, bool $value): array
-    {
-        return $this->writeAndConfirm(function () use ($expectedRevision, $field, $value) {
-            $db = $this->open(SQLITE3_OPEN_READWRITE);
-            try {
-                $db->exec('BEGIN IMMEDIATE');
-                $current = $this->readGateway($db);
-                if ($current['revision'] !== $expectedRevision) {
-                    throw new RuntimeException('Stale revision');
-                }
-                if ($current[$field] !== $value) {
-                    if ($field === 'readWan') {
-                        if (!$value && $current['capacity'] > 0) {
-                            throw new RuntimeException('Remove the grant first');
-                        }
-                        $db->exec('UPDATE read_policy SET wan = ' . (int)$value . ' WHERE id = 1');
-                    } else {
-                        $db->exec('UPDATE gateway SET register_anchors = 1 WHERE id = 1');
-                    }
-                    $db->exec('UPDATE gateway SET revision = revision + 1 WHERE id = 1');
-                    $current['revision'] = (string)((int)$current['revision'] + 1);
-                    $current[$field] = $value;
-                }
-                $db->exec('COMMIT');
-                return $current;
-            } finally {
-                $db->close();
+        return $this->locked(function () use ($revision) {
+            $state = $this->mappings();
+            if ($state['revision'] !== $revision) {
+                throw new RuntimeException('Stale revision');
             }
+            if (!$state['registerAnchors']) {
+                $state['registerAnchors'] = true;
+                $this->saveMappings($state);
+            }
+            return $this->snapshot();
         });
     }
 }

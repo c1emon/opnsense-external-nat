@@ -46,8 +46,8 @@ final class InterfaceQuery
             }
             $addresses = [];
             foreach ($item->addresses as $address) {
-                if ($item->complete && $family === 'IPv4' && $address->address === ($data->allowed ?? null)) {
-                    $addresses[] = ['address' => $address->address, 'category' => 'Private', 'state' => 'Available'];
+                if ($item->complete && $family === 'IPv4' && in_array($address->address, $data->allowed, true)) {
+                    $addresses[] = ['address' => $address->address, 'category' => StaticPolicy::category($address->address), 'state' => 'Available'];
                 }
             }
             $state = !$item->complete ? 'Unknown' : ($addresses ? 'Ready' : 'NotReady');
@@ -101,7 +101,7 @@ final class InterfaceQuery
     {
         $body = json_decode($raw, false, 8, JSON_THROW_ON_ERROR);
         if (is_object($body) && !(array)$body) {
-            return ['IPv4', 'IPv6'];
+            return ['IPv4'];
         }
         if (
             !is_object($body) || count((array)$body) !== 1
@@ -122,7 +122,7 @@ final class InterfaceQuery
             ) {
                 throw new InvalidArgumentException();
             }
-            $denied = $denied || $query->interface !== 'wan';
+            $denied = $denied || $query->family !== 'IPv4' || $query->interface !== 'wan';
             $families[$query->interface . '/' . $query->family] = $query->family;
         }
         return $denied ? [] : array_values($families);
