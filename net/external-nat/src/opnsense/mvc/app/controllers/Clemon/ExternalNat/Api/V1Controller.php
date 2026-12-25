@@ -148,38 +148,11 @@ class V1Controller extends ApiControllerBase
             return $result + ['error' => ['code' => 'EvidenceIncomplete']];
         }
         $result['revision'] = $snapshot['revision'];
-        $result['limits'] = [
-            'maxMappings' => $snapshot['maxMappings'], 'maxEndpoints' => $snapshot['maxEndpoints'],
-            'maxBatch' => 8, 'maxRequestBytes' => MappingRequest::LIMIT,
-        ];
-        if ($capabilities) {
-            $permissions = ['Read'];
-            if ($this->canWrite()) {
-                $permissions[] = 'Write';
-            }
-            return $result + [
-                'pluginVersion' => $snapshot['pluginVersion'],
-                'platformVersion' => $snapshot['platformVersion'],
-                'compatibility' => 'Unsupported',
-                'permissions' => $permissions,
-                'profiles' => !$snapshot['authorized'] ? [] : [[
-                    'family' => 'IPv4', 'mode' => 'DNAT', 'protocol' => 'TCP',
-                    'addressType' => 'Static', 'multipleExternalEntries' => [],
-                ]],
-            ];
+        $result['limits'] = Snapshot::limits($snapshot);
+        if (!$capabilities) {
+            return $result + Snapshot::status($snapshot);
         }
-
-        // Static preview has no gateway protection or full inspection yet.
-        return $result + [
-            'changeToken' => null,
-            'health' => 'Unknown',
-            'usage' => ['mappings' => null, 'endpoints' => null],
-            'protection' => [
-                'complete' => false,
-                'emergencyDisabled' => null,
-                'retiring' => null,
-                'incidents' => [],
-            ],
-        ];
+        $result['permissions'] = $this->canWrite() ? ['Read', 'Write'] : ['Read'];
+        return $result + Snapshot::capabilities($snapshot);
     }
 }

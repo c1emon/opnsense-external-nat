@@ -43,3 +43,47 @@ php tests/p2/lab22.php
 ## P2.4
 
 安装 0.4.3 后运行 `php tests/p2/lab24.php`。脚本会临时移除并恢复 10.40.0.3，检查重算前的 PF、独立操作后的版本及本地 commit 的重算结果。使用 unit24 检查管理员转换冲突、证据缺失和两种等待顺序。
+
+## P2.5
+
+使用 0.4.4，仍从同一 v5 新建实验库开始。各组均要求进入时没有声明、规则和未决操作。运行前复制 tests/p21。测试在根目录执行，每步失败先停下核实。
+
+```sh
+set -e
+php "$admin" status
+php "$admin" mappings
+for mode in load reads drift; do php tests/p21/lab.php "$mode"; done
+php tests/p2/lab25.php
+php tests/p2/late.php
+```
+
+lab25 故意移除一个实际规则对，验证另一条删除时没有补回缺失项。随后在最终保存及删除登记的独立回读时注入故障。late 的监督进程只终止它刚创建且已核对 PID 和 Pending 版本的 PHP 子进程，真实 pfctl 继承锁和输入管道。确认锁忙后才交付该尝试的规则，观察迟到写入及撤销核实。
+
+### HTTPS
+
+本轮从来宾内经回环访问 OPNsense.internal 的原生 443，使用来宾本机 Web GUI 的公开证书文件作为信任锚，验证主机名和证书链。探针与 Controller 互相独立。
+
+使用两个全新实验账户。read 只有 External NAT Read，write 有 Read 和 Write。不要复用管理员凭据。由实验管理员在来宾准备私有的 `/root/enat-accounts.php`，属主 root、权限 0600。它提供 `Clemon\ExternalNat\disposableUsers(): array`，仅在内存中为 read 和 write 两个键返回各自的 Basic 认证字符串，内容为临时 API key、冒号和临时 secret。函数应在退出时回收临时账户。文件和凭据均不随仓库或包分发。
+
+先设置 `ENAT_SMOKE=1 php tests/p2/https.php` 验证权限和空授权，再运行 `php tests/p2/https.php` 对照三组 M1 请求。原样例的 revision 在场景内映射到来宾实际版本，结果按身份、版本关系和副作用核实。
+
+### 新连接和草稿隔离
+
+在可销毁来宾另建两个 VNET jail。先确认 epair0、epair1、opt9、两个 jail 名和下列地址都没有占用。内核 IPv4 转发须已启用。以下操作完全位于来宾内。
+
+```sh
+jail -c name=enatclient persist vnet
+jail -c name=enatserver persist vnet
+ifconfig epair0 create
+ifconfig epair1 create
+ifconfig epair0b vnet enatclient
+ifconfig epair1b vnet enatserver
+ifconfig epair0a inet 10.41.0.2/24 up
+ifconfig epair1a inet 10.51.0.1/24 up
+jexec enatclient ifconfig epair0b inet 10.41.0.3/24 up
+jexec enatserver ifconfig epair1b inet 10.51.0.10/24 up
+jexec enatserver route add -net 10.41.0.0/24 10.51.0.1
+jexec enatclient route add -net 10.51.0.0/24 10.41.0.2
+```
+
+由来宾实验管理员临时添加启用的 opt9，绑定 epair0a 和 10.41.0.2/24。保留一条未应用的 opt9 TCP 阻断草稿，源为 10.41.0.3，目的任意。不要重载。运行 `php tests/p2/traffic.php`，核实建连、回包、删除以及主规则和配置摘要。核对没有并发变动后由实验管理员恢复原配置。最终验空，导出实验包并销毁来宾。

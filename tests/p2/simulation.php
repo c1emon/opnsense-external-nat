@@ -30,12 +30,13 @@ class InterfaceFacts
 
 class RuntimeReader
 {
+    public static int $failOn = 0;
     public static bool $readable = true;
     public static array $local = ['192.168.1.1'];
 
     public static function localAddresses(): array
     {
-        if (!self::$readable) {
+        if (!self::$readable || (self::$failOn && --self::$failOn === 0)) {
             throw new \RuntimeException('No local facts');
         }
         return array_merge(self::$local, InterfaceFacts::$addresses);

@@ -1,6 +1,7 @@
 <?php
 
 use Clemon\ExternalNat\StateStore;
+use Clemon\ExternalNat\Snapshot;
 use Clemon\ExternalNat\MappingService;
 use Clemon\ExternalNat\StaticPolicy;
 use Clemon\ExternalNat\RuntimeReader;
@@ -11,7 +12,7 @@ if (PHP_SAPI !== 'cli' || trim((string)shell_exec('/usr/bin/id -u')) !== '0') {
     exit(1);
 }
 
-foreach (['MappingRequest', 'MappingService', 'StateStore', 'StaticPolicy', 'StaticAnchor',
+foreach (['Snapshot', 'MappingRequest', 'MappingService', 'StateStore', 'StaticPolicy', 'StaticAnchor',
           'InterfaceFacts', 'RuntimeReader', 'DnatConflict', 'PfObservation'] as $class) {
     require_once "/usr/local/opnsense/mvc/app/library/Clemon/ExternalNat/$class.php";
 }
@@ -19,6 +20,14 @@ try {
     $store = new StateStore();
     if ($argc === 2 && $argv[1] === 'initialize-new') {
         $confirmed = $store->initialize();
+    } elseif ($argc === 2 && $argv[1] === 'status') {
+        $data = Snapshot::local($store);
+        $confirmed = [
+            'apiVersion' => 'v1', 'revision' => $data['revision'], 'interface' => $data['interface'],
+            'registerAnchors' => $data['registerAnchors'], 'limits' => Snapshot::limits($data),
+        ] + Snapshot::capabilities($data) + Snapshot::status($data);
+    } elseif ($argc === 2 && $argv[1] === 'mappings') {
+        $confirmed = (new MappingService($store))->execute('mappings', (object)[]);
     } elseif ($argc === 2 && $argv[1] === 'export') {
         $confirmed = StateStore::configuration($store->mappings());
     } elseif ($argc === 2 && in_array($argv[1], ['preflight', 'commit'], true)) {
@@ -55,7 +64,7 @@ try {
             default => throw new InvalidArgumentException(),
         };
     } else {
-        fwrite(STDERR, "Usage: admin.php initialize-new | inspect-anchors | enable-anchors <revision> | export | {preflight|commit} < config.json | retry-withdrawals\n");
+        fwrite(STDERR, "Usage: admin.php initialize-new | status | mappings | inspect-anchors | enable-anchors <revision> | export | {preflight|commit} < config.json | retry-withdrawals\n");
         exit(2);
     }
     echo json_encode($confirmed, JSON_THROW_ON_ERROR), PHP_EOL;

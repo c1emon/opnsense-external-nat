@@ -37,7 +37,9 @@ final class MappingService
                     'mappingId' => $item->mappingId, 'decision' => 'Unknown', 'reason' => 'PolicyUnreadable',
                 ], $body->candidates)];
             }
-            if ($action !== 'check') {
+            if ($action === 'mappings') {
+                $this->blocked = stream_get_contents($lock, 1, 0) !== '';
+            } elseif ($action !== 'check') {
                 $this->recoverStop();
             }
             if (isset($body->expectedRevision) && $body->expectedRevision !== $this->state['revision']) {
@@ -45,7 +47,7 @@ final class MappingService
             } else {
                 $response = match ($action) {
                     'check' => $this->check($body->candidates),
-                    'observe' => $this->observe(),
+                    'observe', 'mappings' => $this->observe($action === 'mappings'),
                     'apply' => $this->apply($body),
                     'rebind' => $this->rebind(),
                 };
@@ -441,14 +443,22 @@ final class MappingService
         return $facts && $local ? $facts + ['local' => $local] : null;
     }
 
-    private function observe(): array
+    private function observe(bool $readOnly): array
     {
         $pf = $facts = null;
-        try {
-            $facts = $this->withdraw();
-        } catch (Throwable) {
-            $this->blocked = true;
-            $this->state = $this->store->mappings();
+        if ($readOnly) {
+            try {
+                $facts = InterfaceFacts::current($this->state['interface']) + ['local' => RuntimeReader::localAddresses()];
+            } catch (Throwable) {
+                $facts = null;
+            }
+        } else {
+            try {
+                $facts = $this->withdraw();
+            } catch (Throwable) {
+                $this->blocked = true;
+                $this->state = $this->store->mappings();
+            }
         }
         try {
             $pf = StaticAnchor::read($this->state['records']);
@@ -474,15 +484,25 @@ final class MappingService
                     $result = 'Mismatch';
                 }
             }
+            if ($result === 'Mismatch' || (!empty($report['runtime']['rules'])
+                && ($row['phase'] !== 'Active' || $row['result'] !== 'Succeeded' || $row['withdraw']))) {
+                $this->blocked = true;
+            }
             $reasons = array_values(array_filter([$row['reason']]));
             $waiting = [];
-            if (StaticAllocation::waiting($row) && (!$facts || $row['reason'] === 'EvidenceIncomplete')) {
-                $reasons = ['EvidenceIncomplete'];
-                $runtimeKnown = false;
-            } elseif ($row['endpointVersion'] === null && $row['phase'] === 'Active' && $facts
-                && in_array($row['entry']['externalAddress'], $facts['addresses'], true)
-                && !StaticPolicy::denial((object)$row['entry'], $this->state)) {
-                $waiting['waiting'] = [['address' => $row['entry']['externalAddress'], 'reason' => $row['reason']]];
+            if (StaticAllocation::waiting($row)) {
+                $evidence = $facts && isset($pf['nat']) ? $facts + ['nat' => $pf['nat']] : null;
+                $reason = StaticAllocation::eligibility($this->state, $row['entry'], $evidence);
+                if ($reason === 'EvidenceIncomplete') {
+                    $runtimeKnown = false;
+                } elseif ($reason === 'LocalDenied') {
+                    $this->blocked = true;
+                }
+                $reasons = $reason ? [$reason] : $reasons;
+                if ($row['endpointVersion'] === null && in_array($reason, [null, 'AdminConflict'], true)) {
+                    $reasons = [$reason ?? 'CapacityExceeded'];
+                    $waiting['waiting'] = [['address' => $row['entry']['externalAddress'], 'reason' => $reasons[0]]];
+                }
             }
             $mappings[] = $waiting + [
                 'mapping' => $row['entry'], 'mappingVersion' => $row['mappingVersion'],
@@ -626,13 +646,9 @@ final class MappingService
         foreach ($plan['open'] as $key => $_) {
             $row = $this->state['records'][$key];
             $item = $row['entry'];
-            try {
-                $device = $this->device([$item['externalAddress']]);
-                if (in_array($item['targetAddress'], RuntimeReader::localAddresses(), true)
-                    || DnatConflict::inspect($this->read()['nat'], $device, $item['externalAddress'], $item['externalPort']) !== 'Clear') {
-                    continue;
-                }
-            } catch (Throwable) {
+            $device = $this->device([$item['externalAddress']]);
+            if (in_array($item['targetAddress'], RuntimeReader::localAddresses(), true)
+                || DnatConflict::inspect($this->read()['nat'], $device, $item['externalAddress'], $item['externalPort']) !== 'Clear') {
                 continue;
             }
             $row['device'] = $device;
@@ -735,7 +751,7 @@ final class MappingService
                 }
             }
             if ($body->delete) {
-                $this->saveDeclaration();
+                $this->saveDeclaration((bool)$versions);
                 $registered = true;
             }
             if ($this->followUp) {

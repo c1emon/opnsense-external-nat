@@ -116,7 +116,7 @@ M1 只打通这条静态 IPv4 TCP DNAT 的创建、查询、运行核实和删�
 
 ### P2 本地管理命令
 
-0.4.0 在来宾 root 控制台使用以下命令。导出后编辑文件，保留当前 revision。命令从标准输入读取整份 JSON，不把规则放入进程参数。规则名称须非空且在同一份配置内唯一，CIDR 按前缀位匹配。初始接口为 wan，两个额度为零，规则为空。挂载仍单独操作。
+0.4.4 在来宾 root 控制台使用以下命令。导出后编辑文件，保留当前 revision。命令从标准输入读取整份 JSON，不把规则放入进程参数。规则名称须非空且在同一份配置内唯一，CIDR 按前缀位匹配。初始接口为 wan，两个额度为零，规则为空。挂载仍单独操作。
 
 ```sh
 admin=/usr/local/opnsense/scripts/external-nat/admin.php
@@ -126,9 +126,11 @@ php "$admin" export > config.json
 php "$admin" preflight < config.json
 php "$admin" commit < config.json
 php "$admin" retry-withdrawals
+php "$admin" status
+php "$admin" mappings
 ```
 
-预检和提交的 affected 列出因本次失权而新停止的 mappingId。提交返回 committed、最新 revision 和 risks。退出码 3 表示仍有风险，提交已确认时保留新配置，核实后再重试撤销。输入或版本拒绝返回 2，存储或执行无法确认返回 1，应先隔离风险并重新核对，不能推断旧授权仍有效。status 和 mappings 计划在 P2.5 提供。
+预检和提交的 affected 列出因本次失权而新停止的 mappingId。提交返回 committed、最新 revision 和 risks。退出码 3 表示仍有风险，提交已确认时保留新配置，核实后再重试撤销。输入或版本拒绝返回 2，存储或执行无法确认返回 1，应先隔离风险并重新核对，不能推断旧授权仍有效。status 和 mappings 为只读操作。status 从持久声明和未核清责任计算用量。mappings 持操作锁读取声明、实际 PF 和设备事实，不清除未决标记、不执行停撤、不恢复或触发重算。读取到风险时保留 JSON 并以 3 退出。
 
 配置导出、预检、整体提交共用上述 JSON。预检只报告校验结果及预计受影响的声明，不占位，不是提交前置。正式提交不再询问确认。
 
@@ -158,7 +160,7 @@ php "$admin" retry-withdrawals
 
 mappingId 只作绑定参数，内部行号不作身份。展示信息不进入命令、标签或权限。Dynamic 的稳定等待依据按本地逻辑接口、族、绑定和 IP 分开，重启后无法证明连续性时只重等影响项。无需设备侧请求历史、跨系统握手或第二份可重放的 PF 快照。
 
-**P2 存储边界。** 0.4.0 使用 SQLite user_version 5。gateway 和 authorization 分别保存设置与整组规则。declarations 保存逻辑版本、可空的实际版本引用以及停撤依据，attempts 用 mappingId 和逻辑版本外键关联，独立保存设备、实际版本及提交结果。仅支持全新建库，不迁移预览库。以 mappingId 关联逻辑版本和尝试，P2 允许零个或一个当前实际入口，保留未核清的旧影响。读库验证结构、身份和版本关系，不能用当前授权或当前额度校验历史记录。降额、撤权、停止后仍可读、可清理。用量从声明和实际责任计算，不按规则数量或历史成功次数累计。不再依赖 P1 的 readWan、单条 grant 或端口对数量。
+**P2 存储边界。** 从 0.4.0 起使用 SQLite user_version 5。gateway 和 authorization 分别保存设置与整组规则。declarations 保存逻辑版本、可空的实际版本引用以及停撤依据，attempts 用 mappingId 和逻辑版本外键关联，独立保存设备、实际版本及提交结果。仅支持全新建库，不迁移预览库。以 mappingId 关联逻辑版本和尝试，P2 允许零个或一个当前实际入口，保留未核清的旧影响。读库验证结构、身份和版本关系，不能用当前授权或当前额度校验历史记录。降额、撤权、停止后仍可读、可清理。用量从声明和实际责任计算，不按规则数量或历史成功次数累计。不再依赖 P1 的 readWan、单条 grant 或端口对数量。
 
 **M1.3 读取授权。** 0.2.0 继续读取版本 1 的库，默认不允许查询 WAN。管理员显式执行 `allow-wan-read <revision>` 时在同一事务创建版本 2 的单行 read_policy 并授权，`deny-wan-read <revision>` 撤权。两者沿用本地锁、版本和独立回读。授权针对所有具备 Read 的账户，仅涵盖逻辑 wan 的两族接口事实。旧包不识别版本 2，不能直接降级。授权不启用映射。详见[实验记录](m13-validation.md)。
 

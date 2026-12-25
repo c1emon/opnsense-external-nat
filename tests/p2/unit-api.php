@@ -47,9 +47,10 @@ require "$lib/CanonicalRoute.php";
 require "$root/controllers/Clemon/ExternalNat/Api/V1Controller.php";
 $api = new Api\V1Controller();
 $snapshot = ['revision' => '3', 'interface' => 'lan', 'authorized' => true, 'registerAnchors' => true,
-    'maxMappings' => 0, 'maxEndpoints' => 0, 'pluginVersion' => 'lab', 'platformVersion' => 'lab'];
+    'usage' => ['mappings' => 2, 'endpoints' => 1], 'maxMappings' => 0, 'maxEndpoints' => 0, 'pluginVersion' => 'lab', 'platformVersion' => 'lab'];
 Backend::$data['external-nat snapshot'] = $snapshot;
 $caps = $api->capabilitiesAction();
+verify($api->statusAction()['usage'] === $snapshot['usage']);
 verify($caps['compatibility'] === 'Unsupported' && $caps['permissions'] === ['Read', 'Write']
     && $caps['profiles'] === [['family' => 'IPv4', 'mode' => 'DNAT', 'protocol' => 'TCP',
         'addressType' => 'Static', 'multipleExternalEntries' => []]]);

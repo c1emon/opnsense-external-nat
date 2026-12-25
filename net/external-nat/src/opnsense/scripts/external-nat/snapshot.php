@@ -6,24 +6,12 @@ if (PHP_SAPI !== 'cli' || $argc !== 1) {
     exit(1);
 }
 
-require_once '/usr/local/opnsense/mvc/app/library/Clemon/ExternalNat/StateStore.php';
-
-require_once '/usr/local/opnsense/mvc/app/library/Clemon/ExternalNat/StaticPolicy.php';
-require_once '/usr/local/opnsense/mvc/app/library/Clemon/ExternalNat/MappingRequest.php';
+foreach (['StateStore', 'StaticPolicy', 'MappingRequest', 'StaticAllocation', 'Snapshot'] as $class) {
+    require_once "/usr/local/opnsense/mvc/app/library/Clemon/ExternalNat/$class.php";
+}
 
 try {
-    $snapshot = (new StateStore())->snapshot();
-    foreach (['core' => 'platformVersion', 'external-nat' => 'pluginVersion'] as $product => $field) {
-        $raw = @file_get_contents('/usr/local/opnsense/version/' . $product);
-        if ($raw === false) {
-            throw new RuntimeException('Unavailable product metadata');
-        }
-        $info = json_decode($raw, true, 32, JSON_THROW_ON_ERROR);
-        if (!is_string($info['product_version'] ?? null) || $info['product_version'] === '') {
-            throw new RuntimeException('Missing product version');
-        }
-        $snapshot[$field] = $info['product_version'];
-    }
+    $snapshot = \Clemon\ExternalNat\Snapshot::local(new StateStore());
     echo json_encode($snapshot, JSON_THROW_ON_ERROR), PHP_EOL;
 } catch (Exception $error) {
     // A handled failure must let configd finish and remove its script_output file.

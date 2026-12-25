@@ -30,7 +30,7 @@
 | CleanupOnly | 同样的五项读取，含 POST interfaces、check。写入仍需 Write，只能提交 upsert 为空且 delete 非空的纯删除。禁止混合提交和 resume |
 | Unsupported 或兼容性未知 | 仅复查 capabilities，保留未决及清理责任，不允许纯删除 |
 
-P1 的 0.3.4 固定报告 Unsupported。P2.1 的 0.4.0 同样报告 Unsupported。limits 已分别读取两项额度。从 0.4.1 起，按启用规则枚举单个逻辑接口的 IPv4 组合，支持 DHCP 与手动地址。check 不按存量 mappingId 仲裁，无法读取授权时逐项报告 Unknown。隔离 VM 通过受限测试探针验证子集，不能据此放开正式客户端。兼容等级不解除插件的本地保护职责。
+P1 的 0.3.4 固定报告 Unsupported。P2 的 0.4.0–0.4.4 同样报告 Unsupported。limits 已分别读取两项额度。从 0.4.1 起，按启用规则枚举单个逻辑接口的 IPv4 组合，支持 DHCP 与手动地址。check 不按存量 mappingId 仲裁，无法读取授权时逐项报告 Unknown。隔离 VM 通过受限测试探针验证子集，不能据此放开正式客户端。兼容等级不解除插件的本地保护职责。
 
 插件首版不主动限流。按[退避范围](../../external-nat-controller/docs/gateway-api.md#错误与退避)，有效 Retry-After 配合 `error.retryScope=Write` 限制 apply（含纯删除）和 resume。All、范围缺失或无法识别时限制全部请求，包括 capabilities。范围本身不指定时长。等待、重读与重算由 Controller 负责，不重放旧请求。参见[仅清理退避](../../external-nat-controller/contracts/gateway/v1/examples/cleanup-backoff.json)和[不兼容复查](../../external-nat-controller/contracts/gateway/v1/examples/unsupported.json)。
 
@@ -41,6 +41,8 @@ P1 的 0.3.4 固定报告 Unsupported。P2.1 的 0.4.0 同样报告 Unsupported�
 - **check**　锁内比较 expectedRevision。逐项检查本地授权和支持范围，不占位、不仲裁。每个候选 mappingId 恰好返回一项，不返回请求外 ID，按 ID 关联，顺序任意。授权未知不能当作明确拒绝来排除竞争。见[预检关联](../../external-nat-controller/contracts/gateway/v1/examples/check-association.json)。
 - **apply**　仅 Accepted 关联本次新逻辑版本，满足 expectedRevision < mappingVersion ≤ revision。Unchanged、Updated 必须关联已有版本，其余结果只返回请求前已确认的旧版本或 null。见[回执版本规则](../../external-nat-controller/docs/gateway-api.md#apply-回执的逻辑版本)。按[声明操作](design.md#远程批次)支持静态 Create、Update 和按 ID Delete。过期整批未执行返回 409。可表达的逐项拒绝、部分成功及未决结果随 200 返回，每个输入按 ID 关联一项。effects 只列本次已核实的副作用。Accepted 表示持久接纳，实际开放另查。恢复停止项的 Restore 和解除事件的 resume 留给 P4。
 - **observe**　分别报告声明、实际尝试的 commit、当前 runtime、偏差和风险。已接纳的静态声明首次因实际额度不足等待时，phase 为 Active，endpoints 为空。已知且可披露的未尝试地址及 CapacityExceeded 列入 waiting，不虚构版本。等待、暂停、停止或规则缺失均不证明清理完成。coverage 与 protection 各自说明完整程度，局部未知保留独立可信事实。
+
+0.4.4 中 status 以同一持久快照统计 usage。计入仍有责任的实际尝试，撤净的停止项、已核清失败和零尝试等待只计入逻辑用量。health 保守返回 Unknown，changeToken 为 null，protection.complete 为 false。设备采样不可核实时不把已知 PF 匹配单独当成运行一致，coverage.runtime 标为不完整。详细范围见[隔离复验](p2-validation.md)。
 
 设备在本地核对主调用点、专用 Anchor、设备绑定、实际规则及可见冲突。设备名、内核标志、寿命、PF 标签、原生规则和命令输出留在本机。控制台 JSON 配置与业务 Mapping 的字段各自独立，Controller 不传本地规则或能力设置。
 

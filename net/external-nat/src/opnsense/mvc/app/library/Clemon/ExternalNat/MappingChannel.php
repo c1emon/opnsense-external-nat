@@ -35,7 +35,10 @@ final class MappingChannel
         if (fwrite($socket, $raw) !== strlen($raw) || !stream_socket_shutdown($socket, STREAM_SHUT_WR)) {
             throw new RuntimeException();
         }
-        $response = json_decode(stream_get_contents($socket, 262144), true, 20, JSON_THROW_ON_ERROR);
+        $response = json_decode(stream_get_contents($socket), true, 20, JSON_THROW_ON_ERROR);
+        if (!feof($socket) || stream_get_meta_data($socket)['timed_out']) {
+            throw new RuntimeException();
+        }
         $result = $response['result'] ?? null;
         if (($response['nonce'] ?? null) !== $nonce || ($response['action'] ?? null) !== $action
             || ($result['apiVersion'] ?? null) !== 'v1' || !(is_string($result['revision'] ?? null)

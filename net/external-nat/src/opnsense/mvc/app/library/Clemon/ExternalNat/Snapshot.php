@@ -6,6 +6,54 @@ use OPNsense\Core\Backend;
 
 final class Snapshot
 {
+    public static function local(StateStore $store): array
+    {
+        $state = $store->mappings();
+        $data = [
+            'revision' => $state['revision'], 'maxMappings' => $state['maxMappings'],
+            'maxEndpoints' => $state['maxEndpoints'], 'registerAnchors' => $state['registerAnchors'],
+            'interface' => $state['interface'], 'authorized' => in_array(true, array_column($state['rules'], 'enabled'), true),
+            'usage' => StaticAllocation::usage($state['records']),
+        ];
+        foreach (['core' => 'platformVersion', 'external-nat' => 'pluginVersion'] as $product => $field) {
+            $raw = @file_get_contents('/usr/local/opnsense/version/' . $product);
+            $info = json_decode($raw, true, 32, JSON_THROW_ON_ERROR);
+            if (!is_string($info['product_version'] ?? null) || $info['product_version'] === '') {
+                throw new \RuntimeException('Missing product version');
+            }
+            $data[$field] = $info['product_version'];
+        }
+        return $data;
+    }
+
+    public static function limits(array $data): array
+    {
+        return [
+            'maxMappings' => $data['maxMappings'], 'maxEndpoints' => $data['maxEndpoints'],
+            'maxBatch' => 8, 'maxRequestBytes' => MappingRequest::LIMIT,
+        ];
+    }
+
+    public static function capabilities(array $data): array
+    {
+        return [
+            'pluginVersion' => $data['pluginVersion'], 'platformVersion' => $data['platformVersion'],
+            'compatibility' => 'Unsupported',
+            'profiles' => !$data['authorized'] ? [] : [[
+                'family' => 'IPv4', 'mode' => 'DNAT', 'protocol' => 'TCP',
+                'addressType' => 'Static', 'multipleExternalEntries' => [],
+            ]],
+        ];
+    }
+
+    public static function status(array $data): array
+    {
+        return [
+            'changeToken' => null, 'health' => 'Unknown', 'usage' => $data['usage'],
+            'protection' => ['complete' => false, 'emergencyDisabled' => null, 'retiring' => null, 'incidents' => []],
+        ];
+    }
+
     public static function fetch(): ?array
     {
         try {
@@ -21,6 +69,9 @@ final class Snapshot
             || !is_int($data['maxMappings'] ?? null)
             || $data['maxMappings'] < 0
             || !is_int($data['maxEndpoints'] ?? null) || $data['maxEndpoints'] < 0
+            || !is_int($data['usage']['mappings'] ?? null) || $data['usage']['mappings'] < 0
+            || !is_int($data['usage']['endpoints'] ?? null) || $data['usage']['endpoints'] < 0
+            || count($data['usage']) !== 2
             || !is_bool($data['registerAnchors'] ?? null)
             || !is_string($data['interface'] ?? null) || !is_bool($data['authorized'] ?? null)
             || !is_string($data['pluginVersion'] ?? null) || $data['pluginVersion'] === ''
