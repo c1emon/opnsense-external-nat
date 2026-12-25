@@ -1,0 +1,16 @@
+<acl>
+    <page-externalnat-read>
+        <name>Services: External NAT: Read</name>
+        <patterns>
+            <pattern>api/externalnat/v1/capabilities</pattern>
+            <pattern>api/externalnat/v1/status</pattern>
+        </patterns>
+    </page-externalnat-read>
+    <page-externalnat-settings>
+        <name>Services: External NAT: Settings</name>
+        <patterns>
+            <pattern>ui/externalnat</pattern>
+            <pattern>api/externalnat/settings/get</pattern>
+        </patterns>
+    </page-externalnat-settings>
+</acl>

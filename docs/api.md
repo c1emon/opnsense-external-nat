@@ -8,6 +8,8 @@
 
 仅用 OPNsense 原生 HTTPS API、原生 API 用户的 key/secret Basic 认证和 ACL。客户端校验服务端身份，不在重定向时转发凭据。请求和成功响应使用 UTF-8 JSON，GET 无请求体，POST 顶层为对象。路径固定，禁止用户指定命令、PF 文本、设备文件或脚本参数。
 
+**26.7 接入提示。** 对无请求体的 GET 省略 `Content-Type`，可发送 `Accept: application/json`。实测空 GET 携带 `Content-Type: application/json` 会被原生框架按 JSON 语法错误拒绝。带请求体的 GET 还可能在控制器之前收到 HTML 错误或请求流重置。仅对有 JSON 请求体的 POST 设置 JSON 内容类型。见[空 GET 请求头对照](m12-validation.md#复审补验-014)和[非空 GET 前端与动作复验](m12-validation.md#第三轮-013-审查修正复验)。
+
 | 方法和路径 | ACL | 作用 |
 | --- | --- | --- |
 | GET `/api/externalnat/v1/capabilities` | 读取 | 发现兼容范围、权限和能力组合 |

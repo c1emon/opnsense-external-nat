@@ -1,0 +1,3 @@
+Read-only External NAT Controller integration for an isolated OPNsense lab.
+Exposes device status and capability discovery. No mapping writes or
+forwarding rules are available in this preview.
