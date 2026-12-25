@@ -1,6 +1,6 @@
 # External NAT for OPNsense
 
-**当前进度**　[P2 本地授权与声明管理](docs/p2-validation.md)已完成隔离验证。[P3.1 持久保护与启动核清](docs/p31-validation.md)、[P3.2 原生调度与观察](docs/p32-validation.md)、[P3.3 同版修复](docs/p33-validation.md)、[P3.4 普通失败重试](docs/p34-validation.md)实验包 0.5.4 报告 `Unsupported`，只支持全新 SQLite v6 库，不迁移旧预览库。复验步骤见[隔离测试说明](tests/p2/README.md)，后续范围见[路线图](ROADMAP.md)。P2 与 Controller C1 对齐 `57be50b` 的 v1-d2。正式 Controller 对当前包仅可复查 capabilities，不得接入真实网关。
+**当前进度**　[P3 自主运行与异常恢复](docs/p3-validation.md)已完成分阶段隔离复验。实验包 0.5.5 仅支持新建 SQLite v6，不迁移旧预览库。沿用 Controller `57be50b` 的 Gateway API v1-d2，继续报告 `Unsupported` 和 `protection.complete=false`。不得接入真实网关或绕过 M2 前置。见[复验步骤](tests/p3/README.md)和[后续范围](ROADMAP.md)。
 
 **首版分工**　插件在本地授权内管理地址、实际入口、专用 PF Anchor 和恢复。Controller 管理业务授权、目标、逻辑占用、VIP 保护和停止后的显式恢复。
 

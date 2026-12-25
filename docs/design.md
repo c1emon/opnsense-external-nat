@@ -1,6 +1,6 @@
 # External NAT 插件技术设计
 
-2026-12-25 · P3 自主运行设计，尚未实施 · [正式需求](requirements.md) · [API v1](api.md) · [路线图](../ROADMAP.md)
+2026-12-25 · P3 自主运行设计及[隔离验证](p3-validation.md) · [正式需求](requirements.md) · [API v1](api.md) · [路线图](../ROADMAP.md)
 
 P2 对齐 Controller `57be50b` 的[统一契约 v1-d2](../../external-nat-controller/docs/gateway-api.md)。本页描述目标设计，已实现范围见 [P2.1](p21-validation.md) 与 [后续验证](p2-validation.md)。M1.2 至 M1.4 段落仅记录当时的实验行为，后续完整保护和自主运行按路线图分期实现。
 
@@ -358,7 +358,7 @@ P3 只采信能在隔离来宾验证来源及本次恢复关联的原生证据�
 
 ### P3 原生调度与变化提示
 
-[26.7 rc](https://github.com/opnsense/core/blob/26.7/src/etc/rc) 在 start 前执行 [rc.bootup](https://github.com/opnsense/core/blob/26.7/src/etc/rc.bootup)，期间多次加载防火墙。热日志若挡住只读钩子，晚到的数据库恢复不能补回主调用点。以下为接入设计，具体时序待本地 QEMU 核实。
+[26.7 rc](https://github.com/opnsense/core/blob/26.7/src/etc/rc) 在 start 前执行 [rc.bootup](https://github.com/opnsense/core/blob/26.7/src/etc/rc.bootup)，期间多次加载防火墙。热日志若挡住只读钩子，晚到的数据库恢复不能补回主调用点。接入时序及限制见 [P3.1](p31-validation.md)和 [P3.2](p32-validation.md) 的本地 QEMU 记录。
 
 | 触发源 | 首选接入点 | 行为和待验证项 |
 | --- | --- | --- |

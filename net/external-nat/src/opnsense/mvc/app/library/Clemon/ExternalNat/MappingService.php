@@ -22,6 +22,7 @@ final class MappingService
     private bool $missing = false;
     private array $early = [];
     private bool $outage = false;
+    private bool $handlingDrift = false;
 
     public function __construct(private StateStore $store)
     {
@@ -47,13 +48,24 @@ final class MappingService
                 throw new \DomainException('Stale or unresolved rollback');
             }
             $facts = InterfaceFacts::current($this->state['interface']);
-            if ($this->binding() !== $facts['device'] || !RuntimeReader::localAddresses()) {
+            $local = RuntimeReader::localAddresses();
+            if ($this->binding() !== $facts['device'] || !$local) {
                 throw new \DomainException('Incomplete device evidence');
             }
             $pf = !$this->state['registerAnchors'] && !$this->state['records'] && RuntimeReader::nameAvailable()
-                ? ['reports' => []] : $this->read();
+                ? ['reports' => [], 'complete' => true] : $this->samplePf();
+            $this->captureIncident($pf);
+            if (!$pf['complete']) {
+                throw new \DomainException('Incomplete rules');
+            }
             foreach ($pf['reports'] as $key => $report) {
-                if ($report['conflict'] === 'Unknown' || ($report['runtime']['rules'] && !isset($pf['live'][$key]))) {
+                $row = $this->state['records'][$key];
+                if ($report['conflict'] === 'Unknown' || ($report['runtime']['rules']
+                    && (!isset($pf['live'][$key]) || $row['phase'] !== 'Active' || $row['result'] !== 'Succeeded'
+                        || $row['device'] !== $facts['device'] || $report['conflict'] !== 'Clear'
+                        || !in_array($row['entry']['externalAddress'], $facts['addresses'], true)
+                        || in_array($row['entry']['targetAddress'], $local, true)
+                        || StaticPolicy::denial((object)$row['entry'], $this->state)))) {
                     throw new \DomainException('Unresolved runtime');
                 }
             }
@@ -400,6 +412,15 @@ final class MappingService
                     // COMMIT may have succeeded. Shrink PF under the original lock, never
                     // reconstruct a database from the plan or claim a confirmed withdrawal.
                     syslog(LOG_CRIT, 'External NAT revocation unconfirmed. Isolate gateway and check storage.');
+                    $changes = [];
+                    foreach ($this->state['records'] as $key => $row) {
+                        if ($row['withdraw'] && $row['endpointVersion'] !== null) {
+                            $changes[$key] = self::restriction($row);
+                        }
+                    }
+                    if ($changes) {
+                        $this->markStops($changes);
+                    }
                     $this->withdraw(null, false);
                 }
                 throw $unconfirmed;
@@ -410,15 +431,51 @@ final class MappingService
         }
     }
 
-    private function read(bool $cleanup = false, bool $save = true): array
+    private function trackPf(array $pf): void
+    {
+        $reports = $pf['reports'];
+        foreach ($reports as &$report) {
+            unset($report['runtime']['checkedAt']);
+        }
+        unset($report);
+        try {
+            $this->store->hint->sample($this->state['revision'], 'pf',
+                $pf['complete'] && ($pf['hooks'] ?? true) ? $reports : null);
+        } catch (Throwable) {
+            syslog(LOG_ERR, 'External NAT observation hint unavailable');
+            $this->blocked = true;
+        }
+    }
+
+    private function samplePf(bool $cleanup = false): array
     {
         try {
             $pf = StaticAnchor::read($this->state['records'], $cleanup);
-        } catch (PfUnavailable $error) {
-            $this->outage = true;
+        } catch (Throwable $error) {
+            $this->outage = $this->outage || $error instanceof PfUnavailable;
+            $this->trackPf(['reports' => [], 'complete' => false]);
             throw $error;
         }
-        $this->captureIncident($pf, $save);
+        $this->trackPf($pf);
+        return $pf;
+    }
+
+    private function read(bool $cleanup = false, bool $save = true, ?array $tasks = null, ?string $unexecuted = null): array
+    {
+        $pf = $this->samplePf($cleanup);
+        try {
+            $this->captureIncident($pf, $save, $tasks);
+        } catch (Throwable $error) {
+            if (!$this->handlingDrift && $tasks === null) {
+                $this->handlingDrift = true;
+                try {
+                    $this->withdraw(null, $save && !StateStore::markers($this->lock), $unexecuted);
+                } finally {
+                    $this->handlingDrift = false;
+                }
+            }
+            throw $error;
+        }
         if (!$pf['complete']) {
             throw new RuntimeException('Unclassified rules');
         }
@@ -426,15 +483,17 @@ final class MappingService
     }
 
     /** Store a positive finding before a later sample can lose it. */
-    private function captureIncident(array $pf, bool $save = true): void
+    private function captureIncident(array $pf, bool $save = true, ?array $tasks = null): void
     {
         $changes = [];
         foreach ($pf['reports'] as $key => $report) {
             $row = $this->state['records'][$key];
             $rules = $report['runtime']['rules'];
-            if (isset($pf['live'][$key]) || !($reason = $this->incident($row, $rules))) {
+            if (($tasks !== null && !isset($tasks[$key])) || !$rules || isset($pf['live'][$key])
+                || self::ordinaryMissing($report) || $report['runtime']['result'] === 'Unknown') {
                 continue;
             }
+            $reason = $this->incident($row, $rules) ?? 'VerifyFailed';
             if ($row['phase'] !== 'Deleting') {
                 $row['phase'] = 'Stopped';
                 $row['reason'] = $reason;
@@ -456,12 +515,12 @@ final class MappingService
         } catch (Throwable) {
             $this->markStops($changes);
         }
-        throw new RuntimeException('Severe deviation during verification');
+        throw new RuntimeException('Deviation during verification');
     }
 
-    private function verify(array $wanted, bool $cleanup = false, bool $save = true): array
+    private function verify(array $wanted, bool $cleanup = false, bool $save = true, ?array $tasks = null): array
     {
-        $pf = $this->read($cleanup, $save);
+        $pf = $this->read($cleanup, $save, $tasks);
         ksort($wanted);
         ksort($pf['live']);
         if ($wanted !== $pf['live']) {
@@ -509,7 +568,7 @@ final class MappingService
     /** Only retain proven live pairs. Never require WAN readiness for a withdrawal. */
     private function withdraw(?array $tasks = null, bool $save = true, ?string $unexecuted = null): ?array
     {
-        $pf = StaticAnchor::read($this->state['records'], true);
+        $pf = $this->samplePf(true);
         if (($pf['hooks'] ?? true) === false) {
             $this->outage = true;
         }
@@ -656,7 +715,7 @@ final class MappingService
                 break;
             }
             StaticAnchor::load($keep, $this->lock);
-            $pf = $this->verify($keep, true, $save && !$failure);
+            $pf = $this->verify($keep, true, $save && !$failure, $tasks);
             $before = $this->state;
             $load = false;
             foreach ($keep as $key => $row) {
@@ -809,14 +868,14 @@ final class MappingService
             }
         }
         try {
-            $pf = StaticAnchor::read($this->state['records']);
+            $pf = $this->samplePf();
             if (!$readOnly || $inspection) {
                 try {
                     $this->captureIncident($pf);
                 } catch (Throwable) {
                     $this->withdraw(null, !StateStore::markers($this->lock));
                     $this->state = $this->store->mappings();
-                    $pf = StaticAnchor::read($this->state['records']);
+                    $pf = $this->samplePf();
                 }
             }
         } catch (Throwable) {
@@ -954,7 +1013,7 @@ final class MappingService
         $expected = null;
         $executed = false;
         try {
-            $pf = $this->read();
+            $pf = $this->read(unexecuted: $key);
             $wanted = $pf['live'] + [$key => $row];
             foreach ($pf['reports'] as $k => $report) {
                 if ($report['runtime']['rules'] && !isset($pf['live'][$k])) {

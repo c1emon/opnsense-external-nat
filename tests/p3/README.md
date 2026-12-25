@@ -24,3 +24,30 @@ done
 ## P3.4
 
 本地追加 retry.php，模拟时钟与设备，不修改主机时间。隔离来宾保持 DHCP 10.0.2.15，确认无存量后安装 0.5.4，运行 lab34.php。脚本只替换测试进程的首次实际加载子进程，故意返回失败。未修改系统 pfctl。随后仅轮询 SQLite，等待原生 cron 及实际工作进程按时重试，核实 PF 后清理。
+
+## P3.5 集成
+
+本地 root 测试容器按以下方式运行，默认要求同级 Controller 的样例或指定 ENAT_EXAMPLES。来宾专用文件不在此循环中。
+
+```sh
+set -e
+for t in tests/p21/policy.php tests/p2/unit*.php tests/p3/con*.php tests/p3/[ijr]*.php; do
+    php "$t"
+done
+```
+
+仅在前述已验空的 26.7 Nano 来宾使用 0.5.5。核实 WAN 的两个实验别名、ENAT_DISPOSABLE_LAB、ENAT_EXAMPLES 和 worker 锁文件。以下测试需要独占实验时段，固定中断点期间仅暂缓巡检，生产操作锁照常工作。channel.php 在提交后关闭客户端，验证响应丢失。
+
+```sh
+/usr/local/bin/flock -s /var/run/external-nat.worker sh -ec '
+    php tests/p3/lab35.php
+    php tests/p2/late.php
+    php tests/p2/lab25.php
+    php tests/p2/lab26.php
+    php tests/p3/channel.php
+'
+```
+
+其他实验参见 [P3 集成记录](../../docs/p3-validation.md)。不可在真实网关运行这些脚本。
+
+跨启动限制单独在一次性来宾执行。在 boot33.php prepare 已保存当前成功行、verify 验证运行一致后，持有 worker 共享锁运行 guard35.php arm，并在释放该锁前正常重启。该脚本在真实实验库置入待核实限制并清空已确认只含该项的专用 Anchor，不写停止结论。重启后先运行 guard35.php verify 确认停止和原成功历史。严禁向保留业务数据的库注入故障。

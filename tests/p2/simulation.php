@@ -57,10 +57,15 @@ class StaticAnchor
     public static bool $preflightFailure = false;
     public static array $partial = [];
     public static array $modified = [];
+    public static int $modifyAt = 0;
+    public static array $lateRules = [];
     public static bool $readable = true;
 
     public static function read(array $records): array
     {
+        if (self::$modifyAt && --self::$modifyAt === 0) {
+            self::$modified = self::$lateRules;
+        }
         if (self::$disabled || self::$disabledOnce) {
             self::$disabledOnce = false;
             throw new PfUnavailable();

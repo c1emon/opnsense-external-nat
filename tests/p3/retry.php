@@ -71,3 +71,28 @@ applyBatch($store, $service, [], ['m-a']);
 StaticAnchor::$disableAfterLoad = true;
 $reply = applyBatch($store, $service, [$op, $peer]);
 verify($reply['results'][1]['reason'] === 'ExecutionBlocked' && !StaticAnchor::$live);
+
+// A queued early retry must not inherit the identity of a delete/recreate.
+StaticAnchor::$disabled = true;
+$worker = new MappingService($store);
+rejects(fn() => $worker->execute('inspect', (object)[]));
+StaticAnchor::$disabled = false;
+$worker->execute('inspect', (object)[]);
+verify($worker->needsRebind());
+$old = $row();
+applyBatch($store, $service, [], ['m-a']);
+StaticAnchor::$failLoads = 1;
+applyBatch($store, $service, [$op]);
+$fresh = $row();
+verify($fresh['mappingVersion'] > $old['mappingVersion']);
+$worker->execute('rebind', (object)[]);
+verify($row() === $fresh && !StaticAnchor::$live);
+
+// At the deadline the older m-a and a new m-c share the same byte-order allocation.
+configure($store, $service, ['maxEndpoints' => 1]);
+$now = $fresh['retry']['due'];
+$reply = applyBatch($store, $service, [$peer]);
+verify($reply['results'][0]['reason'] === 'CapacityExceeded' && $service->needsRebind());
+$service->execute('rebind', (object)[]);
+verify(array_keys(StaticAnchor::$live) === ['@m-a'] && $row()['endpointVersion'] > $fresh['endpointVersion']);
+echo "Recreated ID rejected stale early retry and competed at the actual deadline\n";
