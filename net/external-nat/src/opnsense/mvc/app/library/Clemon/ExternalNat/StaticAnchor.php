@@ -34,6 +34,7 @@ final class StaticAnchor
         }
         $records = array_filter($records, static fn($row) => $row['endpointVersion'] !== null);
         $complete = true;
+        $foreign = false;
         $tags = $pairs = $live = $reports = [];
         foreach ($records as $key => $row) {
             $tag = self::tag($row);
@@ -48,7 +49,12 @@ final class StaticAnchor
                 $rule = PfObservation::parse($line, $kind);
                 $key = $tags[$rule['tag'] ?? $rule['tagged'] ?? ''] ?? null;
                 if ($key === null) {
-                    $complete = false;
+                    // Never treat a parse failure or a conflicting ownership label as foreign.
+                    if (!$rule || isset($tags[$rule['label'] ?? ''])) {
+                        $complete = false;
+                    } else {
+                        $foreign = true;
+                    }
                     continue;
                 }
                 $pairs[$key][$group][] = $line;
@@ -67,7 +73,10 @@ final class StaticAnchor
             }
             $reports[$key] = $report;
         }
-        return compact('live', 'reports', 'complete');
+        return compact('live', 'reports') + [
+            'complete' => $complete && !$foreign,
+            'removable' => $complete && $foreign && $sets['hooks'],
+        ];
     }
 
     public static function read(array $records, bool $cleanup = false): array
@@ -86,7 +95,9 @@ final class StaticAnchor
             syslog(LOG_ERR, 'External NAT call points unavailable. Verify registration and coordinate firewall reload.');
             $sets['hooks'] = true;
         }
-        return self::reconcile($records, $sets) + [
+        $pf = self::reconcile($records, $sets);
+        $pf['removable'] = $hooks && $pf['removable'];
+        return $pf + [
             'hooks' => $hooks,
             'nat' => array_diff($sets['nat'], ['rdr-anchor "external-nat" all']),
         ];

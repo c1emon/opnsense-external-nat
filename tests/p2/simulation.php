@@ -10,11 +10,16 @@ foreach (['MappingRequest', 'StaticPolicy', 'StateStore', 'MappingService', 'Dna
 class InterfaceFacts
 {
     public static array $addresses = ['10.40.0.2', '10.40.0.3'];
+    public static bool $failBinding = false;
     public static string $device = 'vtnet2';
     public static string $link = 'Up';
 
     public static function binding(string $path, string $name): array
     {
+        if (self::$failBinding) {
+            self::$failBinding = false;
+            throw new \RuntimeException('Pending assignment');
+        }
         return ['device' => self::$device];
     }
 
@@ -54,6 +59,8 @@ class StaticAnchor
     public static bool $disabled = false;
     public static bool $disableAfterLoad = false;
     public static bool $disabledOnce = false;
+    public static bool $foreign = false;
+    public static int $missingHooksAt = 0;
     public static bool $preflightFailure = false;
     public static array $partial = [];
     public static array $modified = [];
@@ -98,7 +105,8 @@ class StaticAnchor
                 'runtime' => ['result' => $match ? 'Match' : 'Missing', 'checkedAt' => gmdate('c'),
                     'rules' => $match ? [['kind' => 'Filter']] : []]];
         }
-        return compact('live', 'reports') + ['complete' => true, 'nat' => self::$nat];
+        return compact('live', 'reports') + ['hooks' => !self::$missingHooksAt || --self::$missingHooksAt !== 0,
+            'complete' => !self::$foreign, 'removable' => self::$foreign, 'nat' => self::$nat];
     }
 
     public static function load(array $records, $lock, ?bool &$executed = null): void

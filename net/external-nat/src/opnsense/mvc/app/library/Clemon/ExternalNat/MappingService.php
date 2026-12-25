@@ -39,40 +39,59 @@ final class MappingService
 
     public function acknowledgeRollback(string $revision, string $event): array
     {
-        return $this->store->locked(function ($lock) use ($revision, $event) {
-            $this->lock = $lock;
-            $this->state = $this->store->mappings();
-            $this->recoverStop(true);
-            if ($revision !== $this->state['revision'] || $event !== $this->state['rollbackId']
-                || StateStore::markers($lock) || $this->risks()) {
-                throw new \DomainException('Stale or unresolved rollback');
-            }
-            $facts = InterfaceFacts::current($this->state['interface']);
-            $local = RuntimeReader::localAddresses();
-            if ($this->binding() !== $facts['device'] || !$local) {
-                throw new \DomainException('Incomplete device evidence');
-            }
-            $pf = !$this->state['registerAnchors'] && !$this->state['records'] && RuntimeReader::nameAvailable()
-                ? ['reports' => [], 'complete' => true] : $this->samplePf();
-            $this->captureIncident($pf);
-            if (!$pf['complete']) {
-                throw new \DomainException('Incomplete rules');
-            }
-            foreach ($pf['reports'] as $key => $report) {
-                $row = $this->state['records'][$key];
-                if ($report['conflict'] === 'Unknown' || ($report['runtime']['rules']
-                    && (!isset($pf['live'][$key]) || $row['phase'] !== 'Active' || $row['result'] !== 'Succeeded'
-                        || $row['device'] !== $facts['device'] || $report['conflict'] !== 'Clear'
-                        || !in_array($row['entry']['externalAddress'], $facts['addresses'], true)
-                        || in_array($row['entry']['targetAddress'], $local, true)
-                        || StaticPolicy::denial((object)$row['entry'], $this->state)))) {
-                    throw new \DomainException('Unresolved runtime');
+        $incident = false;
+        try {
+            return $this->store->locked(function ($lock) use ($revision, $event, &$incident) {
+                $this->lock = $lock;
+                $this->state = $this->store->mappings();
+                $this->recoverStop(true);
+                if ($revision !== $this->state['revision'] || $event !== $this->state['rollbackId']
+                    || StateStore::markers($lock) || $this->risks()) {
+                    throw new \DomainException('Stale or unresolved rollback');
+                }
+                $facts = $this->interfaceFacts();
+                $local = $this->localAddresses();
+                if ($this->binding() !== $facts['device'] || !$local) {
+                    throw new \DomainException('Incomplete device evidence');
+                }
+                $pf = !$this->state['registerAnchors'] && !$this->state['records'] && RuntimeReader::nameAvailable()
+                    ? ['reports' => [], 'complete' => true] : $this->samplePf();
+                try {
+                    $this->captureIncident($pf);
+                } catch (Throwable $error) {
+                    $incident = true;
+                    throw $error;
+                }
+                if (!$pf['complete']) {
+                    throw new \DomainException('Incomplete rules');
+                }
+                foreach ($pf['reports'] as $key => $report) {
+                    $row = $this->state['records'][$key];
+                    if ($report['conflict'] === 'Unknown' || ($report['runtime']['rules']
+                        && (!isset($pf['live'][$key]) || $row['phase'] !== 'Active' || $row['result'] !== 'Succeeded'
+                            || $row['device'] !== $facts['device'] || $report['conflict'] !== 'Clear'
+                            || !in_array($row['entry']['externalAddress'], $facts['addresses'], true)
+                            || in_array($row['entry']['targetAddress'], $local, true)
+                            || StaticPolicy::denial((object)$row['entry'], $this->state)))) {
+                        throw new \DomainException('Unresolved runtime');
+                    }
+                }
+                $this->state['rollbackId'] = null;
+                $this->saveDeclaration();
+                return ['revision' => $this->state['revision'], 'acknowledged' => $event];
+            });
+        } finally {
+            // The acknowledgement never loads PF. Hand off only after releasing its lock.
+            if ($incident) {
+                try {
+                    if ($this->retryWithdrawals()['risks']) {
+                        throw new RuntimeException();
+                    }
+                } catch (Throwable) {
+                    syslog(LOG_CRIT, 'External NAT incident withdrawal pending. Isolate and retry.');
                 }
             }
-            $this->state['rollbackId'] = null;
-            $this->saveDeclaration();
-            return ['revision' => $this->state['revision'], 'acknowledged' => $event];
-        });
+        }
     }
 
     public function execute(string $action, object $body): array
@@ -178,7 +197,7 @@ final class MappingService
             $this->lock = $lock;
             $this->followUp = $this->halt = $this->blocked = false;
             $this->state = $this->store->mappings();
-            $this->recoverStop(true);
+            $this->recoverStop(true, retry: true);
             return $this->finishWithdrawals(true);
         });
     }
@@ -235,7 +254,7 @@ final class MappingService
         }
     }
 
-    private function recoverStop(bool $manual = false, ?string $signal = null): void
+    private function recoverStop(bool $manual = false, ?string $signal = null, bool $retry = false): void
     {
         $pending = StateStore::markers($this->lock);
         $hadMarker = (bool)$pending;
@@ -282,6 +301,11 @@ final class MappingService
                 }
                 if (!$manual) {
                     $this->withdraw(null, false);
+                } elseif ($retry) {
+                    $tasks = array_filter($this->state['records'], static fn($row) => $row['withdraw']);
+                    if ($tasks) {
+                        $this->withdraw($tasks, false);
+                    }
                 }
                 throw $error;
             }
@@ -337,11 +361,10 @@ final class MappingService
     {
         $results = [];
         try {
-            $local = RuntimeReader::localAddresses();
+            $local = $this->localAddresses();
         } catch (Throwable) {
             $local = null;
         }
-        $this->store->hint->sample($this->state['revision'], 'local', $local);
         foreach ($items as $item) {
             $reason = StaticPolicy::denial($item, $this->state);
             if (!$reason && $local === null) {
@@ -376,15 +399,17 @@ final class MappingService
     private function binding(): ?string
     {
         try {
-            return InterfaceFacts::binding('/conf/config.xml', $this->state['interface'])['device'];
+            $device = InterfaceFacts::binding('/conf/config.xml', $this->state['interface'])['device'];
         } catch (Throwable) {
-            return null;
+            $device = null;
         }
+        $this->track('device', $device === null ? null : [$device]);
+        return $device;
     }
 
     private function device(array $addresses): string
     {
-        $facts = InterfaceFacts::current($this->state['interface']);
+        $facts = $this->interfaceFacts();
         if (!$this->state['registerAnchors'] || $this->store->snapshot()['revision'] !== $this->state['revision']
             || array_diff($addresses, $facts['addresses'])) {
             throw new RuntimeException('Interface unavailable');
@@ -431,6 +456,32 @@ final class MappingService
         }
     }
 
+    private function localAddresses(): array
+    {
+        $local = null;
+        try {
+            return $local = RuntimeReader::localAddresses();
+        } finally {
+            $this->track('local', $local);
+        }
+    }
+
+    private function interfaceFacts(): array
+    {
+        $items = $facts = null;
+        try {
+            $facts = InterfaceFacts::current($this->state['interface']);
+            $items = InterfaceQuery::discover($this->state, static fn() => $facts)['interfaces'];
+            unset($items[0]['observedAt']);
+            return $facts;
+        } finally {
+            $this->track('device', $facts ? [$facts['device']] : null);
+            $this->track('interfaces', $items);
+            unset($facts['observedAt'], $facts['local']);
+            $this->track('binding', $facts);
+        }
+    }
+
     private function trackPf(array $pf): void
     {
         $reports = $pf['reports'];
@@ -438,9 +489,13 @@ final class MappingService
             unset($report['runtime']['checkedAt']);
         }
         unset($report);
+        $this->track('pf', $pf['complete'] && ($pf['hooks'] ?? true) ? $reports : null);
+    }
+
+    private function track(string $part, ?array $data): void
+    {
         try {
-            $this->store->hint->sample($this->state['revision'], 'pf',
-                $pf['complete'] && ($pf['hooks'] ?? true) ? $reports : null);
+            $this->store->hint->sample($this->state['revision'], $part, $data);
         } catch (Throwable) {
             syslog(LOG_ERR, 'External NAT observation hint unavailable');
             $this->blocked = true;
@@ -456,6 +511,7 @@ final class MappingService
             $this->trackPf(['reports' => [], 'complete' => false]);
             throw $error;
         }
+        $this->outage = $this->outage || !($pf['hooks'] ?? true);
         $this->trackPf($pf);
         return $pf;
     }
@@ -569,28 +625,28 @@ final class MappingService
     private function withdraw(?array $tasks = null, bool $save = true, ?string $unexecuted = null): ?array
     {
         $pf = $this->samplePf(true);
-        if (($pf['hooks'] ?? true) === false) {
-            $this->outage = true;
-        }
         $device = $tasks === null ? $this->binding() : null;
         $facts = null;
         if ($device !== null && $this->state['records']) {
             try {
-                $facts = InterfaceFacts::current($this->state['interface']);
+                $facts = $this->interfaceFacts();
                 $device = $facts['device'];
             } catch (Throwable) {
                 // A confirmed rebind remains actionable even if address evidence is unavailable.
             }
         }
         try {
-            $local = $this->state['records'] ? RuntimeReader::localAddresses() : [];
+            $local = $this->state['records'] ? $this->localAddresses() : [];
         } catch (Throwable) {
             // A read failure bars expansion but cannot establish a new violation.
             $local = [];
         }
         $before = $this->state;
         $keep = [];
-        $load = false;
+        // A matching name cannot establish an exclusive reservation before activation.
+        $removeForeign = $tasks === null && $this->state['registerAnchors']
+            && !empty($pf['hooks']) && !empty($pf['removable']);
+        $load = $removeForeign;
         foreach ($pf['reports'] as $key => $report) {
             $row = $this->state['records'][$key];
             $rules = $report['runtime']['rules'];
@@ -708,7 +764,7 @@ final class MappingService
                     }
                 }
             }
-            if (!$pf['complete']) {
+            if (!$pf['complete'] && !$removeForeign) {
                 throw new RuntimeException('Cannot safely replace unclassified rules');
             }
             if (!$load) {
@@ -753,6 +809,11 @@ final class MappingService
                 if ($row['phase'] === 'Active' && $unexecuted !== $key) {
                     RetryDelay::failed($row);
                 }
+            }
+            // Only an executed repair leaves Active/Succeeded with a withdrawal duty.
+            // Settle the duty and its retry tier in the same transaction, also after restart.
+            if ($row['withdraw'] && $row['phase'] === 'Active' && $row['result'] === 'Succeeded') {
+                RetryDelay::failed($row);
             }
             $row['withdraw'] = false;
             foreach ($row['deviations'] as $i => $deviation) {
@@ -802,6 +863,29 @@ final class MappingService
         return compact('risks');
     }
 
+    public function inspectCycle(): void
+    {
+        if ($this->execute('inspect', (object)[])['failure']) {
+            throw new RuntimeException('Incomplete inspection');
+        }
+        if (!$this->needsRebind()) {
+            return;
+        }
+        try {
+            $result = $this->execute('rebind', (object)[]);
+            if ($result['risks'] || $this->outage) {
+                throw new RuntimeException('Incomplete recalculation');
+            }
+        } catch (Throwable $error) {
+            $this->store->locked(function () {
+                $hint = $this->store->hint;
+                $hint->set(['failure' => 'EvidenceIncomplete', 'token' => null] + $hint->get());
+                return [];
+            });
+            throw $error;
+        }
+    }
+
     private function inspect(): array
     {
         $failure = 'EvidenceIncomplete';
@@ -845,12 +929,12 @@ final class MappingService
         $pf = $facts = $local = null;
         if ($readOnly) {
             try {
-                $local = RuntimeReader::localAddresses();
+                $local = $this->localAddresses();
             } catch (Throwable) {
                 // Independent of ingress evidence.
             }
             try {
-                $facts = InterfaceFacts::current($this->state['interface']);
+                $facts = $this->interfaceFacts();
             } catch (Throwable) {
                 // A known local target remains actionable even without ingress data.
             }
@@ -859,8 +943,8 @@ final class MappingService
                 $facts = $this->withdraw();
                 $local = $facts['local'] ?? null;
                 if (!$this->state['records']) {
-                    $facts = InterfaceFacts::current($this->state['interface']);
-                    $local = RuntimeReader::localAddresses();
+                    $facts = $this->interfaceFacts();
+                    $local = $this->localAddresses();
                 }
             } catch (Throwable) {
                 $this->blocked = true;
@@ -963,13 +1047,7 @@ final class MappingService
             }
         }
         unset($mapping, $endpoint);
-        if ($facts) {
-            $items = InterfaceQuery::discover($this->state, static fn() => $facts)['interfaces'];
-            unset($items[0]['observedAt']);
-            $this->store->hint->sample($this->state['revision'], 'interfaces', $items);
-        }
         unset($facts['observedAt'], $facts['local']);
-        $this->store->hint->sample($this->state['revision'], 'local', $local);
         $view['changeToken'] = $this->store->hint->sample($this->state['revision'], 'runtime',
             $complete && $runtimeKnown && !$pending && $facts && $local
                 ? [$sample, $facts, $local, array_column($pf['reports'], 'conflict')] : null);
@@ -987,11 +1065,11 @@ final class MappingService
 
     private function assertOpen(array $records, array $pf): void
     {
-        if ($this->protectedGateway() || StateStore::markers($this->lock)) {
+        if ($this->outage || $this->protectedGateway() || StateStore::markers($this->lock)) {
             throw new RuntimeException('Recovery blocked');
         }
         $device = $this->device(array_column(array_column($records, 'entry'), 'externalAddress'));
-        $local = RuntimeReader::localAddresses();
+        $local = $this->localAddresses();
         foreach ($records as $key => $row) {
             $item = $row['entry'];
             if (($this->state['records'][$key] ?? null) !== $row
@@ -1092,8 +1170,8 @@ final class MappingService
     private function plan(array $new, array $prior): array
     {
         try {
-            $facts = InterfaceFacts::current($this->state['interface']);
-            $facts['local'] = RuntimeReader::localAddresses();
+            $facts = $this->interfaceFacts();
+            $facts['local'] = $this->localAddresses();
             $facts['nat'] = $this->read()['nat'];
         } catch (Throwable $error) {
             if (!$new) {
@@ -1158,8 +1236,6 @@ final class MappingService
                 }
                 if (self::ordinaryMissing($pf['reports'][$key]) && $pf['reports'][$key]['conflict'] === 'Clear') {
                     $this->assertOpen($pf['live'] + [$key => $current], $pf);
-                    RetryDelay::failed($this->state['records'][$key]);
-                    $this->saveDeclaration();
                     continue;
                 }
                 throw $error;
@@ -1203,7 +1279,7 @@ final class MappingService
             }
             $item = $row['entry'];
             $device = $this->device([$item['externalAddress']]);
-            if (in_array($item['targetAddress'], RuntimeReader::localAddresses(), true)
+            if (in_array($item['targetAddress'], $this->localAddresses(), true)
                 || DnatConflict::inspect($this->read()['nat'], $device, $item['externalAddress'], $item['externalPort']) !== 'Clear') {
                 continue;
             }
@@ -1222,7 +1298,7 @@ final class MappingService
     private function create(object $item, string $base, array $plan): array
     {
         $id = $item->mappingId;
-        if ($this->protectedGateway()) {
+        if ($this->outage || $this->protectedGateway()) {
             return $this->result($id, 'Create', 'Rejected', 'ExecutionBlocked');
         }
         $key = '@' . $id;
@@ -1232,7 +1308,7 @@ final class MappingService
         if (empty($item->metadata)) {
             unset($item->metadata);
         }
-        if (in_array($item->targetAddress, RuntimeReader::localAddresses(), true)) {
+        if (in_array($item->targetAddress, $this->localAddresses(), true)) {
             return $this->result($id, 'Create', 'Rejected', 'LocalDenied');
         }
         try {

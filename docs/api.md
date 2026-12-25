@@ -48,7 +48,7 @@ P1 的 0.3.4 固定报告 Unsupported。P2 的 0.4.0–0.4.5 同样报告 Unsupp
 
 ## P3 运行观察
 
-0.5.5 实验范围见 [P3 验证记录](p3-validation.md)，0.4.5 行为见上节。沿用 [v1-d2](../../external-nat-controller/docs/gateway-api.md)，保持 Unsupported。无远程 Retry、回退解除或新阶段。Restore 和 resume 留在 P4。退避次数和原生回退依据留在设备侧。
+0.5.6 实验范围见 [P3 验证记录](p3-validation.md)，0.4.5 行为见上节。沿用 [v1-d2](../../external-nat-controller/docs/gateway-api.md)，保持 Unsupported。无远程 Retry、回退解除或新阶段。Restore 和 resume 留在 P4。退避次数和原生回退依据留在设备侧。
 
 **变化提示。** status 和 observe 使用同一不透明 changeToken，覆盖已发现的持久状态、运行结果、读取完整性、授权范围内的接口候选、冲突、风险及保护变化。重启后旧标记失效，无法可靠判断时返回 null。标记不替代 revision、完整观察或写前复核。status 不保证刚采样过 PF。
 

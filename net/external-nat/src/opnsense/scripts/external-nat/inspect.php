@@ -45,13 +45,7 @@ for ($round = 0; $round < 2; ++$round) {
         if (!$state['registerAnchors'] && !$state['records']) {
             exit;
         }
-        $result = $service->execute('inspect', (object)[]);
-        if ($result['failure']) {
-            throw new RuntimeException();
-        }
-        if ($service->needsRebind()) {
-            $service->execute('rebind', (object)[]);
-        }
+        $service->inspectCycle();
     } catch (Throwable) {
         touch($pending);
         if (!$round) {

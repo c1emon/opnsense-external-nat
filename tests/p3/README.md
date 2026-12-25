@@ -51,3 +51,18 @@ done
 其他实验参见 [P3 集成记录](../../docs/p3-validation.md)。不可在真实网关运行这些脚本。
 
 跨启动限制单独在一次性来宾执行。在 boot33.php prepare 已保存当前成功行、verify 验证运行一致后，持有 worker 共享锁运行 guard35.php arm，并在释放该锁前正常重启。该脚本在真实实验库置入待核实限制并清空已确认只含该项的专用 Anchor，不写停止结论。重启后先运行 guard35.php verify 确认停止和原成功历史。严禁向保留业务数据的库注入故障。
+
+## 0.5.6 复审修正
+
+上面的本地循环包含 review.php 与 review-anchor.php。前者使用 SQLite 触发器、临时缓存写入故障和模拟设备，后者使用原生解析器及模拟 PF 读取。只在隔离 root 容器或一次性来宾内运行。
+
+来宾按 P2 说明使用全新库构建安装 0.5.6，完成别名配置、启用和协调挂载，确认空 Anchor 后执行以下命令。lab36.php 持有 worker 共享锁，写入未知规则对和 9443 错误端口，留下不可自动解除的严重事件及模拟回退限制。最后核实验空并销毁来宾，禁止复用实验库。
+
+```sh
+set -e
+php /usr/local/opnsense/scripts/external-nat/inspect.php
+php tests/p3/review-anchor.php
+php tests/p3/review.php
+php tests/p3/lab36.php
+php "$admin" inspect-anchors
+```

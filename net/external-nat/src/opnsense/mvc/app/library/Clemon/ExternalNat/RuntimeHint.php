@@ -21,14 +21,24 @@ final class RuntimeHint
             throw new RuntimeException('Unsafe observation cache');
         }
         $hint = json_decode((string)file_get_contents($this->path), true, 5);
-        return is_array($hint) ? $hint : [];
+        if (!is_array($hint)) {
+            return [];
+        }
+        clearstatcache(true, $this->path . '.new');
+        if (file_exists($this->path . '.new')) {
+            $hint['token'] = null;
+        }
+        return $hint;
     }
 
     public function set(array $fields): void
     {
         $raw = json_encode($fields, JSON_THROW_ON_ERROR);
         $file = $this->path . '.new';
-        if (file_put_contents($file, $raw) !== strlen($raw) || !rename($file, $this->path)) {
+        if (@file_put_contents($file, $raw) !== strlen($raw) || !@rename($file, $this->path)) {
+            // A stale token must not survive a failed invalidation. A leftover .new
+            // also tells readers to distrust the old token if unlink is unavailable.
+            @unlink($this->path);
             throw new RuntimeException('Cannot update observation cache');
         }
     }
