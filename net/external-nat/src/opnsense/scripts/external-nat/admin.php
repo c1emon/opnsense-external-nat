@@ -27,7 +27,16 @@ try {
         } catch (InvalidArgumentException | JsonException $invalid) {
             throw new DomainException($invalid->getMessage());
         }
-        $confirmed = (new MappingService($store))->configure($config, $argv[1] === 'preflight');
+        $service = new MappingService($store);
+        $confirmed = $service->configure($config, $argv[1] === 'preflight');
+        if ($service->needsRebind()) {
+            try {
+                $confirmed['recalculation'] = $service->execute('rebind', (object)[]);
+            } catch (Throwable) {
+                $confirmed['recalculation'] = ['error' => 'EvidenceIncomplete'];
+                syslog(LOG_ERR, 'External NAT recalculation unconfirmed');
+            }
+        }
     } elseif ($argc === 2 && $argv[1] === 'retry-withdrawals') {
         $confirmed = (new MappingService($store))->retryWithdrawals();
     } elseif ($argc === 2 && $argv[1] === 'inspect-anchors') {
@@ -50,7 +59,8 @@ try {
         exit(2);
     }
     echo json_encode($confirmed, JSON_THROW_ON_ERROR), PHP_EOL;
-    exit(empty($confirmed['risks']) ? 0 : 3);
+    exit(empty($confirmed['risks']) && empty($confirmed['recalculation']['risks'])
+        && empty($confirmed['recalculation']['error']) ? 0 : 3);
 } catch (DomainException $error) {
     fwrite(STDERR, "Configuration rejected: " . $error->getMessage() . "\n");
     exit(2);

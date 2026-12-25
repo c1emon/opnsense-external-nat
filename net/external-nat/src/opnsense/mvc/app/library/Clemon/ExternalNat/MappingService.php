@@ -5,6 +5,8 @@ namespace Clemon\ExternalNat;
 use RuntimeException;
 use Throwable;
 
+require_once __DIR__ . '/StaticAllocation.php';
+
 /** One exact IPv4 TCP endpoint per mapping in the static lab. */
 final class MappingService
 {
@@ -57,7 +59,7 @@ final class MappingService
     {
         return $this->store->locked(function ($lock) use ($config, $preview) {
             $this->lock = $lock;
-            $this->blocked = false;
+            $this->followUp = $this->halt = $this->blocked = false;
             $this->state = $this->store->mappings();
             if ($config['revision'] !== $this->state['revision']) {
                 throw new \DomainException('Stale revision');
@@ -71,6 +73,8 @@ final class MappingService
                     throw new \DomainException('Revision advanced during recovery');
                 }
             }
+            $raised = $config['maxEndpoints'] > $this->state['maxEndpoints']
+                || $config['maxMappings'] > $this->state['maxMappings'];
             $this->state = array_replace($this->state, $config);
             $affected = [];
             foreach ($this->state['records'] as $key => $row) {
@@ -87,6 +91,7 @@ final class MappingService
             if ($preview) {
                 return ['revision' => $config['revision'], 'affected' => $affected];
             }
+            $this->followUp = $raised || $affected || in_array(true, array_column($this->state['records'], 'withdraw'), true);
             $this->saveDeclaration((bool)$affected);
             return ['committed' => true, 'affected' => $affected] + $this->finishWithdrawals(false);
         });
@@ -96,7 +101,7 @@ final class MappingService
     {
         return $this->store->locked(function ($lock) {
             $this->lock = $lock;
-            $this->blocked = false;
+            $this->followUp = $this->halt = $this->blocked = false;
             $this->state = $this->store->mappings();
             $this->recoverStop();
             return $this->finishWithdrawals(true);
@@ -118,7 +123,9 @@ final class MappingService
 
     public function needsRebind(): bool
     {
-        return $this->followUp && !$this->halt && !$this->blocked && in_array('Paused', array_column($this->state['records'], 'phase'), true);
+        return $this->followUp && !$this->halt && !$this->blocked
+            && StaticAllocation::usage($this->state['records'])['endpoints'] < $this->state['maxEndpoints']
+            && (bool)array_filter($this->state['records'], StaticAllocation::waiting(...));
     }
 
     // The lock inode survives request workers, not reboot. On a storage outage
@@ -298,7 +305,7 @@ final class MappingService
         $pf = StaticAnchor::read($this->state['records']);
         $device = $tasks === null ? $this->binding() : null;
         $facts = null;
-        if ($device !== null && $pf['reports']) {
+        if ($device !== null && $this->state['records']) {
             try {
                 $facts = InterfaceFacts::current($this->state['interface']);
                 $device = $facts['device'];
@@ -307,7 +314,7 @@ final class MappingService
             }
         }
         try {
-            $local = $pf['reports'] ? RuntimeReader::localAddresses() : [];
+            $local = $this->state['records'] ? RuntimeReader::localAddresses() : [];
         } catch (Throwable) {
             // A read failure bars expansion but cannot establish a new violation.
             $local = [];
@@ -373,6 +380,32 @@ final class MappingService
                 $row['withdraw'] = true;
             }
             $this->state['records'][$key] = $row;
+        }
+        // Unattempted declarations have no PF report. Refresh their constraints even
+        // at zero capacity. A confirmed local target is independent of ingress facts.
+        if ($tasks === null) {
+            $full = StaticAllocation::usage($this->state['records'])['endpoints'] >= $this->state['maxEndpoints'];
+            $current = $facts && $local ? $facts + ['local' => $local, 'nat' => $pf['nat']] : null;
+            foreach ($this->state['records'] as $key => $row) {
+                if (!StaticAllocation::waiting($row)) {
+                    continue;
+                }
+                if (in_array($row['entry']['targetAddress'], $local, true)) {
+                    $row['phase'] = 'Stopped';
+                    $row['reason'] = 'LocalDenied';
+                } elseif ($current) {
+                    $reason = StaticAllocation::eligibility($this->state, $row['entry'], $current);
+                    if (in_array($reason, ['NoAddress', 'LinkDown'], true)) {
+                        $row['phase'] = 'Paused';
+                    } elseif ($row['endpointVersion'] === null) {
+                        $row['phase'] = 'Active';
+                    }
+                    if ($row['endpointVersion'] === null || $reason !== null || $full) {
+                        $row['reason'] = $reason ?? 'CapacityExceeded';
+                    }
+                }
+                $this->state['records'][$key] = $row;
+            }
         }
         if ($save && $before !== $this->state) {
             $this->persist();
@@ -442,7 +475,16 @@ final class MappingService
                 }
             }
             $reasons = array_values(array_filter([$row['reason']]));
-            $mappings[] = [
+            $waiting = [];
+            if (StaticAllocation::waiting($row) && (!$facts || $row['reason'] === 'EvidenceIncomplete')) {
+                $reasons = ['EvidenceIncomplete'];
+                $runtimeKnown = false;
+            } elseif ($row['endpointVersion'] === null && $row['phase'] === 'Active' && $facts
+                && in_array($row['entry']['externalAddress'], $facts['addresses'], true)
+                && !StaticPolicy::denial((object)$row['entry'], $this->state)) {
+                $waiting['waiting'] = [['address' => $row['entry']['externalAddress'], 'reason' => $row['reason']]];
+            }
+            $mappings[] = $waiting + [
                 'mapping' => $row['entry'], 'mappingVersion' => $row['mappingVersion'],
                 'baseRevision' => $row['baseRevision'], 'phase' => $row['phase'],
                 'reasons' => $reasons, 'deviations' => $row['deviations'],
@@ -561,25 +603,36 @@ final class MappingService
         }
     }
 
+    private function plan(array $new, array $prior): array
+    {
+        try {
+            $facts = InterfaceFacts::current($this->state['interface']);
+            $facts['local'] = RuntimeReader::localAddresses();
+            $facts['nat'] = $this->read()['nat'];
+        } catch (Throwable $error) {
+            if (!$new) {
+                throw $error;
+            }
+            $facts = null;
+        }
+        return StaticAllocation::plan($this->state, $new, $prior, $facts);
+    }
+
+    /** Always runs under a fresh operation lock, never as part of the original receipt. */
     private function rebind(): array
     {
         $this->withdraw();
-        foreach ($this->state['records'] as $key => $row) {
-            if ($row['phase'] !== 'Paused' || $row['withdraw']
-                || !in_array($row['reason'], ['BindingChanged', 'LinkDown', 'NoAddress'], true)) {
-                continue;
-            }
+        $plan = $this->plan([], $this->state['records']);
+        foreach ($plan['open'] as $key => $_) {
+            $row = $this->state['records'][$key];
             $item = $row['entry'];
-            if (StaticPolicy::denial((object)$item, $this->state) || !$this->hasRoom()
-                || in_array($item['targetAddress'], RuntimeReader::localAddresses(), true)) {
-                continue;
-            }
             try {
                 $device = $this->device([$item['externalAddress']]);
+                if (in_array($item['targetAddress'], RuntimeReader::localAddresses(), true)
+                    || DnatConflict::inspect($this->read()['nat'], $device, $item['externalAddress'], $item['externalPort']) !== 'Clear') {
+                    continue;
+                }
             } catch (Throwable) {
-                continue;
-            }
-            if (DnatConflict::inspect($this->read()['nat'], $device, $item['externalAddress'], $item['externalPort']) !== 'Clear') {
                 continue;
             }
             $row['device'] = $device;
@@ -594,34 +647,15 @@ final class MappingService
         return ['risks' => $this->risks()];
     }
 
-    private function hasRoom(): bool
-    {
-        $used = array_filter($this->state['records'], static fn($row) => $row['withdraw']
-            || $row['result'] === 'Pending' || ($row['phase'] === 'Active' && $row['result'] === 'Succeeded'));
-        return count($used) < $this->state['maxEndpoints'];
-    }
-
-    private function create(object $item, string $base, bool $contested): array
+    private function create(object $item, string $base, array $plan): array
     {
         $id = $item->mappingId;
         $key = '@' . $id;
-        if ($reason = StaticPolicy::denial($item, $this->state)) {
-            return $this->result($id, 'Create', 'Rejected', $reason);
+        if (isset($plan['denied'][$key])) {
+            return $this->result($id, 'Create', 'Rejected', $plan['denied'][$key]);
         }
         if (empty($item->metadata)) {
             unset($item->metadata);
-        }
-        foreach ($this->state['records'] as $row) {
-            if ($row['entry']['externalPort'] === $item->externalPort
-                || ($row['entry']['targetAddress'] === $item->targetAddress && $row['entry']['targetPort'] === $item->targetPort)) {
-                $contested = true;
-            }
-        }
-        if ($contested) {
-            return $this->result($id, 'Create', 'Rejected', 'EntryConflict');
-        }
-        if (count($this->state['records']) >= $this->state['maxMappings']) {
-            return $this->result($id, 'Create', 'Rejected', 'CapacityExceeded');
         }
         if (in_array($item->targetAddress, RuntimeReader::localAddresses(), true)) {
             return $this->result($id, 'Create', 'Rejected', 'LocalDenied');
@@ -642,7 +676,7 @@ final class MappingService
             'phase' => 'Active', 'reason' => null, 'withdraw' => false, 'deviations' => [],
             'endpointVersion' => null, 'device' => null, 'result' => null, 'appliedAt' => null,
         ];
-        if (!$this->hasRoom()) {
+        if (!isset($plan['open'][$key])) {
             $row['reason'] = 'CapacityExceeded';
             $this->state['records'][$key] = $row;
             $this->saveDeclaration();
@@ -681,9 +715,14 @@ final class MappingService
     private function apply(object $body): array
     {
         $this->priorVersions = array_map(static fn($row) => $row['mappingVersion'], $this->state['records']);
-        $results = $counts = $versions = [];
-        $new = array_filter($body->upsert, fn($op) => $op->intent === 'Create'
-            && !isset($this->state['records']['@' . $op->mapping->mappingId]));
+        $prior = $this->state['records'];
+        $results = $new = $versions = [];
+        foreach ($body->upsert as $op) {
+            $key = '@' . $op->mapping->mappingId;
+            if ($op->intent === 'Create' && !isset($prior[$key])) {
+                $new[$key] = (array)$op->mapping;
+            }
+        }
         $this->followUp = (bool)($new || $body->delete);
         $registered = $verified = false;
         try {
@@ -728,12 +767,7 @@ final class MappingService
                 ? $this->result($id, 'Delete', 'Unknown', 'PendingOperation', $effects)
                 : $this->result($id, 'Delete', 'Deleted', null, $effects);
         }
-        foreach ($new as $op) {
-            if (!StaticPolicy::denial($op->mapping, $this->state)) {
-                $port = $op->mapping->externalPort;
-                $counts[$port] = ($counts[$port] ?? 0) + 1;
-            }
-        }
+        $plan = $new && !$this->blocked ? $this->plan($new, $prior) : [];
         foreach ($body->upsert as $op) {
             $item = $op->mapping;
             if ($this->halt || $this->blocked) {
@@ -741,7 +775,7 @@ final class MappingService
                 continue;
             }
             try {
-                $results[] = $this->existing($op) ?? $this->create($item, $body->expectedRevision, ($counts[$item->externalPort] ?? 0) > 1);
+                $results[] = $this->existing($op) ?? $this->create($item, $body->expectedRevision, $plan);
             } catch (Throwable) {
                 $this->blockBatch();
                 $results[] = $this->result($item->mappingId, $op->intent, 'Unknown', 'EvidenceIncomplete');

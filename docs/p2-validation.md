@@ -20,3 +20,10 @@
 - 移除 10.40.0.2 后 Paused、Missing，保留的 10.40.0.3 未被借用。重新加入原址后独立操作重新登记尝试，mappingVersion 不变，endpointVersion 增大，PF 为 Match。撤权后更新展示保留停止。重复删除推进 revision，mappingVersion 为 null，effects 仅含 RevisionAdvanced 与 WithdrawalVerified。
 - 两位独立审查者指出设备采集失败时可能仅凭 PF 匹配误报完整。修正后注入来宾辅助程序失败，保留 Active 和原规则，运行结论 Unknown、coverage.runtime 为 false，恢复采集后继续完成整轮测试。
 - 本阶段收到 Controller `57be50b` 的 v1-d2 勘误。正式文档及后续测试已切换到该提交。apply 在接收时记录旧逻辑版本，只有 Accepted 使用新版本。共用 apply-versions 样例及 Failed、Unknown 错带新版本的反例用于校验测试断言，Restore 仍属 P4。
+
+## P2.4 冲突与双额度 · 0.4.3
+
+- 本地和来宾分别验证外部和内部端点竞争，首次竞争三项全拒。反序提交 c、b、a，逻辑额度 2、实际额度 1，a 成功，b 接纳但没有实际版本，c 被拒。a 和 b 使用不同外部 IP 的同一端口。提高实际额度后两个存量可同时运行，降额不驱逐。
+- 混合删除 a 并新增 c。b 在 c 前，原批次结束时 PF 为空，c 等待。释放操作锁后再按当前事实重算，b 获得新的入口版本。来宾还验证管理员收紧规则后单独重算，停止 a、开放 b。模拟设备另验新项排序靠前、非法候选不参与竞争、管理员 DNAT 冲突和手动重试不重算。
+- 两位独立审查者提出零入口状态更新及重算故障问题。等待项按最新事实更新原因，入口证据不足时仍执行可确认的本机目标保护，独立重算采集失败明确报错。
+- 修正后在来宾重跑 unit24 和 lab24。撤去等待中的 10.40.0.3 时转 Paused，原址重新可用但额度仍满时回到 Active / CapacityExceeded，仍无实际版本。最终两轮均验空。
