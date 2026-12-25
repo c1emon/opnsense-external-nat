@@ -9,12 +9,12 @@ case "${1:-}" in
     *) exit 2 ;;
 esac
 
-snapshot='configctl externalnat snapshot'
+snapshot='configctl external-nat snapshot'
 denied=$(su -m nobody -c "$snapshot" 2>&1 || true)
 test "$denied" = 'Action not allowed or missing'
 echo "Unrelated local account: denied"
 
-root_result=$(configctl externalnat snapshot)
+root_result=$(configctl external-nat snapshot)
 web_result=$(su -m wwwonly -c "$snapshot")
 test "$root_result" = "$web_result"
 if [ "$1" = ready ]; then
@@ -34,7 +34,7 @@ count_output_files() {
 }
 before=$(count_output_files)
 for _ in 1 2 3 4 5; do
-    test "$(configctl externalnat snapshot)" = "$failure"
+    test "$(configctl external-nat snapshot)" = "$failure"
 done
 after=$(count_output_files)
 echo "Five handled failures, tmpcfd files before=$before after=$after"

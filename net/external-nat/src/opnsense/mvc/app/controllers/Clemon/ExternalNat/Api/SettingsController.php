@@ -2,11 +2,14 @@
 
 namespace Clemon\ExternalNat\Api;
 
+use Clemon\ExternalNat\CanonicalRoute;
 use Clemon\ExternalNat\Snapshot;
 use OPNsense\Base\ApiControllerBase;
 
 class SettingsController extends ApiControllerBase
 {
+    use CanonicalRoute;
+
     public function getAction(): array
     {
         $this->response->setHeader('Cache-Control', 'no-store');
@@ -25,6 +28,7 @@ class SettingsController extends ApiControllerBase
             'revision' => $settings['revision'],
             'capacity' => (string)$settings['capacity'],
             'registerAnchors' => $settings['registerAnchors'],
+            'readWan' => $settings['readWan'],
         ];
     }
 }

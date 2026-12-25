@@ -4,7 +4,7 @@
     {
       "request": {
         "method": "GET",
-        "path": "/api/externalnat/v1/capabilities"
+        "path": "/api/external_nat/v1/capabilities"
       },
       "response": {
         "status": 200,
@@ -38,7 +38,7 @@
     {
       "request": {
         "method": "POST",
-        "path": "/api/externalnat/v1/interfaces",
+        "path": "/api/external_nat/v1/interfaces",
         "body": {
           "queries": [
             {
@@ -77,7 +77,7 @@
     {
       "request": {
         "method": "GET",
-        "path": "/api/externalnat/v1/observe"
+        "path": "/api/external_nat/v1/observe"
       },
       "response": {
         "status": 200,
@@ -101,13 +101,13 @@
           },
           "hooks": {
             "rdr": {
-              "anchor": "externalnat",
+              "anchor": "external-nat",
               "placement": "Tail",
               "count": 1,
               "order": "Match"
             },
             "filter": {
-              "anchor": "externalnat",
+              "anchor": "external-nat",
               "placement": "Tail",
               "count": 1,
               "order": "Match"
@@ -122,7 +122,7 @@
     {
       "request": {
         "method": "POST",
-        "path": "/api/externalnat/v1/check",
+        "path": "/api/external_nat/v1/check",
         "body": {
           "expectedRevision": "10",
           "candidates": [
@@ -160,7 +160,7 @@
     {
       "request": {
         "method": "POST",
-        "path": "/api/externalnat/v1/apply",
+        "path": "/api/external_nat/v1/apply",
         "body": {
           "expectedRevision": "10",
           "upsert": [
@@ -212,7 +212,7 @@
     {
       "request": {
         "method": "GET",
-        "path": "/api/externalnat/v1/observe"
+        "path": "/api/external_nat/v1/observe"
       },
       "response": {
         "status": 200,
@@ -236,13 +236,13 @@
           },
           "hooks": {
             "rdr": {
-              "anchor": "externalnat",
+              "anchor": "external-nat",
               "placement": "Tail",
               "count": 1,
               "order": "Match"
             },
             "filter": {
-              "anchor": "externalnat",
+              "anchor": "external-nat",
               "placement": "Tail",
               "count": 1,
               "order": "Match"
@@ -277,7 +277,7 @@
                 "rules": [
                   {
                     "kind": "Rdr",
-                    "anchor": "externalnat",
+                    "anchor": "external-nat",
                     "device": "vtnet0",
                     "family": "IPv4",
                     "direction": "In",
@@ -300,7 +300,7 @@
                   },
                   {
                     "kind": "Filter",
-                    "anchor": "externalnat",
+                    "anchor": "external-nat",
                     "device": "vtnet0",
                     "family": "IPv4",
                     "direction": "In",
@@ -331,7 +331,7 @@
     {
       "request": {
         "method": "POST",
-        "path": "/api/externalnat/v1/apply",
+        "path": "/api/external_nat/v1/apply",
         "body": {
           "expectedRevision": "12",
           "upsert": [
@@ -380,7 +380,7 @@
       "actor": "device-test",
       "request": {
         "method": "POST",
-        "path": "/api/externalnat/v1/apply",
+        "path": "/api/external_nat/v1/apply",
         "body": {
           "expectedRevision": "12",
           "upsert": [
@@ -427,7 +427,7 @@
     {
       "request": {
         "method": "POST",
-        "path": "/api/externalnat/v1/apply",
+        "path": "/api/external_nat/v1/apply",
         "body": {
           "expectedRevision": "12",
           "upsert": [],
@@ -464,7 +464,7 @@
     {
       "request": {
         "method": "GET",
-        "path": "/api/externalnat/v1/observe"
+        "path": "/api/external_nat/v1/observe"
       },
       "response": {
         "status": 200,
@@ -488,13 +488,13 @@
           },
           "hooks": {
             "rdr": {
-              "anchor": "externalnat",
+              "anchor": "external-nat",
               "placement": "Tail",
               "count": 1,
               "order": "Match"
             },
             "filter": {
-              "anchor": "externalnat",
+              "anchor": "external-nat",
               "placement": "Tail",
               "count": 1,
               "order": "Match"

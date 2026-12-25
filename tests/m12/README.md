@@ -4,19 +4,19 @@
 
 ## 构建和安装
 
-在隔离来宾的临时构建树中保留 [plugins stable/26.7](https://github.com/opnsense/plugins/tree/stable/26.7) 的 Mk、Scripts、Templates 和 Keywords，将本仓库的 net/external-nat 放在同级 net 目录，并将 tests/m12 复制到构建树根目录的 tests/m12，保留相对路径。确认是新装实验网关，未安装同名包，主规则及 Anchor 清单未占用 externalnat。
+在隔离来宾的临时构建树中保留 [plugins stable/26.7](https://github.com/opnsense/plugins/tree/stable/26.7) 的 Mk、Scripts、Templates 和 Keywords，将本仓库的 net/external-nat 放在同级 net 目录，并将 tests/m12 复制到构建树根目录的 tests/m12，保留相对路径。确认是新装实验网关，未安装同名包，主规则及 Anchor 清单未占用 external-nat。
 
 ```sh
 cd net/external-nat
 make check
 make package
-pkg add ./work/pkg/os-external-nat-0.1.4.pkg
+pkg add ./work/pkg/os-external-nat-0.2.3.pkg
 # 先在未初始化状态检查本地权限与连续失败清理
 env ENAT_DISPOSABLE_LAB=1 sh ../../tests/m12/configd.sh unavailable
 # 确认是全新实验实例后，管理员显式初始化一次
-admin=/usr/local/opnsense/scripts/externalnat/admin.php
-test ! -e /usr/local/var/externalnat && php "$admin" initialize-new
-configctl externalnat snapshot
+admin=/usr/local/opnsense/scripts/external-nat/admin.php
+test ! -e /usr/local/var/external-nat && php "$admin" initialize-new
+configctl external-nat snapshot
 env ENAT_DISPOSABLE_LAB=1 sh ../../tests/m12/configd.sh ready
 ```
 
@@ -48,7 +48,7 @@ env ENAT_DISPOSABLE_LAB=1 php tests/m12/native-config.php
 
 本地复验也可在只有回环接口的容器中用 QEMU TCG 启动同版 Nano，网卡使用 `restrict=on`。管理网仅将容器内 `127.0.0.1:8443` 转到来宾 `192.0.2.1:443`，不向宿主机发布端口。通过该回环端口读取证书并与来宾串口指纹比对，核实后再使用临时凭据。在此模式下设置 `ENAT_LAB_TRANSPORT=loopback`，脚本保持原 HTTPS 主机名和证书校验。此拓扑只用于本阶段管理路径验证。
 
-使用两个互不继承权限的临时账户。在外层环境的私有内存目录 /run/extnat 中准备仅授予 page-externalnat-read 的 read.netrc、仅授予 page-externalnat-settings 的 settings.netrc，主机名均为 OPNsense.internal。执行 `bash tests/m12/read-api.sh`。
+使用两个互不继承权限的临时账户。在外层环境的私有内存目录 /run/extnat 中准备仅授予 page-external-nat-read 的 read.netrc、仅授予 page-external-nat-settings 的 settings.netrc，主机名均为 OPNsense.internal。执行 `bash tests/m12/read-api.sh`。
 
 在同一实验来宾中，未初始化、暂时移开实验库或用损坏夹具替换实验库时，改用 `bash tests/m12/read-api.sh unavailable`，确认 Settings、capabilities、status 均返回 503，未授权仍为 403。只在无写入者的专用实验副本操作，核对插件没有自动建库或覆盖损坏内容。恢复同一份实验库后重跑正常测试。
 

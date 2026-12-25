@@ -1,5 +1,5 @@
 <menu>
     <Services>
-        <ExternalNat VisibleName="External NAT" cssClass="fa fa-exchange fa-fw" url="/ui/externalnat"/>
+        <ExternalNat VisibleName="External NAT" cssClass="fa fa-exchange fa-fw" url="/ui/external_nat"/>
     </Services>
 </menu>

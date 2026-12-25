@@ -2,7 +2,7 @@
   "scenario": "cleanup-backoff",
   "steps": [
     {
-      "request": {"method": "GET", "path": "/api/externalnat/v1/capabilities"},
+      "request": {"method": "GET", "path": "/api/external_nat/v1/capabilities"},
       "response": {
         "status": 200,
         "body": {
@@ -19,7 +19,7 @@
       }
     },
     {
-      "request": {"method": "GET", "path": "/api/externalnat/v1/observe"},
+      "request": {"method": "GET", "path": "/api/external_nat/v1/observe"},
       "response": {
         "status": 200,
         "body": {
@@ -29,8 +29,8 @@
           "protection": {"complete": true, "emergencyDisabled": false, "retiring": false, "incidents": []},
           "coverage": {"declarations": true, "commits": true, "runtime": true, "pending": true, "conflicts": true, "reasons": []},
           "hooks": {
-            "rdr": {"anchor": "externalnat", "placement": "Tail", "count": 1, "order": "Match"},
-            "filter": {"anchor": "externalnat", "placement": "Tail", "count": 1, "order": "Match"}
+            "rdr": {"anchor": "external-nat", "placement": "Tail", "count": 1, "order": "Match"},
+            "filter": {"anchor": "external-nat", "placement": "Tail", "count": 1, "order": "Match"}
           },
           "entries": [
             {
@@ -57,7 +57,7 @@
                 "rules": [
                   {
                     "kind": "Rdr",
-                    "anchor": "externalnat",
+                    "anchor": "external-nat",
                     "device": "vtnet0",
                     "family": "IPv4",
                     "direction": "In",
@@ -77,7 +77,7 @@
                   },
                   {
                     "kind": "Filter",
-                    "anchor": "externalnat",
+                    "anchor": "external-nat",
                     "device": "vtnet0",
                     "family": "IPv4",
                     "direction": "In",
@@ -109,7 +109,7 @@
       "actor": "device-test",
       "request": {
         "method": "POST",
-        "path": "/api/externalnat/v1/apply",
+        "path": "/api/external_nat/v1/apply",
         "body": {
           "expectedRevision": "12",
           "upsert": [
@@ -138,13 +138,13 @@
     {
       "request": {
         "method": "POST",
-        "path": "/api/externalnat/v1/apply",
+        "path": "/api/external_nat/v1/apply",
         "body": {"expectedRevision": "12", "upsert": [], "delete": ["entry-a"]}
       },
       "response": {"status": 429, "headers": {"Retry-After": "60"}, "body": null}
     },
     {
-      "request": {"method": "GET", "path": "/api/externalnat/v1/observe"},
+      "request": {"method": "GET", "path": "/api/external_nat/v1/observe"},
       "response": {
         "status": 200,
         "body": {
@@ -154,8 +154,8 @@
           "protection": {"complete": true, "emergencyDisabled": false, "retiring": false, "incidents": []},
           "coverage": {"declarations": true, "commits": true, "runtime": true, "pending": true, "conflicts": true, "reasons": []},
           "hooks": {
-            "rdr": {"anchor": "externalnat", "placement": "Tail", "count": 1, "order": "Match"},
-            "filter": {"anchor": "externalnat", "placement": "Tail", "count": 1, "order": "Match"}
+            "rdr": {"anchor": "external-nat", "placement": "Tail", "count": 1, "order": "Match"},
+            "filter": {"anchor": "external-nat", "placement": "Tail", "count": 1, "order": "Match"}
           },
           "entries": [
             {
@@ -182,7 +182,7 @@
                 "rules": [
                   {
                     "kind": "Rdr",
-                    "anchor": "externalnat",
+                    "anchor": "external-nat",
                     "device": "vtnet0",
                     "family": "IPv4",
                     "direction": "In",
@@ -202,7 +202,7 @@
                   },
                   {
                     "kind": "Filter",
-                    "anchor": "externalnat",
+                    "anchor": "external-nat",
                     "device": "vtnet0",
                     "family": "IPv4",
                     "direction": "In",
@@ -233,7 +233,7 @@
     {
       "request": {
         "method": "POST",
-        "path": "/api/externalnat/v1/apply",
+        "path": "/api/external_nat/v1/apply",
         "body": {"expectedRevision": "12", "upsert": [], "delete": ["entry-a"]}
       },
       "response": {
@@ -257,7 +257,7 @@
       }
     },
     {
-      "request": {"method": "GET", "path": "/api/externalnat/v1/observe"},
+      "request": {"method": "GET", "path": "/api/external_nat/v1/observe"},
       "response": {
         "status": 200,
         "body": {
@@ -267,8 +267,8 @@
           "protection": {"complete": true, "emergencyDisabled": false, "retiring": false, "incidents": []},
           "coverage": {"declarations": true, "commits": true, "runtime": true, "pending": true, "conflicts": true, "reasons": []},
           "hooks": {
-            "rdr": {"anchor": "externalnat", "placement": "Tail", "count": 1, "order": "Match"},
-            "filter": {"anchor": "externalnat", "placement": "Tail", "count": 1, "order": "Match"}
+            "rdr": {"anchor": "external-nat", "placement": "Tail", "count": 1, "order": "Match"},
+            "filter": {"anchor": "external-nat", "placement": "Tail", "count": 1, "order": "Match"}
           },
           "entries": [],
           "risks": [],

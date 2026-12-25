@@ -37,7 +37,7 @@ request() {
     code=$("${client[@]}" -sS --max-time 20 --noproxy '*' \
         -H 'Accept: application/json' --cacert lab.crt --netrc-file "$role.netrc" \
         -X "$method" "${options[@]}" -o "$out" -w '%{http_code}' \
-        "https://OPNsense.internal/api/externalnat/$path")
+        "https://OPNsense.internal/api/external_nat/$path")
     printf '%s %s %s HTTP %s\n' "$role" "$method" "$path" "$code"
     [[ $code == "$expected" ]]
 }

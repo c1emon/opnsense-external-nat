@@ -49,6 +49,7 @@ final class Snapshot
 if (PHP_SAPI !== 'cli') {
     exit(2);
 }
+require '/usr/local/opnsense/mvc/app/library/Clemon/ExternalNat/CanonicalRoute.php';
 require '/usr/local/opnsense/mvc/app/controllers/Clemon/ExternalNat/Api/V1Controller.php';
 foreach (['capabilitiesAction', 'statusAction'] as $action) {
     foreach (['{}', '0', ' '] as $body) {

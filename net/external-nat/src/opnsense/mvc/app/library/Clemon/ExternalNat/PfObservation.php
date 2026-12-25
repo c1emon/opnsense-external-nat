@@ -1,0 +1,196 @@
+<?php
+
+namespace Clemon\ExternalNat;
+
+/** Single static IPv4/TCP candidate. Comparison never establishes ownership on its own. */
+final class PfObservation
+{
+    private const RDR = 'rdr-anchor "external-nat" all';
+    private const FILTER = 'anchor "external-nat" all';
+
+    private static function sample(callable $read): ?array
+    {
+        try {
+            $first = $read();
+            $last = $read();
+        } catch (\Throwable $error) {
+            return null;
+        }
+        if (!is_array($first) || !is_array($last)) {
+            return null;
+        }
+        $sets = ['stable' => true];
+        foreach (['nat', 'filter', 'children', 'rdrRules', 'filterRules'] as $key) {
+            $a = self::lines($first[$key] ?? null);
+            $b = self::lines($last[$key] ?? null);
+            if ($a === null || $b === null || $a !== $b) {
+                // Only shared positive observations survive an unstable read. No absence proof.
+                $sets['stable'] = false;
+                $remaining = array_count_values($a ?? []);
+                $sets[$key] = [];
+                foreach ($b ?? [] as $line) {
+                    if (($remaining[$line] ?? 0) > 0) {
+                        $sets[$key][] = $line;
+                        --$remaining[$line];
+                    }
+                }
+            } else {
+                $sets[$key] = $b;
+            }
+        }
+        $sets['hooks'] = $sets['stable'] && self::tail($sets['nat'], self::RDR)
+            && self::tail($sets['filter'], self::FILTER);
+        return $sets;
+    }
+
+    private static function lines(mixed $text): ?array
+    {
+        if (!is_string($text) || ($text !== '' && !str_ends_with($text, "\n"))) {
+            return null;
+        }
+        return $text === '' ? [] : explode("\n", substr($text, 0, -1));
+    }
+
+    /** This preview has no declarations. Even a familiar-looking pair is unexpected. */
+    public static function emptyAnchor(callable $read): bool
+    {
+        $sets = self::sample($read);
+        return $sets !== null && $sets['hooks'] && !$sets['children'] && !$sets['rdrRules'] && !$sets['filterRules'];
+    }
+
+    public static function inspect(
+        callable $read,
+        string $device,
+        string $address,
+        int $port,
+        string $target,
+        int $targetPort,
+        string $tag
+    ): array {
+        $sets = self::sample($read);
+        if ($sets === null) {
+            return self::report('Unknown', [], false, false, 'Unknown');
+        }
+        $hooks = $sets['hooks'];
+        $nat = $hooks ? array_diff($sets['nat'], [self::RDR]) : $sets['nat'];
+        $conflict = DnatConflict::inspect($nat, $device, $address, $port);
+        if (!$hooks && $conflict !== 'AdminConflict') {
+            $conflict = 'Unknown';
+        }
+        $complete = $hooks && !$sets['children'];
+        $owned = $complete;
+        $different = false;
+        $rules = [];
+        foreach (['rdrRules' => 'Rdr', 'filterRules' => 'Filter'] as $key => $kind) {
+            if (count($sets[$key]) > 1) {
+                $owned = false;
+                $different = true;
+            }
+            foreach ($sets[$key] as $line) {
+                $rule = self::parse($line, $kind);
+                if ($rule === null) {
+                    $complete = $owned = false;
+                    continue;
+                }
+                $rules[] = $rule;
+                $rdr = $kind === 'Rdr';
+                if ($rdr ? $rule['tag'] !== $tag : ($rule['tagged'] !== $tag || $rule['label'] !== $tag)) {
+                    $owned = false;
+                }
+                if (
+                    $rule['device'] !== $device || $rule['source'] !== 'any'
+                    || $rule['destination'] !== ($rdr ? $address : $target)
+                    || $rule['destinationPort'] !== ($rdr ? $port : $targetPort)
+                    || ($rdr && $rule['translation'] !== ['address' => $target, 'port' => $targetPort])
+                    || (!$rdr && (!$rule['quick'] || $rule['action'] !== 'Pass'))
+                ) {
+                    $different = true;
+                }
+            }
+        }
+        $result = match (true) {
+            !$complete => 'Unknown',
+            !$owned || $different => 'Different',
+            count($rules) !== 2 => 'Missing',
+            default => 'Match',
+        };
+        return self::report($result, $rules, $complete, $owned, $conflict, $hooks);
+    }
+
+    private static function tail(array $lines, string $hook): bool
+    {
+        $found = false;
+        foreach ($lines as $line) {
+            if (!$found && $line === $hook) {
+                $found = true;
+                continue;
+            }
+            if (trim($line) === '' ||
+                preg_match('~^\h*(?:\w+-)?anchor\h+"?(?:/|(?:\.\./)+)?external-nat(?:/|"|\h|$)~', $line)) {
+                return false;
+            }
+            // pfctl -Psn lists BINAT after the whole RDR stage.
+            if ($found && ($hook !== self::RDR || !preg_match('/^(?:no )?binat(?:-anchor)? /', $line))) {
+                return false;
+            }
+        }
+        return $found;
+    }
+
+    private static function report(
+        string $result,
+        array $rules,
+        bool $complete,
+        bool $owned,
+        string $conflict,
+        bool $hooks = false
+    ): array {
+        return [
+            'runtime' => ['result' => $result, 'checkedAt' => gmdate('c'), 'rules' => $rules],
+            'coverage' => ['runtime' => $complete, 'conflicts' => $hooks && $conflict !== 'Unknown'],
+            'conflict' => $conflict,
+            'anchorRisk' => !$owned,
+            // A partial pair also requires reconciliation. No positive authorization here.
+            'blocked' => !$owned || $conflict !== 'Clear' || $result === 'Different'
+                || ($result === 'Missing' && $rules !== []),
+            'reasons' => array_values(array_filter([
+                !$complete || !$owned || $conflict === 'Unknown' ? 'EvidenceIncomplete' : null,
+                $conflict === 'AdminConflict' ? 'AdminConflict' : null,
+            ])),
+        ];
+    }
+
+    private static function parse(string $line, string $kind): ?array
+    {
+        $rdr = $kind === 'Rdr';
+        $common = ' on (?<device>[\w.-]+) inet proto tcp from (?<source>any|[0-9.]+)'
+            . ' to (?<destination>[0-9.]+) port = (?<port>\d+)';
+        $pattern = $rdr
+            ? 'rdr' . $common . ' tag (?<tag>[\w.-]+) -> (?<target>[0-9.]+) port (?<targetPort>\d+)'
+            : 'pass in(?<quick> quick)?' . $common
+                . ' flags S/SA keep state label "(?<label>[\w.-]+)" tagged (?<tagged>[\w.-]+)';
+        if (!preg_match('~^' . $pattern . '$~D', $line, $m)) {
+            return null;
+        }
+        foreach (['source', 'destination', 'target'] as $field) {
+            if (isset($m[$field]) && $m[$field] !== 'any' && !filter_var($m[$field], FILTER_VALIDATE_IP, FILTER_FLAG_IPV4)) {
+                return null;
+            }
+        }
+        foreach (['port', 'targetPort'] as $field) {
+            if (isset($m[$field]) && ((int)$m[$field] < 1 || (int)$m[$field] > 65535)) {
+                return null;
+            }
+        }
+        return [
+            'kind' => $kind, 'anchor' => 'external-nat', 'device' => $m['device'], 'family' => 'IPv4',
+            'direction' => 'In', 'protocol' => 'TCP', 'source' => $m['source'], 'sourcePort' => 'any',
+            'destination' => $m['destination'], 'destinationPort' => (int)$m['port'],
+            'action' => $rdr ? 'Rdr' : 'Pass',
+            'translation' => $rdr ? ['address' => $m['target'], 'port' => (int)$m['targetPort']] : null,
+            'tag' => $m['tag'] ?? null, 'tagged' => $m['tagged'] ?? null,
+            'quick' => $rdr ? null : $m['quick'] !== '', 'state' => $rdr ? null : 'keep state',
+            'replyTo' => null, 'label' => $m['label'] ?? null,
+        ];
+    }
+}

@@ -5,7 +5,7 @@ namespace Clemon\ExternalNat;
 use RuntimeException;
 use SQLite3;
 
-/** M1.2 gateway settings only. No fallback to XML or to an empty database. */
+/** Local settings only. No fallback to XML or to an empty database. */
 final class StateStore
 {
     private const GATEWAY_V1 = 'CREATE TABLE gateway (
@@ -15,9 +15,14 @@ final class StateStore
         register_anchors INTEGER NOT NULL CHECK (register_anchors IN (0, 1))
     ) STRICT';
 
+    private const POLICY_V2 = 'CREATE TABLE read_policy (
+        id INTEGER PRIMARY KEY CHECK (id = 1),
+        wan INTEGER NOT NULL CHECK (wan IN (0, 1))
+    ) STRICT';
+
     public function __construct(
-        private readonly string $directory = '/usr/local/var/externalnat',
-        private readonly string $lockFile = '/var/run/externalnat.lock'
+        private readonly string $directory = '/usr/local/var/external-nat',
+        private readonly string $lockFile = '/var/run/external-nat.lock'
     ) {
     }
 
@@ -81,7 +86,7 @@ final class StateStore
                 $db->exec('INSERT INTO gateway VALUES (1, 0, 0, 0)');
                 $db->exec('PRAGMA user_version = 1');
                 $db->exec('COMMIT');
-                return ['revision' => '0', 'capacity' => 0, 'registerAnchors' => false];
+                return ['revision' => '0', 'capacity' => 0, 'registerAnchors' => false, 'readWan' => false];
             } finally {
                 $db->close();
             }
@@ -90,7 +95,8 @@ final class StateStore
 
     private function readGateway(SQLite3 $db): array
     {
-        if ($db->querySingle('PRAGMA user_version') !== 1 || $db->querySingle('PRAGMA quick_check(1)') !== 'ok') {
+        $version = $db->querySingle('PRAGMA user_version');
+        if (!in_array($version, [1, 2], true) || $db->querySingle('PRAGMA quick_check(1)') !== 'ok') {
             throw new RuntimeException('Invalid state database');
         }
         // user_version and quick_check cannot establish the singleton constraint.
@@ -114,10 +120,26 @@ final class StateStore
         ) {
             throw new RuntimeException('Invalid gateway record');
         }
+        $policy = $db->querySingle("SELECT sql FROM sqlite_schema WHERE name = 'read_policy'");
+        if ($version === 1) {
+            if ($policy !== null) {
+                throw new RuntimeException('Unexpected policy');
+            }
+            $wan = 0;
+        } else {
+            if ($row['revision'] === 0 || $policy !== self::POLICY_V2 || $db->querySingle('SELECT count(*) FROM read_policy') !== 1) {
+                throw new RuntimeException('Invalid read policy');
+            }
+            $wan = $db->querySingle('SELECT wan FROM read_policy WHERE id = 1');
+            if (!in_array($wan, [0, 1], true)) {
+                throw new RuntimeException('Invalid WAN permission');
+            }
+        }
         return [
             'revision' => (string)$row['revision'],
             'capacity' => $row['capacity'],
             'registerAnchors' => $row['register_anchors'] === 1,
+            'readWan' => $wan === 1,
         ];
     }
 
@@ -135,7 +157,17 @@ final class StateStore
     /** One-time local opt-in after reserving the anchor name. Does not reload PF. */
     public function enableAnchors(string $expectedRevision): array
     {
-        return $this->writeAndConfirm(function () use ($expectedRevision) {
+        return $this->change($expectedRevision, 'registerAnchors', true);
+    }
+
+    public function allowWanRead(string $expectedRevision, bool $allow): array
+    {
+        return $this->change($expectedRevision, 'readWan', $allow);
+    }
+
+    private function change(string $expectedRevision, string $field, bool $value): array
+    {
+        return $this->writeAndConfirm(function () use ($expectedRevision, $field, $value) {
             $db = $this->open(SQLITE3_OPEN_READWRITE);
             try {
                 $db->exec('BEGIN IMMEDIATE');
@@ -143,10 +175,20 @@ final class StateStore
                 if ($current['revision'] !== $expectedRevision) {
                     throw new RuntimeException('Stale revision');
                 }
-                if (!$current['registerAnchors']) {
-                    $db->exec('UPDATE gateway SET register_anchors = 1, revision = revision + 1 WHERE id = 1');
+                if ($current[$field] !== $value) {
+                    if ($field === 'readWan') {
+                        if ($db->querySingle('PRAGMA user_version') === 1) {
+                            $db->exec(self::POLICY_V2);
+                            $db->exec('INSERT INTO read_policy VALUES (1, 0)');
+                            $db->exec('PRAGMA user_version = 2');
+                        }
+                        $db->exec('UPDATE read_policy SET wan = ' . (int)$value . ' WHERE id = 1');
+                    } else {
+                        $db->exec('UPDATE gateway SET register_anchors = 1 WHERE id = 1');
+                    }
+                    $db->exec('UPDATE gateway SET revision = revision + 1 WHERE id = 1');
                     $current['revision'] = (string)((int)$current['revision'] + 1);
-                    $current['registerAnchors'] = true;
+                    $current[$field] = $value;
                 }
                 $db->exec('COMMIT');
                 return $current;

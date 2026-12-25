@@ -6,19 +6,21 @@
 
 ## 1. 传输与兼容
 
+**跨仓库协调项。** 从预览包 0.2.3 起，所有插件侧 v1 路径统一使用 `/api/external_nat/v1/`，只接受该模块拼写，不提供旧路径别名或重定向。Controller 接入时须同步使用下表和共用样例中的路径。此项尚待双方联调，未修改 Controller 需求基线。
+
 仅用 OPNsense 原生 HTTPS API、原生 API 用户的 key/secret Basic 认证和 ACL。客户端校验服务端身份，不在重定向时转发凭据。请求和成功响应使用 UTF-8 JSON，GET 无请求体，POST 顶层为对象。路径固定，禁止用户指定命令、PF 文本、设备文件或脚本参数。
 
 **26.7 接入提示。** 对无请求体的 GET 省略 `Content-Type`，可发送 `Accept: application/json`。实测空 GET 携带 `Content-Type: application/json` 会被原生框架按 JSON 语法错误拒绝。带请求体的 GET 还可能在控制器之前收到 HTML 错误或请求流重置。仅对有 JSON 请求体的 POST 设置 JSON 内容类型。见[空 GET 请求头对照](m12-validation.md#复审补验-014)和[非空 GET 前端与动作复验](m12-validation.md#第三轮-013-审查修正复验)。
 
 | 方法和路径 | ACL | 作用 |
 | --- | --- | --- |
-| GET `/api/externalnat/v1/capabilities` | 读取 | 发现兼容范围、权限和能力组合 |
-| GET `/api/externalnat/v1/status` | 读取 | 轻量查看变化、健康、限制和事件 |
-| POST `/api/externalnat/v1/interfaces` | 读取 | 按逻辑接口和地址族获取设备事实 |
-| GET `/api/externalnat/v1/observe` | 读取 | 完整读取受管声明、逐项提交、PF 和未决风险 |
-| POST `/api/externalnat/v1/check` | 读取 | 同一版本下逐项预检本地授权 |
-| POST `/api/externalnat/v1/apply` | 受管写入 | 显式增量变更 |
-| POST `/api/externalnat/v1/resume` | 受管写入 | 协调解除指定严重违规事件 |
+| GET `/api/external_nat/v1/capabilities` | 读取 | 发现兼容范围、权限和能力组合 |
+| GET `/api/external_nat/v1/status` | 读取 | 轻量查看变化、健康、限制和事件 |
+| POST `/api/external_nat/v1/interfaces` | 读取 | 按逻辑接口和地址族获取设备事实 |
+| GET `/api/external_nat/v1/observe` | 读取 | 完整读取受管声明、逐项提交、PF 和未决风险 |
+| POST `/api/external_nat/v1/check` | 读取 | 同一版本下逐项预检本地授权 |
+| POST `/api/external_nat/v1/apply` | 受管写入 | 显式增量变更 |
+| POST `/api/external_nat/v1/resume` | 受管写入 | 协调解除指定严重违规事件 |
 
 前五项对应适配器内部 Observe，后两项对应 Apply。只读 POST 不落声明、不占额度、不刷新提交、不触发重放。读取中发现已证实的违规须交由独立的本地保护流程立即处置，查询方不能传入修复指令。保护动作使本次证据失效时，重取一致结果或标记不完整。
 
@@ -116,7 +118,7 @@ Controller 默认每 30 秒查变化，动态组另默认每 30 秒检查地址�
 - `protection` 为 `{complete, emergencyDisabled, retiring, incidents}`。complete 为布尔值。紧急停用和退役开关各为布尔值，未知时为 null 且 complete 为 false。incidents 是所有未解除事件数组。缺项或不完整不能推断已解除。
 - 每个事件含 `eventId`（不可复用的字符串）、`type`（`UnexpectedPort / IsolationViolation`）、`revision`（持久登记版本）、`detectedAt`、`entryIds`（可空数组）、`evidence`（非空偏差对象数组）。事件内每条偏差另须包含 `expected`，仅列判定所需的预期字段，使用 Entry 或实际规则的同名字段和类型。错误端口至少给出预期 externalPort 和实际入口端口。隔离违规给出被违反的具体条件，无对应许可时可用 `{"allowed":false}`。连同实际规则或可核实的偏差独立保存，删除声明后仍可比对。
 - `coverage` 含 `declarations`、`commits`、`runtime`、`pending`、`conflicts` 五个布尔值及 `reasons` 原因码数组。分别表达持久声明、提交记录、主调用点和专用规则、在途及恢复风险、预留范围内可见冲突的读取完整性。false 时该范围缺项不能作否定证据。可独立核实的其他事实继续返回。
-- `hooks` 为 `{rdr, filter}`，各为 `{anchor, placement, count, order}`。anchor 是实际专用名称，placement 为 `Tail / Other`，count 为实际调用次数，缺失值用 null。order 取 `Match / Missing / Different / Unknown`。启用须两者同名、各一次、位置和顺序正确。
+- `hooks` 为 `{rdr, filter}`，各为 `{anchor, placement, count, order}`。anchor 是实际专用名称（0.2.2 起预期为 `external-nat`），placement 为 `Tail / Other`，count 为已读主规则内可见的调用次数，缺失值用 null。order 取 `Match / Missing / Different / Unknown`。启用须两者同名、各一次、位置和顺序正确。其他独立 Anchor 内的引用由管理员排除。
 - `conflicts[]` 每项只含受影响的 `interface, family, protocol, externalAddress, externalPort, reason`，目标为预留范围内可见的占用，不能导出管理员规则。无法准确界定时相关字段为 null，标记 conflicts 覆盖不完整。不扫描全机监听服务。
 
 **事件登记失败。** 仍在运行的插件须在 status 和 observe 返回 `protection.complete=false`，incidents 保留所有已知事件，未落盘事件用同一 eventId 和 `revision:null` 报告已知证据。status 同时报告 Degraded、GatewayPaused 和 SaveFailed，observe 在 risks 中列出 Gateway 范围的 SaveFailed。不得以空清单暗示已解除。根 revision 只表示可靠读到的持久版本，不能充当未登记事件的版本。登记失败期间禁止新增、恢复和 resume，仍可安全清理。重试持久登记成功后推进版本并保留原事件 ID。无法验证保护状态时，Controller 保留限制并告警，不根据不完整结果完成解除。
@@ -228,6 +230,7 @@ HTTP 状态表示请求层结果。插件可控的整批拒绝返回共同字段
 | 200 | 读取或处理完成，可含部分失败、未知或不完整 | 逐项核对 outcome、覆盖和风险 |
 | 400 | `InvalidRequest / DuplicateId` | 请求或身份集合有歧义，整批未执行，修正后再计算 |
 | 401 / 403 | 原生认证或 ACL 拒绝 | 核实凭据和权限，保留原责任，不推断设备为空 |
+| 403 且返回 `LocalDenied` | 已通过原生权限检查，但插件本地策略未授权接口查询 | 返回当前 revision，不返回接口或地址。由网关管理员核实本地读取授权。保留原责任，不推断地址消失 |
 | 404 / 405 | 插件、版本、路径或方法不可用 | 重查兼容范围，禁止回退普通 API |
 | 409 | `RevisionConflict / EventMismatch` | 整次过期或事件不匹配，未执行。重读后重新计算，禁止用新事件替换旧确认 |
 | 429 / 5xx、断连、非预期响应 | 限流、服务异常或结果未知 | 遵守设备退避，写入先核实影响，不能推断未执行 |

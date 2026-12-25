@@ -2,7 +2,7 @@
   "scenario": "incident-save-failure",
   "steps": [
     {
-      "request": {"method": "GET", "path": "/api/externalnat/v1/status"},
+      "request": {"method": "GET", "path": "/api/external_nat/v1/status"},
       "response": {
         "status": 200,
         "body": {
@@ -34,7 +34,7 @@
                     "actualRules": [
                       {
                         "kind": "Rdr",
-                        "anchor": "externalnat",
+                        "anchor": "external-nat",
                         "device": "vtnet0",
                         "family": "IPv4",
                         "direction": "In",
@@ -54,7 +54,7 @@
                       },
                       {
                         "kind": "Filter",
-                        "anchor": "externalnat",
+                        "anchor": "external-nat",
                         "device": "vtnet0",
                         "family": "IPv4",
                         "direction": "In",
@@ -85,7 +85,7 @@
       }
     },
     {
-      "request": {"method": "GET", "path": "/api/externalnat/v1/observe"},
+      "request": {"method": "GET", "path": "/api/external_nat/v1/observe"},
       "response": {
         "status": 200,
         "body": {
@@ -112,7 +112,7 @@
                     "actualRules": [
                       {
                         "kind": "Rdr",
-                        "anchor": "externalnat",
+                        "anchor": "external-nat",
                         "device": "vtnet0",
                         "family": "IPv4",
                         "direction": "In",
@@ -132,7 +132,7 @@
                       },
                       {
                         "kind": "Filter",
-                        "anchor": "externalnat",
+                        "anchor": "external-nat",
                         "device": "vtnet0",
                         "family": "IPv4",
                         "direction": "In",
@@ -161,8 +161,8 @@
           },
           "coverage": {"declarations": true, "commits": true, "runtime": true, "pending": true, "conflicts": true, "reasons": []},
           "hooks": {
-            "rdr": {"anchor": "externalnat", "placement": "Tail", "count": 1, "order": "Match"},
-            "filter": {"anchor": "externalnat", "placement": "Tail", "count": 1, "order": "Match"}
+            "rdr": {"anchor": "external-nat", "placement": "Tail", "count": 1, "order": "Match"},
+            "filter": {"anchor": "external-nat", "placement": "Tail", "count": 1, "order": "Match"}
           },
           "entries": [
             {
@@ -193,7 +193,7 @@
                   "actualRules": [
                     {
                       "kind": "Rdr",
-                      "anchor": "externalnat",
+                      "anchor": "external-nat",
                       "device": "vtnet0",
                       "family": "IPv4",
                       "direction": "In",
@@ -213,7 +213,7 @@
                     },
                     {
                       "kind": "Filter",
-                      "anchor": "externalnat",
+                      "anchor": "external-nat",
                       "device": "vtnet0",
                       "family": "IPv4",
                       "direction": "In",
@@ -252,7 +252,7 @@
                   "actualRules": [
                     {
                       "kind": "Rdr",
-                      "anchor": "externalnat",
+                      "anchor": "external-nat",
                       "device": "vtnet0",
                       "family": "IPv4",
                       "direction": "In",
@@ -272,7 +272,7 @@
                     },
                     {
                       "kind": "Filter",
-                      "anchor": "externalnat",
+                      "anchor": "external-nat",
                       "device": "vtnet0",
                       "family": "IPv4",
                       "direction": "In",
@@ -303,7 +303,7 @@
       }
     },
     {
-      "request": {"method": "GET", "path": "/api/externalnat/v1/observe"},
+      "request": {"method": "GET", "path": "/api/external_nat/v1/observe"},
       "response": {
         "status": 200,
         "body": {
@@ -330,7 +330,7 @@
                     "actualRules": [
                       {
                         "kind": "Rdr",
-                        "anchor": "externalnat",
+                        "anchor": "external-nat",
                         "device": "vtnet0",
                         "family": "IPv4",
                         "direction": "In",
@@ -350,7 +350,7 @@
                       },
                       {
                         "kind": "Filter",
-                        "anchor": "externalnat",
+                        "anchor": "external-nat",
                         "device": "vtnet0",
                         "family": "IPv4",
                         "direction": "In",
@@ -379,8 +379,8 @@
           },
           "coverage": {"declarations": true, "commits": true, "runtime": true, "pending": true, "conflicts": true, "reasons": []},
           "hooks": {
-            "rdr": {"anchor": "externalnat", "placement": "Tail", "count": 1, "order": "Match"},
-            "filter": {"anchor": "externalnat", "placement": "Tail", "count": 1, "order": "Match"}
+            "rdr": {"anchor": "external-nat", "placement": "Tail", "count": 1, "order": "Match"},
+            "filter": {"anchor": "external-nat", "placement": "Tail", "count": 1, "order": "Match"}
           },
           "entries": [
             {
@@ -411,7 +411,7 @@
                   "actualRules": [
                     {
                       "kind": "Rdr",
-                      "anchor": "externalnat",
+                      "anchor": "external-nat",
                       "device": "vtnet0",
                       "family": "IPv4",
                       "direction": "In",
@@ -431,7 +431,7 @@
                     },
                     {
                       "kind": "Filter",
-                      "anchor": "externalnat",
+                      "anchor": "external-nat",
                       "device": "vtnet0",
                       "family": "IPv4",
                       "direction": "In",
@@ -470,7 +470,7 @@
                   "actualRules": [
                     {
                       "kind": "Rdr",
-                      "anchor": "externalnat",
+                      "anchor": "external-nat",
                       "device": "vtnet0",
                       "family": "IPv4",
                       "direction": "In",
@@ -490,7 +490,7 @@
                     },
                     {
                       "kind": "Filter",
-                      "anchor": "externalnat",
+                      "anchor": "external-nat",
                       "device": "vtnet0",
                       "family": "IPv4",
                       "direction": "In",
@@ -522,7 +522,7 @@
     },
     {
       "actor": "device-test",
-      "request": {"method": "POST", "path": "/api/externalnat/v1/resume", "body": {"expectedRevision": "13", "eventId": "event-7"}},
+      "request": {"method": "POST", "path": "/api/external_nat/v1/resume", "body": {"expectedRevision": "13", "eventId": "event-7"}},
       "response": {
         "status": 200,
         "body": {
@@ -551,7 +551,7 @@
                     "actualRules": [
                       {
                         "kind": "Rdr",
-                        "anchor": "externalnat",
+                        "anchor": "external-nat",
                         "device": "vtnet0",
                         "family": "IPv4",
                         "direction": "In",
@@ -571,7 +571,7 @@
                       },
                       {
                         "kind": "Filter",
-                        "anchor": "externalnat",
+                        "anchor": "external-nat",
                         "device": "vtnet0",
                         "family": "IPv4",
                         "direction": "In",
@@ -602,7 +602,7 @@
       }
     },
     {
-      "request": {"method": "GET", "path": "/api/externalnat/v1/observe"},
+      "request": {"method": "GET", "path": "/api/external_nat/v1/observe"},
       "response": {
         "status": 200,
         "body": {
@@ -629,7 +629,7 @@
                     "actualRules": [
                       {
                         "kind": "Rdr",
-                        "anchor": "externalnat",
+                        "anchor": "external-nat",
                         "device": "vtnet0",
                         "family": "IPv4",
                         "direction": "In",
@@ -649,7 +649,7 @@
                       },
                       {
                         "kind": "Filter",
-                        "anchor": "externalnat",
+                        "anchor": "external-nat",
                         "device": "vtnet0",
                         "family": "IPv4",
                         "direction": "In",
@@ -678,8 +678,8 @@
           },
           "coverage": {"declarations": true, "commits": true, "runtime": true, "pending": true, "conflicts": true, "reasons": []},
           "hooks": {
-            "rdr": {"anchor": "externalnat", "placement": "Tail", "count": 1, "order": "Match"},
-            "filter": {"anchor": "externalnat", "placement": "Tail", "count": 1, "order": "Match"}
+            "rdr": {"anchor": "external-nat", "placement": "Tail", "count": 1, "order": "Match"},
+            "filter": {"anchor": "external-nat", "placement": "Tail", "count": 1, "order": "Match"}
           },
           "entries": [
             {
@@ -710,7 +710,7 @@
                   "actualRules": [
                     {
                       "kind": "Rdr",
-                      "anchor": "externalnat",
+                      "anchor": "external-nat",
                       "device": "vtnet0",
                       "family": "IPv4",
                       "direction": "In",
@@ -730,7 +730,7 @@
                     },
                     {
                       "kind": "Filter",
-                      "anchor": "externalnat",
+                      "anchor": "external-nat",
                       "device": "vtnet0",
                       "family": "IPv4",
                       "direction": "In",

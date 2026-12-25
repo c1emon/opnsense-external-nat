@@ -9,7 +9,7 @@ final class Snapshot
     public static function fetch(): ?array
     {
         try {
-            $raw = (new Backend())->configdRun('externalnat snapshot', false, 10);
+            $raw = (new Backend())->configdRun('external-nat snapshot', false, 10);
             $data = json_decode($raw, true, 8, JSON_THROW_ON_ERROR);
         } catch (\Throwable $error) {
             return null;
@@ -21,6 +21,7 @@ final class Snapshot
             || !is_int($data['capacity'] ?? null)
             || $data['capacity'] < 0
             || !is_bool($data['registerAnchors'] ?? null)
+            || !is_bool($data['readWan'] ?? null)
             || !is_string($data['pluginVersion'] ?? null) || $data['pluginVersion'] === ''
             || !is_string($data['platformVersion'] ?? null) || $data['platformVersion'] === ''
         ) {

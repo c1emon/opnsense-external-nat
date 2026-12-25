@@ -20,7 +20,7 @@ Controller ── HTTPS / 原生认证和 ACL ──► MVC API
                                    └── PF 适配（预检、局部替换、实际规则核对）
 
 系统生成主规则 ──► 插件防火墙钩子 ──► rdr 尾部与过滤尾部各一个调用点
-                                                  └──► externalnat
+                                                  └──► external-nat
 ```
 
 一台网关一个受管 Anchor。业务侧的申请、组、Service、选主及 VIP 保留均留在 Controller。插件只用不透明 ID 和规范化入口参数识别声明。
@@ -34,12 +34,15 @@ M1 只打通这条静态 IPv4 TCP DNAT 的创建、查询、运行核实和删�
 | 包内位置 | 责任 |
 | --- | --- |
 | `Makefile`、`pkg-descr` | 插件元数据和依赖，产出 os-external-nat |
+| `contrib/ifprobe.c`、`contrib/Makefile` | 由原生构建流程编译，安装为 `/usr/local/libexec/external-nat-ifprobe`，只读取指定设备的内核事实 |
 | `src/opnsense/mvc/app/controllers/Clemon/ExternalNat/` | v1 API、管理员动作、页面入口。限制 HTTP 方法并校验输入结构 |
 | `src/opnsense/mvc/app/models/Clemon/ExternalNat/` | 原生 ACL 和菜单，不挂载持久化 XML 模型 |
 | `src/opnsense/mvc/app/views/Clemon/ExternalNat/` | Settings、只读 Mappings 和 Status |
 | `src/opnsense/mvc/app/library/Clemon/ExternalNat/` | 共用的入口规范化、决策、配置访问、PF 生成和核对逻辑 |
-| `src/opnsense/service/conf/actions.d/actions_externalnat.conf`、`src/opnsense/scripts/externalnat/` | 固定动作和短时执行程序，职责按读取、受管写入、本地管理、巡检分开 |
-| `src/etc/inc/plugins.inc.d/externalnat.inc`、`src/etc/rc.syshook.d/start/` | 注册调用点、网络与巡检入口，启动后请求复核 |
+| `src/opnsense/service/conf/actions.d/actions_external-nat.conf`、`src/opnsense/scripts/external-nat/` | 固定动作和短时执行程序，职责按读取、受管写入、本地管理、巡检分开 |
+| `src/etc/inc/plugins.inc.d/external_nat.inc`、`src/etc/rc.syshook.d/start/` | 注册调用点、网络与巡检入口，启动后请求复核 |
+
+**命名边界（0.2.3）。** 服务、文件系统目录、ACL 中的插件名和 PF 使用 `external-nat`。PHP 模块为 `Clemon\ExternalNat`，原生 MVC 路径使用 `external_nat`。钩子文件名和函数前缀均为 `external_nat`。原生路由可通过大小写兼容查找其他拼写，三个控制器共用 `CanonicalRoute` 在原生鉴权后、业务动作前校验路径，防止宽权限下的别名访问。使用 `page-external-nat-read` 和 `page-external-nat-settings` 独立授权。仅支持干净初始化，旧预览包的权限、调用路径、锁和数据库均不复用。
 
 **权限分层。** 使用[原生路径 ACL](https://docs.opnsense.org/development/components/acl.html)逐项列出五个读取动作、两个受管写动作。管理员页面和维护动作单独授权，不向 Controller 授予模块通配符、通用诊断、规则编辑或系统管理权限。禁用继承而来的非契约写入口。Settings 只提交允许组、额度和巡检等授权字段，紧急停用走有明确意图的管理动作。普通表单保存不得覆盖声明、内部版本和保护状态。
 
@@ -71,7 +74,9 @@ M1 只打通这条静态 IPv4 TCP DNAT 的创建、查询、运行核实和删�
 
 入口 ID 仅作为绑定参数使用，数据库内部行号不作为对外身份。展示信息不进入命令、PF 标签或权限判定。addressPolicy 只参与本次授权计算，不进入持久声明。数据库只保存必要的偏差证据，不存第二套可重放的 PF 文本。
 
-**数据库边界（T01 方案 D）。** 使用由 root 控制父路径的本机持久目录 `/usr/local/var/externalnat/` 内的 `state.sqlite`。目录仅 root 可访问，数据库及事务日志不对普通用户开放。禁止放在易失目录。仅管理员确认全新部署后显式初始化，拒绝覆盖已有目录。安装、升级、读取和普通写入均不隐式建库。启动和访问时检查可用性、架构版本和必需记录。M1.2 对照版本 1 的 gateway 建表语句（忽略连续空白差异），验证主键、约束和 STRICT 定义，并要求恰好一条合法网关记录。M1.2 的 revision 0 只允许未修改的默认值（容量 0、挂载关闭）。即使 quick_check 通过也不能省略上述检查。异常按[恢复边界](#配置自动回退)处理。备份单独取得一致的 SQLite 副本，不依赖原生 XML 导出。
+**M1.3 读取授权。** 0.2.0 继续读取版本 1 的库，默认不允许查询 WAN。管理员显式执行 `allow-wan-read <revision>` 时在同一事务创建版本 2 的单行 read_policy 并授权，`deny-wan-read <revision>` 撤权。两者沿用本地锁、版本和独立回读。授权针对所有具备 Read 的账户，仅涵盖逻辑 wan 的两族接口事实。旧包不识别版本 2，不能直接降级。授权不启用映射。详见[实验记录](m13-validation.md)。
+
+**数据库边界（T01 方案 D）。** 使用由 root 控制父路径的本机持久目录 `/usr/local/var/external-nat/` 内的 `state.sqlite`。目录仅 root 可访问，数据库及事务日志不对普通用户开放。禁止放在易失目录。仅管理员确认全新部署后显式初始化，拒绝覆盖已有目录。安装、升级、读取和普通写入均不隐式建库。启动和访问时检查可用性、架构版本和必需记录。M1.2 对照版本 1 的 gateway 建表语句（忽略连续空白差异），验证主键、约束和 STRICT 定义，并要求恰好一条合法网关记录。M1.2 的 revision 0 只允许未修改的默认值（容量 0、挂载关闭）。即使 quick_check 通过也不能省略上述检查。异常按[恢复边界](#配置自动回退)处理。备份单独取得一致的 SQLite 副本，不依赖原生 XML 导出。
 
 **偏差保留。** 可关联 ID 的偏差按发现时的 ID 和 entryVersion 持久保存实测条件、实际目标、时间、原因及撤销结论。即使 withdrawal 为 Verified，重启、进入 Restore 的 Pending 或恢复失败后，observe 仍须从该声明读到原偏差。仅显式恢复成功或删除完成后回收。已撤净的历史偏差本身不代表当前转发风险。无 ID 偏差单独保留至转发和恢复风险均核清，无需保证历史送达。严重违规事件独立保留至协调解除。
 
@@ -81,7 +86,7 @@ M1 只打通这条静态 IPv4 TCP DNAT 的创建、查询、运行核实和删�
 
 ### 写入顺序与锁
 
-1. **取得插件操作锁。** 远程写、管理员操作、启动恢复、巡检和安全处置共用设备本地操作锁。M1.2 管理命令在 `/var/run/externalnat.lock` 上非阻塞取排他锁，忙时不执行，进程退出自动释放，锁文件保留。持锁范围从初始化或事务前检查到提交后独立回读。取锁后重读当前状态，禁止排队任务持旧计划直接加载。实际执行者持锁到 PF 写入结束且结果已核实。
+1. **取得插件操作锁。** 远程写、管理员操作、启动恢复、巡检和安全处置共用设备本地操作锁。M1.2 管理命令在 `/var/run/external-nat.lock` 上非阻塞取排他锁，忙时不执行，进程退出自动释放，锁文件保留。持锁范围从初始化或事务前检查到提交后独立回读。取锁后重读当前状态，禁止排队任务持旧计划直接加载。实际执行者持锁到 PF 写入结束且结果已核实。
 2. **开启短写事务。** 在操作锁内以 `BEGIN IMMEDIATE` 取得 SQLite 写权限，重读版本、授权和保护状态，按预期版本提交目的字段及版本推进。事件与关联保护同事务登记。冲突或失败时回滚，结果不明时先核清。使用本地回滚日志与同步落盘，不跨 PF 命令持有事务。
 3. **提交后独立回读。** 每次持久步骤提交后重新打开数据库核对版本与目标字段。Pending、PF 加载核实、最终提交仍分步执行。数据库事务不能使 PF 副作用原子化。
 4. **复核运行前提。** PF 加载前重查本次计划依据的最新持久版本（含本批自己的中间保存）、设备解析、授权、挂载和冲突。中间发生保护变化则放弃过期开放计划，优先撤销。加载后再读主规则和子规则。挂载或设备在操作中变化时，不得报告当前已一致。
@@ -106,9 +111,13 @@ observe 一次列出全部受管声明和未决风险，地址与本地预检按
 
 ### 固定挂载
 
-[插件扫描入口](https://github.com/opnsense/core/blob/26.7/src/etc/inc/plugins.inc) 调用防火墙钩子，通过 [registerAnchor](https://github.com/opnsense/core/blob/26.7/src/opnsense/mvc/app/library/OPNsense/Firewall/Plugin.php) 分别注册 externalnat 的 rdr 和 fw 尾部调用点。参考 [UPnP 插件的注册方式](https://github.com/opnsense/plugins/blob/master/net/upnp/src/etc/inc/plugins.inc.d/miniupnpd.inc)。只借用挂载机制，不注册出站 NAT，不生成通用转发规则。
+[插件扫描入口](https://github.com/opnsense/core/blob/26.7/src/etc/inc/plugins.inc) 调用防火墙钩子，通过 [registerAnchor](https://github.com/opnsense/core/blob/26.7/src/opnsense/mvc/app/library/OPNsense/Firewall/Plugin.php) 分别注册 external-nat 的 rdr 和 fw 尾部调用点。参考 [UPnP 插件的注册方式](https://github.com/opnsense/plugins/blob/master/net/upnp/src/etc/inc/plugins.inc.d/miniupnpd.inc)。只借用挂载机制，不注册出站 NAT，不生成通用转发规则。
 
-首次挂载由管理员在维护窗口协调主规则加载，提前处理其他账户草稿。发现同名占用、调用重复、位置异常或无法确认归属时停止启用，不能先清空同名 Anchor 试探。M1.2 仅在实验管理员已验空并预留名称的环境挂载。原生 registerAnchor 不按名称去重，M1.3 的 R07 将通过实际读取核实归属、次数和位置。管理员确认专用范围后，日常操作只针对该 Anchor。退役时先撤净子规则，最后协调移除调用点。
+首次挂载由管理员在维护窗口协调主规则加载，提前处理其他账户草稿。发现同名占用、调用重复、位置异常或无法确认归属时停止启用，不能先清空同名 Anchor 试探。M1.2 仅在实验管理员已验空并预留名称的环境挂载。原生 registerAnchor 不按名称去重，M1.3 在首次启用前检查实际名称占用，挂载后用 `admin.php inspect-anchors` 复核两个尾部调用点和空清单。无声明时任何子规则都阻止验空。PF 无法单独证明归属，仍需管理员独占预留。管理员确认专用范围后，日常操作只针对该 Anchor。退役时先撤净子规则，最后协调移除调用点。
+
+**M1.3 挂载边界（R02、R04 方案 A）。** 管理员持续预留 `external-nat` 和标签，排除其他模块的写入、子 Anchor 和外部引用。钩子先读本地授权，启用后用名称清单确认是否存在。同名 Anchor 存在时再查子 Anchor、转换及过滤清单，缺失时允许首次挂载。最多四条命令，各限时 250 毫秒，超时后再给 100 毫秒终止。无声明阶段仅允许空清单，非空、读取异常或超时均跳过两处注册并告警，不改子规则，不触发全局 Apply。检查与系统真正加载之间仍有时间窗口，加载失败时旧规则可能仍在。管理员核实加载结果并处理异常。以后引入业务声明时，须同步区分本插件的正常存量与归属不明的占用，不能沿用无条件验空。
+
+读回时检查主规则中直接可见的额外调用，包括内联块中的缩进、绝对路径和以 `../` 开头的相对引用，以及专用范围中的子 Anchor。首版不递归检查其他独立 Anchor。验空成功只说明在检查范围内满足挂载条件。[pfctl 转换清单](https://github.com/opnsense/src/blob/stable/26.7/sbin/pfctl/pfctl.c#L1432-L1443)按 NAT、RDR、BINAT 输出。rdr 尾部允许后续 BINAT 阶段，仍须检查额外调用及可能的地址冲突。
 
 ### 从运行清单构造下一批
 
@@ -118,6 +127,8 @@ observe 一次列出全部受管声明和未决风险，地址与本地预检按
 - 根据 [pfctl 手册](https://github.com/opnsense/src/blob/stable/26.7/sbin/pfctl/pfctl.8)和已有隔离原型，先对指定 Anchor 预检，再用同一份只含受管转换和过滤的输入加载，空集合也按相同边界处理。规则输入由受信程序产生，固定命令和目标，退出后清除临时材料。无语义差异时跳过加载。
 
 ### 读回判据
+
+M1.3 分两次读取每类 PF 清单。单项失败或两次不一致时，整体不得判定匹配、验空或撤净。保留两次均读到的可解析规则和明确的管理员冲突，覆盖不完整时不作否定推断。对常见 `rdr pass`、`rdr log` 先按协议、地址及端口排除无关项。设备名不同时，仅对[内核不允许作为组名的数字结尾名称](https://github.com/opnsense/src/blob/stable/26.7/sys/net/if.c#L1350-L1359)直接排除。其余可能是接口组，若端点重叠则标记 Unknown。
 
 分别读取主规则和专用 Anchor 的转换、过滤清单。M1 以数字端口输出（`-Psn`、`-Psr`）实测样本为起点。先识别调用点和顺序，再将子规则解析成 [API 运行字段](api.md#4-observe-与证据)。只规范化确定等价的表示，不丢失重复规则、否定条件、接口、状态、quick、回程和意外选项。解析不了的规则影响覆盖范围，不能静默跳过。
 
@@ -199,7 +210,13 @@ PF 已加载但最终保存无法确认时，先按 ID 和本次 entryVersion �
 | 全局防火墙重载 | 注册调用点时发出轻量复核提示，交给独立任务 | 生成主规则早于加载完成。须验证完成时机、失败回退和延迟重查，不能在生成钩子同步重放 |
 | 巡检 | [插件 cron 注册](https://github.com/opnsense/core/blob/26.7/src/etc/inc/plugins.inc) 调用固定检查动作 | 默认每分钟，合并重复检查，未决安全动作持续重试。无变化不重载或刷新提交时间 |
 
-**接口读取。** 按逻辑接口和族解析设备，前后核对设备身份、链路及版本。读取仅覆盖获准范围。先在 VM 对照固定动作读取的 ifconfig -L、内核输出与 HTTPS 响应。核对普通和 temporary 地址、DAD、duplicated、anycast、deprecated、detached 和两种寿命。底层 [af_inet6.c](https://github.com/opnsense/src/blob/stable/26.7/sbin/ifconfig/af_inet6.c) 在特定情况下省略寿命。出现警告、字段缺失、设备重建或无法判断寿命时报告不完整。若文本不足，再评估用系统原生接口逐地址读取标志和寿命。未取得完整证据前不公布对应 addressFacts。
+**接口读取。** M1.3 的固定 configd 动作先核实 SQLite 授权，再只读解析 wan 绑定。PHP 仅向固定路径的短时辅助程序传递一个经校验的设备名。所有运行接口事实由该程序从内核读取，不回退到 ifconfig 文本。使用 getifaddrs 的 AF_LINK 记录核实索引、管理状态、运行状态和载波，按族读取地址及连续掩码。使用 SIOCGIFINFO_IN6 核对 IPv6 启用状态，另用两个逐址 ioctl 读取标志和寿命。选择依据见[逐址对照实验](../experiments/ipv6-ioctl/README.md)。
+
+辅助程序只在成功退出时交付一个内部 JSON 对象。`index` 是设备索引，`link` 仅在已验证的以太网设备上判 Up，`ipv6Enabled` 是布尔值或 null。`IPv4`、`IPv6` 分别列出地址和前缀长度。IPv6 每项另有 `flags`、`preferredUntil` 和 `validUntil`，两个到期值与 `now` 同用单调时钟秒数，-1 表示无限。逐址 ioctl 失败时属性为 null，保留已枚举的 IP，标记该族不完整。设备级失败、超时或无有效 JSON 时返回 503。
+
+前后复查授权版本、设备绑定及分族原始配置模式。OPNsense 应用接口变更可能先改运行设备再保存 XML。两次都检查 `/tmp/.interfaces.todo`，发现 WAN 待变更、其他接口将占用该设备、重复绑定或待处理文件不可解析时返回 503，不返回地址。仅静态配置使用当前绑定。某族任一次采样未找到其静态地址时，隐藏该族其余地址并报告不完整。无法确认实际设备的族（含 6rd、6to4）返回 device=null、Unknown、不完整和空列表，不影响另一族。双读无法排除期间同名同索引的瞬时重建。
+
+连续两次采集核对设备索引、链路、分族地址和属性。按第二次采样的 `now` 换算剩余秒数，同时使用该次采集的墙钟秒数 `observed` 生成 observedAt。静态以太网仅在链路 Up、配置地址实际存在、分族证据完整且配置地址可用时报告 Ready。API 按 JSON 对象和数组的实际类型复核 configd 返回值、属性和错误，异常返回 503。动态配置、PPPoE 和重建过程仍待验证，继续保留空 addressFacts。
 
 **动态地址交接。** 插件只记录可信失效和相应 invalidatedRevision。Controller 在同网关、逻辑接口和族内串行观察，按组和地址分别等待。版本只能帮助排序，不能代替稳定期。删除中发现新失效时，按[失效交接契约](api.md#删除期间的动态地址失效)保留 Deleting、InvalidationPending 和失效版本。Controller 持久接收后以新版本再次删除。隔离恢复出的孤儿仅适用[本地管理例外](requirements.md#6-管理维护和交付)。
 
