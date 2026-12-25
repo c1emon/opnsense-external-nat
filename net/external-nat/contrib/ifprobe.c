@@ -103,10 +103,28 @@ main(int argc, char **argv)
     if (argc != 2 || !argv[1][0] || strlen(argv[1]) >= IFNAMSIZ)
         return 2;
     const char *dev = argv[1];
-    unsigned index = if_nametoindex(dev);
+    int local = !strcmp(dev, "--local4");
+    unsigned index = local ? 0 : if_nametoindex(dev);
     struct ifaddrs *head;
-    if (!index || getifaddrs(&head) != 0)
+    if ((!index && !local) || getifaddrs(&head) != 0)
         return 1;
+    if (local) {
+        int count = 0;
+        putchar('[');
+        for (const struct ifaddrs *i = head; i; i = i->ifa_next) {
+            const struct sockaddr *sa = i->ifa_addr;
+            if (!sa || sa->sa_family != AF_INET)
+                continue;
+            char ip[INET_ADDRSTRLEN];
+            if (sa->sa_len < sizeof(struct sockaddr_in) ||
+                !inet_ntop(AF_INET, &((const struct sockaddr_in *)sa)->sin_addr, ip, sizeof(ip)))
+                return 1;
+            printf("%s\"%s\"", count++ ? "," : "", ip);
+        }
+        freeifaddrs(head);
+        puts("]");
+        return !count || fflush(stdout) || ferror(stdout);
+    }
     const struct ifaddrs *link = NULL;
     for (const struct ifaddrs *i = head; i; i = i->ifa_next) {
         if (!strcmp(i->ifa_name, dev) && i->ifa_addr && i->ifa_addr->sa_family == AF_LINK) {

@@ -22,8 +22,19 @@ final class MappingService
         return $this->store->locked(function ($lock) use ($action, $body) {
             $this->lock = $lock;
             $this->halt = $this->blocked = false;
-            $this->state = $this->store->mappings();
-            $this->recoverStop();
+            try {
+                $this->state = $this->store->mappings();
+            } catch (Throwable $error) {
+                if ($action !== 'check') {
+                    throw $error;
+                }
+                return ['apiVersion' => 'v1', 'revision' => null, 'results' => array_map(static fn($item) => [
+                    'mappingId' => $item->mappingId, 'decision' => 'Unknown', 'reason' => 'PolicyUnreadable',
+                ], $body->candidates)];
+            }
+            if ($action !== 'check') {
+                $this->recoverStop();
+            }
             if (isset($body->expectedRevision) && $body->expectedRevision !== $this->state['revision']) {
                 $response = ['error' => ['code' => 'RevisionConflict']];
             } else {
@@ -149,9 +160,20 @@ final class MappingService
     private function check(array $items): array
     {
         $results = [];
+        try {
+            $local = RuntimeReader::localAddresses();
+        } catch (Throwable) {
+            $local = null;
+        }
         foreach ($items as $item) {
-            $reason = $this->denial($item);
-            $results[] = ['mappingId' => $item->mappingId, 'decision' => $reason ? 'Deny' : 'Allow', 'reason' => $reason];
+            $reason = StaticPolicy::denial($item, $this->state);
+            if (!$reason && $local === null) {
+                $reason = 'EvidenceIncomplete';
+            } elseif (!$reason && in_array($item->targetAddress, $local, true)) {
+                $reason = 'LocalDenied';
+            }
+            $decision = $reason === 'EvidenceIncomplete' ? 'Unknown' : ($reason ? 'Deny' : 'Allow');
+            $results[] = ['mappingId' => $item->mappingId, 'decision' => $decision, 'reason' => $reason];
         }
         return compact('results');
     }
@@ -174,7 +196,7 @@ final class MappingService
     private function binding(): ?string
     {
         try {
-            return InterfaceFacts::binding('/conf/config.xml')['device'];
+            return InterfaceFacts::binding('/conf/config.xml', $this->state['interface'])['device'];
         } catch (Throwable) {
             return null;
         }
@@ -182,18 +204,12 @@ final class MappingService
 
     private function device(array $addresses): string
     {
-        $facts = InterfaceFacts::collect(
-            $this->store->snapshot(...),
-            static fn() => InterfaceFacts::binding('/conf/config.xml'),
-            RuntimeReader::interface(...)
-        );
-        $wan = $facts['IPv4'] ?? null;
-        if (!$this->state['registerAnchors'] || $facts['revision'] !== $this->state['revision'] || !$wan || !$wan['complete']
-            || $wan['readiness'] !== 'Ready' || $wan['link'] !== 'Up'
-            || array_diff($addresses, array_column($wan['addresses'], 'address'))) {
-            throw new RuntimeException('WAN unavailable');
+        $facts = InterfaceFacts::current($this->state['interface']);
+        if (!$this->state['registerAnchors'] || $this->store->snapshot()['revision'] !== $this->state['revision']
+            || array_diff($addresses, $facts['addresses'])) {
+            throw new RuntimeException('Interface unavailable');
         }
-        return $wan['device'];
+        return $facts['device'];
     }
 
     private function persist(): void
@@ -256,15 +272,22 @@ final class MappingService
     {
         $pf = StaticAnchor::read($this->state['records']);
         $device = $tasks === null ? $this->binding() : null;
+        try {
+            $local = $pf['reports'] ? RuntimeReader::localAddresses() : [];
+        } catch (Throwable) {
+            // A read failure bars expansion but cannot establish a new violation.
+            $local = [];
+        }
         $before = $this->state;
         $keep = [];
         $load = false;
         foreach ($pf['reports'] as $key => $report) {
             $row = $this->state['records'][$key];
             $rules = $report['runtime']['rules'];
+            $localTarget = in_array($row['entry']['targetAddress'], $local, true);
             if ($tasks !== null && !isset($tasks[$key])) {
                 if ($rules) {
-                    if (!isset($pf['live'][$key]) || $row['phase'] !== 'Active' || $row['result'] !== 'Succeeded'
+                    if ($localTarget || !isset($pf['live'][$key]) || $row['phase'] !== 'Active' || $row['result'] !== 'Succeeded'
                         || $report['conflict'] === 'AdminConflict' || StaticPolicy::denial((object)$row['entry'], $this->state)) {
                         throw new RuntimeException('Unsafe unrelated rule');
                     }
@@ -295,6 +318,10 @@ final class MappingService
                         }
                     }
                 }
+            } elseif ($localTarget && in_array($row['phase'], ['Active', 'Paused'], true)) {
+                $row['phase'] = 'Stopped';
+                $row['reason'] = 'LocalDenied';
+                $row['withdraw'] = true;
             } elseif ($device !== null && $device !== $row['device'] && $row['phase'] === 'Active'
                 && $row['result'] === 'Succeeded') {
                 $row['phase'] = 'Paused';
@@ -406,9 +433,11 @@ final class MappingService
     private function assertOpen(array $records, array $pf): void
     {
         $device = $this->device(array_column(array_column($records, 'entry'), 'externalAddress'));
+        $local = RuntimeReader::localAddresses();
         foreach ($records as $row) {
             $item = $row['entry'];
-            if (StaticPolicy::denial((object)$item, $this->state) || $row['device'] !== $device || $row['phase'] !== 'Active' || $row['withdraw']
+            if (in_array($item['targetAddress'], $local, true)
+                || StaticPolicy::denial((object)$item, $this->state) || $row['device'] !== $device || $row['phase'] !== 'Active' || $row['withdraw']
                 || DnatConflict::inspect($pf['nat'], $device, $item['externalAddress'], $item['externalPort']) !== 'Clear') {
                 throw new RuntimeException('Cannot confirm authorization');
             }
@@ -495,7 +524,8 @@ final class MappingService
                 continue;
             }
             $item = $row['entry'];
-            if (StaticPolicy::denial((object)$item, $this->state) || !$this->hasRoom()) {
+            if (StaticPolicy::denial((object)$item, $this->state) || !$this->hasRoom()
+                || in_array($item['targetAddress'], RuntimeReader::localAddresses(), true)) {
                 continue;
             }
             $device = $this->device([$item['externalAddress']]);
@@ -542,6 +572,9 @@ final class MappingService
         }
         if (count($this->state['records']) >= $this->state['maxMappings']) {
             return $this->result($id, 'Create', 'Rejected', 'CapacityExceeded');
+        }
+        if (in_array($item->targetAddress, RuntimeReader::localAddresses(), true)) {
+            return $this->result($id, 'Create', 'Rejected', 'LocalDenied');
         }
         $device = $this->device([$item->externalAddress]);
         $pf = $this->read();

@@ -100,18 +100,14 @@ class V1Controller extends ApiControllerBase
                 $this->response->setStatusCode(413, 'Payload Too Large');
                 return $result + ['error' => ['code' => 'InvalidRequest']];
             }
-            $families = InterfaceQuery::families($raw);
-            if (!$families) {
-                $this->response->setStatusCode(403, 'Forbidden');
-                return $result + ['error' => ['code' => 'LocalDenied']];
-            }
+            $queries = InterfaceQuery::queries($raw);
         } catch (\JsonException | \InvalidArgumentException $error) {
             $this->response->setStatusCode(400, 'Bad Request');
             return $result + ['error' => ['code' => 'InvalidRequest']];
         }
         try {
             $raw = (new Backend())->configdRun('external-nat interfaces', false, 10);
-            $data = InterfaceQuery::response($raw, $families);
+            $data = InterfaceQuery::response($raw, $queries);
             if (isset($data['error'])) {
                 $this->response->setStatusCode(403, 'Forbidden');
             }
@@ -166,7 +162,7 @@ class V1Controller extends ApiControllerBase
                 'platformVersion' => $snapshot['platformVersion'],
                 'compatibility' => 'Unsupported',
                 'permissions' => $permissions,
-                'profiles' => !$snapshot['wanAuthorized'] ? [] : [[
+                'profiles' => !$snapshot['authorized'] ? [] : [[
                     'family' => 'IPv4', 'mode' => 'DNAT', 'protocol' => 'TCP',
                     'addressType' => 'Static', 'multipleExternalEntries' => [],
                 ]],

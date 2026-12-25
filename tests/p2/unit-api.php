@@ -1,0 +1,65 @@
+<?php
+// MVC plumbing only. No authentication or configd transport in this test.
+namespace OPNsense\Core;
+
+class Backend
+{
+    public static array $data;
+    public function configdRun(string $command): string
+    {
+        return json_encode(self::$data[$command], JSON_THROW_ON_ERROR);
+    }
+}
+
+class ACL
+{
+    public function isPageAccessible(): bool { return true; }
+    public function hasPrivilege(): bool { return false; }
+}
+
+namespace OPNsense\Base;
+
+class ApiControllerBase
+{
+    public $request;
+    public $response;
+    public $body = '';
+    public $code = 200;
+    public function __construct() { $this->request = $this->response = $this; }
+    public function isGet(): bool { return $this->body === ''; }
+    public function isPost(): bool { return !$this->isGet(); }
+    public function getRawBody(): string { return $this->body; }
+    public function getUserName(): string { return 'lab'; }
+    public function getHeader(): string { return 'application/json'; }
+    public function setHeader(): void {}
+    public function setStatusCode(int $code): void { $this->code = $code; }
+}
+
+namespace Clemon\ExternalNat;
+use OPNsense\Core\Backend;
+
+require __DIR__ . '/common.php';
+$root = __DIR__ . '/../../net/external-nat/src/opnsense/mvc/app';
+$lib = "$root/library/Clemon/ExternalNat";
+classes($lib);
+require "$lib/Snapshot.php";
+require "$lib/CanonicalRoute.php";
+require "$root/controllers/Clemon/ExternalNat/Api/V1Controller.php";
+$api = new Api\V1Controller();
+$snapshot = ['revision' => '3', 'interface' => 'lan', 'authorized' => true, 'registerAnchors' => true,
+    'maxMappings' => 0, 'maxEndpoints' => 0, 'pluginVersion' => 'lab', 'platformVersion' => 'lab'];
+Backend::$data['external-nat snapshot'] = $snapshot;
+$caps = $api->capabilitiesAction();
+verify($caps['compatibility'] === 'Unsupported' && $caps['permissions'] === ['Read', 'Write']
+    && $caps['profiles'] === [['family' => 'IPv4', 'mode' => 'DNAT', 'protocol' => 'TCP',
+        'addressType' => 'Static', 'multipleExternalEntries' => []]]);
+Backend::$data['external-nat snapshot']['authorized'] = false;
+verify(!$api->capabilitiesAction()['profiles']);
+Backend::$data['external-nat interfaces'] = ['revision' => '4', 'interfaces' => []];
+$api->body = '{}';
+verify($api->interfacesAction()['interfaces'] === [] && $api->code === 200);
+$api->body = '{"queries":[{"interface":"lan","family":"IPv4"}]}';
+verify($api->interfacesAction()['error']['code'] === 'LocalDenied' && $api->code === 403);
+$api->body = '{"queries":[]}';
+verify($api->interfacesAction()['error']['code'] === 'InvalidRequest' && $api->code === 400);
+echo "MVC capability and interface cases passed\n";

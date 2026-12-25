@@ -22,7 +22,7 @@ final class Snapshot
             || $data['maxMappings'] < 0
             || !is_int($data['maxEndpoints'] ?? null) || $data['maxEndpoints'] < 0
             || !is_bool($data['registerAnchors'] ?? null)
-            || !is_bool($data['wanAuthorized'] ?? null)
+            || !is_string($data['interface'] ?? null) || !is_bool($data['authorized'] ?? null)
             || !is_string($data['pluginVersion'] ?? null) || $data['pluginVersion'] === ''
             || !is_string($data['platformVersion'] ?? null) || $data['platformVersion'] === ''
         ) {

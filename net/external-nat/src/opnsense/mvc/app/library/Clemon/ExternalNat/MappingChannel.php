@@ -39,7 +39,7 @@ final class MappingChannel
         $result = $response['result'] ?? null;
         if (($response['nonce'] ?? null) !== $nonce || ($response['action'] ?? null) !== $action
             || ($result['apiVersion'] ?? null) !== 'v1' || !(is_string($result['revision'] ?? null)
-                || ($action === 'apply' && array_key_exists('revision', $result) && $result['revision'] === null))
+                || (in_array($action, ['apply', 'check'], true) && array_key_exists('revision', $result) && $result['revision'] === null))
             || !(isset($result[$action === 'observe' ? 'mappings' : 'results'])
                 || ($result['error']['code'] ?? null) === 'RevisionConflict')) {
             throw new RuntimeException();

@@ -141,7 +141,8 @@ final class StateStore
             return [
                 'revision' => $gateway['revision'], 'maxMappings' => $gateway['maxMappings'],
                 'maxEndpoints' => $gateway['maxEndpoints'], 'registerAnchors' => $gateway['registerAnchors'],
-                'wanAuthorized' => $gateway['interface'] === 'wan' && in_array(true, array_column($gateway['rules'], 'enabled'), true),
+                'interface' => $gateway['interface'],
+                'authorized' => in_array(true, array_column($gateway['rules'], 'enabled'), true),
             ];
         } finally {
             $db->close();

@@ -1,0 +1,89 @@
+<?php
+namespace Clemon\ExternalNat;
+
+// In-memory device boundary. Exercise real request, policy, SQLite and service code.
+require __DIR__ . '/common.php';
+foreach (['MappingRequest', 'StaticPolicy', 'StateStore', 'MappingService', 'DnatConflict'] as $class) {
+    require_once __DIR__ . "/../../net/external-nat/src/opnsense/mvc/app/library/Clemon/ExternalNat/$class.php";
+}
+
+class InterfaceFacts
+{
+    public static array $addresses = ['10.40.0.2', '10.40.0.3'];
+    public static string $device = 'vtnet2';
+    public static string $link = 'Up';
+
+    public static function binding(string $path, string $name): array
+    {
+        return ['device' => self::$device];
+    }
+
+    public static function current(string $name): array
+    {
+        if (self::$link === 'Unknown') {
+            throw new \RuntimeException('Simulated outage');
+        }
+        return ['device' => self::$device, 'link' => self::$link,
+            'addresses' => self::$link === 'Up' ? self::$addresses : [], 'observedAt' => gmdate('c')];
+    }
+}
+
+class RuntimeReader
+{
+    public static bool $readable = true;
+    public static array $local = ['192.168.1.1'];
+
+    public static function localAddresses(): array
+    {
+        if (!self::$readable) {
+            throw new \RuntimeException('No local facts');
+        }
+        return array_merge(self::$local, InterfaceFacts::$addresses);
+    }
+}
+
+class StaticAnchor
+{
+    public static array $live = [];
+    public static array $nat = [];
+    public static int $writes = 0;
+
+    public static function read(array $records): array
+    {
+        $live = $reports = [];
+        foreach ($records as $key => $row) {
+            if ($row['endpointVersion'] === null) {
+                continue;
+            }
+            $entry = $row['entry'];
+            $match = (self::$live[$key] ?? null) === $row['endpointVersion'];
+            if ($match) {
+                $live[$key] = $row;
+            }
+            $reports[$key] = ['conflict' => DnatConflict::inspect(self::$nat, $row['device'],
+                $entry['externalAddress'], $entry['externalPort']), 'reasons' => [],
+                'runtime' => ['result' => $match ? 'Match' : 'Missing', 'checkedAt' => gmdate('c'),
+                    'rules' => $match ? [['kind' => 'Filter']] : []]];
+        }
+        return compact('live', 'reports') + ['complete' => true, 'nat' => self::$nat];
+    }
+
+    public static function load(array $records, $lock): void
+    {
+        verify(is_resource($lock));
+        self::$writes++;
+        self::$live = array_map(fn($row) => $row['endpointVersion'], $records);
+    }
+}
+
+$dir = sys_get_temp_dir() . '/enat-' . bin2hex(random_bytes(8));
+$store = new StateStore($dir, $dir . '.lock');
+$store->initialize();
+$store->enableAnchors('0');
+$service = new MappingService($store);
+configure($store, $service, ['maxMappings' => 4, 'maxEndpoints' => 4, 'rules' => [rule()]]);
+register_shutdown_function(static function () use ($dir) {
+    unlink($dir . '/state.sqlite');
+    rmdir($dir);
+    unlink($dir . '.lock');
+});

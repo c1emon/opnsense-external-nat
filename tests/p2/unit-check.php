@@ -1,0 +1,22 @@
+<?php
+namespace Clemon\ExternalNat;
+require __DIR__ . '/simulation.php';
+$body = example('check-association')[0]->request->body;
+$body->expectedRevision = $store->snapshot()['revision'];
+RuntimeReader::$readable = false;
+verify(array_column($service->execute('check', $body)['results'], 'decision') === ['Unknown', 'Deny', 'Unknown']);
+RuntimeReader::$readable = true;
+verify(array_column($service->execute('check', $body)['results'], 'decision') === ['Allow', 'Deny', 'Allow']);
+verify($store->snapshot()['revision'] === $body->expectedRevision && !$store->mappings()['records']);
+$body->expectedRevision = '0';
+verify($service->execute('check', $body)['error']['code'] === 'RevisionConflict');
+$op = example('create-delete')[1]->request->body->upsert[0];
+$op->mapping->targetAddress = '10.40.0.3';
+verify(applyBatch($store, $service, [$op])['results'][0]['reason'] === 'LocalDenied');
+verify(!StaticAnchor::$writes);
+echo "P2.2 policy-only check and local exclusion passed\n";
+$op->mapping->targetAddress = '10.50.0.10';
+verify(applyBatch($store, $service, [$op])['results'][0]['outcome'] === 'Accepted' && count(StaticAnchor::$live) === 1);
+RuntimeReader::$local[] = '10.50.0.10';
+$view = $service->execute('observe', (object)[]);
+verify(!$view['risks'] && $view['mappings'][0]['phase'] === 'Stopped' && !StaticAnchor::$live);

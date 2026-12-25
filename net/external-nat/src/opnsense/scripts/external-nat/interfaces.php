@@ -15,40 +15,13 @@ require_once $lib . 'InterfaceFacts.php';
 
 try {
     $store = new StateStore();
-    foreach (['StaticPolicy', 'MappingRequest'] as $class) {
+    foreach (['StaticPolicy', 'MappingRequest', 'InterfaceQuery'] as $class) {
         require_once $lib . $class . '.php';
     }
     $state = $store->mappings();
-    try {
-        $data = InterfaceFacts::collect(
-            $store->snapshot(...),
-            static fn() => InterfaceFacts::binding('/conf/config.xml'),
-            RuntimeReader::interface(...)
-        );
-    } catch (Throwable) {
-        $data = ['revision' => $state['revision']];
-        foreach (['IPv4', 'IPv6'] as $family) {
-            $data[$family] = [
-                'interface' => 'wan', 'family' => $family, 'device' => null, 'link' => 'Unknown',
-                'readiness' => 'Unknown', 'complete' => false, 'addresses' => [],
-                'reasons' => ['EvidenceIncomplete'], 'observedAt' => gmdate('c'),
-            ];
-        }
-    }
-    if ($state['revision'] !== $data['revision'] || $store->snapshot()['revision'] !== $data['revision']) {
+    $data = \Clemon\ExternalNat\InterfaceQuery::discover($state, InterfaceFacts::current(...));
+    if ($store->snapshot()['revision'] !== $data['revision']) {
         throw new RuntimeException();
-    }
-    $data['allowed'] = [];
-    foreach ($data['IPv4']['addresses'] ?? [] as $address) {
-        foreach ($state['rules'] as $rule) {
-            if (\Clemon\ExternalNat\StaticPolicy::allowsAddress($rule, $address['address'])) {
-                $data['allowed'][] = $address['address'];
-                break;
-            }
-        }
-    }
-    if (isset($data['error'])) {
-        unset($data['allowed']);
     }
     echo json_encode($data, JSON_THROW_ON_ERROR), PHP_EOL;
 } catch (Throwable $error) {

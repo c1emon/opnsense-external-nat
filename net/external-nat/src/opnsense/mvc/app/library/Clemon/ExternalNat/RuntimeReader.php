@@ -15,6 +15,21 @@ final class RuntimeReader
         return self::read(['/usr/local/libexec/external-nat-ifprobe', $device]);
     }
 
+    public static function localAddresses(): array
+    {
+        $raw = self::read(['/usr/local/libexec/external-nat-ifprobe', '--local4']);
+        $addresses = json_decode($raw, false, 3, JSON_THROW_ON_ERROR);
+        if (!is_array($addresses) || !$addresses) {
+            throw new RuntimeException('Missing local addresses');
+        }
+        foreach ($addresses as $address) {
+            if (!is_string($address) || !filter_var($address, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4)) {
+                throw new RuntimeException('Invalid local address');
+            }
+        }
+        return $addresses;
+    }
+
     public static function nameAvailable(): bool
     {
         $anchors = self::read(['/sbin/pfctl', '-s', 'Anchors'], true);
