@@ -72,4 +72,22 @@ verify(!$failures && $unconfirmed['results'][0]['outcome'] === 'Unknown' && $unc
 $remaining = $store->mappings()['records'];
 verify($remaining['@m-a']['phase'] === 'Deleting' && array_keys(StaticAnchor::read($remaining)['live']) === ['@m-c']);
 clearLab($store, $service);
+// An independent deviation discovered while the delete commit cannot be read back.
+configure($store, $service, ['rules' => [rule()], 'maxMappings' => 2, 'maxEndpoints' => 2]);
+applyBatch($store, $service, [$first, $second]);
+$changed = $store->mappings()['records'];
+$changed['@m-c']['entry']['targetAddress'] = '10.50.0.11';
+$store->locked(function ($lock) use ($changed) {
+    StaticAnchor::load($changed, $lock);
+    return [];
+});
+$failures = 2;
+$reply = applyBatch($store, $service, [], ['m-a']);
+verify(!$failures && $reply['results'][0]['outcome'] === 'Unknown' && $reply['risks']
+    && PfObservation::emptyAnchor(RuntimeReader::pf(...)));
+$service->execute('observe', (object)[]);
+$peer = $store->mappings()['records']['@m-c'];
+verify($peer['phase'] === 'Stopped' && $peer['deviations'][0]['targetAddress'] === '10.50.0.11'
+    && $peer['deviations'][0]['withdrawal'] === 'Verified');
+clearLab($store, $service);
 echo "P2.5 usage, read-only inspection, independent removal and post-commit failures passed\n";

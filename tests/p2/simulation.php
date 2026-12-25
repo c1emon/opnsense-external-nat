@@ -47,6 +47,7 @@ class StaticAnchor
 {
     public static array $live = [];
     public static array $nat = [];
+    public static ?array $natAfterLoad = null;
     public static int $writes = 0;
 
     public static function read(array $records): array
@@ -73,6 +74,10 @@ class StaticAnchor
     {
         verify(is_resource($lock));
         self::$writes++;
+        if (self::$natAfterLoad !== null) {
+            self::$nat = self::$natAfterLoad;
+            self::$natAfterLoad = null;
+        }
         self::$live = array_map(fn($row) => $row['endpointVersion'], $records);
     }
 }

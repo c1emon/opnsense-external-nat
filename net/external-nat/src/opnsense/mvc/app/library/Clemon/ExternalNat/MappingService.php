@@ -130,28 +130,58 @@ final class MappingService
             && (bool)array_filter($this->state['records'], StaticAllocation::waiting(...));
     }
 
-    // The lock inode survives request workers, not reboot. On a storage outage
-    // its only purpose is to bar reopening until SQLite confirms the stop.
+    // Volatile handoff under the same operation lock. Never use it to authorize a load.
+    private function markStops(array $changes): void
+    {
+        syslog(LOG_CRIT, 'External NAT stop unconfirmed. Isolate gateway before reboot.');
+        try {
+            $raw = stream_get_contents($this->lock, -1, 0);
+            $pending = $raw === '' ? [] : json_decode($raw, true, 12, JSON_THROW_ON_ERROR);
+            $marker = json_encode($pending + $changes, JSON_THROW_ON_ERROR);
+            if (!rewind($this->lock) || fwrite($this->lock, $marker) !== strlen($marker) || !fflush($this->lock)) {
+                throw new RuntimeException('Stop marker write failed');
+            }
+        } catch (Throwable) {
+            syslog(LOG_CRIT, 'Cannot share stop marker. Isolate gateway immediately.');
+        }
+    }
+
     private function recoverStop(): void
     {
-        $raw = stream_get_contents($this->lock, 256, 0);
+        $raw = stream_get_contents($this->lock, -1, 0);
         if ($raw === '') {
             return;
         }
-        [$key, $version] = json_decode($raw, true, 3, JSON_THROW_ON_ERROR);
-        $row = $this->state['records'][$key] ?? null;
-        if (!$row || $row['endpointVersion'] !== $version) {
-            throw new RuntimeException('Unresolved stop marker');
+        $before = $this->state;
+        foreach (json_decode($raw, true, 12, JSON_THROW_ON_ERROR) as $key => $change) {
+            $row = $this->state['records'][$key] ?? null;
+            if (!$row || $row['mappingVersion'] !== $change['mappingVersion']
+                || $row['endpointVersion'] !== $change['endpointVersion']) {
+                throw new RuntimeException('Unresolved stop marker');
+            }
+            if (!in_array($row['phase'], ['Stopped', 'Deleting'], true)) {
+                if ($change['reason'] === 'RecoveryBlocked' && $row['result'] !== 'Succeeded') {
+                    continue;
+                }
+                // An unconfirmed delete never substitutes for a committed intent.
+                $row['phase'] = $change['phase'] === 'Paused' ? 'Paused' : 'Stopped';
+                $row['reason'] = $change['reason'] ?? 'VerifyFailed';
+            }
+            $row['withdraw'] = $row['endpointVersion'] !== null;
+            $row['deviations'] = $change['deviations'];
+            $this->state['records'][$key] = $row;
         }
-        if ($row['phase'] === 'Active' && $row['result'] === 'Succeeded') {
-            $this->state['records'][$key]['phase'] = 'Stopped';
-            $this->state['records'][$key]['reason'] = 'RecoveryBlocked';
-            $this->state['records'][$key]['withdraw'] = true;
+        if ($before !== $this->state) {
             $this->persist();
         }
         if (!ftruncate($this->lock, 0)) {
             throw new RuntimeException('Cannot clear stop marker');
         }
+    }
+
+    private static function restriction(array $row): array
+    {
+        return array_intersect_key($row, array_flip(['mappingVersion', 'endpointVersion', 'phase', 'reason', 'deviations']));
     }
 
     /** Only a new Create can proceed to admission. Existing identity takes precedence over policy. */
@@ -338,7 +368,8 @@ final class MappingService
                 }
                 continue;
             }
-            if ($rules && (!isset($pf['live'][$key]) || $report['conflict'] === 'AdminConflict')) {
+            $running = $row['phase'] === 'Active' && $row['result'] === 'Succeeded';
+            if (($rules && !isset($pf['live'][$key])) || (($rules || $running) && $report['conflict'] === 'AdminConflict')) {
                 if (!in_array($row['phase'], ['Deleting', 'Stopped'], true)) {
                     $row['phase'] = 'Stopped';
                     $row['reason'] = $report['conflict'] === 'AdminConflict' ? 'AdminConflict' : 'VerifyFailed';
@@ -409,15 +440,55 @@ final class MappingService
                 $this->state['records'][$key] = $row;
             }
         }
-        if ($save && $before !== $this->state) {
-            $this->persist();
-        }
-        if (!$pf['complete']) {
-            throw new RuntimeException('Cannot safely replace unclassified rules');
-        }
-        if ($load) {
+        // Each further pass removes at least one retained pair. Never expand the set.
+        $failure = null;
+        while (true) {
+            if ($before !== $this->state) {
+                if ($save && !$failure) {
+                    try {
+                        $this->persist();
+                    } catch (Throwable $error) {
+                        $failure = $error;
+                    }
+                }
+                if (!$save || $failure) {
+                    $changes = [];
+                    foreach ($this->state['records'] as $key => $row) {
+                        if ($row !== $before['records'][$key] && in_array($row['phase'], ['Paused', 'Stopped', 'Deleting'], true)) {
+                            $changes[$key] = self::restriction($row);
+                        }
+                    }
+                    if ($changes) {
+                        $this->markStops($changes);
+                    }
+                }
+            }
+            if (!$pf['complete']) {
+                throw new RuntimeException('Cannot safely replace unclassified rules');
+            }
+            if (!$load) {
+                break;
+            }
             StaticAnchor::load($keep, $this->lock);
-            $this->verify($keep);
+            $pf = $this->verify($keep);
+            $before = $this->state;
+            $load = false;
+            foreach ($keep as $key => $row) {
+                if ($pf['reports'][$key]['conflict'] !== 'AdminConflict') {
+                    continue;
+                }
+                if ($tasks !== null) {
+                    throw new RuntimeException('Conflict outside manual withdrawal');
+                }
+                unset($keep[$key]);
+                $this->state['records'][$key]['phase'] = 'Stopped';
+                $this->state['records'][$key]['reason'] = 'AdminConflict';
+                $this->state['records'][$key]['withdraw'] = true;
+                $load = true;
+            }
+        }
+        if ($failure) {
+            throw $failure;
         }
         if (!$save) {
             return null;
@@ -445,16 +516,22 @@ final class MappingService
 
     private function observe(bool $readOnly): array
     {
-        $pf = $facts = null;
+        $pf = $facts = $local = null;
         if ($readOnly) {
             try {
-                $facts = InterfaceFacts::current($this->state['interface']) + ['local' => RuntimeReader::localAddresses()];
+                $local = RuntimeReader::localAddresses();
             } catch (Throwable) {
-                $facts = null;
+                // Independent of ingress evidence.
+            }
+            try {
+                $facts = InterfaceFacts::current($this->state['interface']);
+            } catch (Throwable) {
+                // A known local target remains actionable even without ingress data.
             }
         } else {
             try {
                 $facts = $this->withdraw();
+                $local = $facts['local'] ?? null;
             } catch (Throwable) {
                 $this->blocked = true;
                 $this->state = $this->store->mappings();
@@ -468,38 +545,45 @@ final class MappingService
         if ($facts && $this->binding() !== $facts['device']) {
             $facts = null;
         }
+        $evidence = $facts && $local !== null && isset($pf['nat']) ? $facts + ['local' => $local, 'nat' => $pf['nat']] : null;
+        $available = $evidence ? StaticAllocation::plan($this->state, [], $this->state['records'], $evidence)['open'] : [];
         $runtimeKnown = true;
         $mappings = [];
         foreach ($this->state['records'] as $key => $row) {
+            $localTarget = in_array($row['entry']['targetAddress'], $local ?? [], true);
             $report = $pf['reports'][$key] ?? null;
             $result = $report['runtime']['result'] ?? 'Unknown';
             if ($result === 'Different' || ($result === 'Missing' && $report['runtime']['rules'])) {
                 $result = 'Mismatch';
             } elseif ($result === 'Match') {
-                if (!$facts || $report['conflict'] === 'Unknown') {
+                if ($localTarget || $report['conflict'] === 'AdminConflict') {
+                    $result = 'Mismatch';
+                } elseif (!$facts || $local === null || $report['conflict'] === 'Unknown') {
                     $result = 'Unknown';
                     $runtimeKnown = false;
-                } elseif ($facts['device'] !== $row['device'] || !in_array($row['entry']['externalAddress'], $facts['addresses'], true)
-                    || in_array($row['entry']['targetAddress'], $facts['local'], true) || $report['conflict'] !== 'Clear') {
+                } elseif ($facts['device'] !== $row['device'] || !in_array($row['entry']['externalAddress'], $facts['addresses'], true)) {
                     $result = 'Mismatch';
                 }
             }
-            if ($result === 'Mismatch' || (!empty($report['runtime']['rules'])
+            $violation = $row['phase'] === 'Active' && $row['result'] === 'Succeeded'
+                && ($localTarget || ($report['conflict'] ?? null) === 'AdminConflict');
+            if ($violation || $result === 'Mismatch' || (!empty($report['runtime']['rules'])
                 && ($row['phase'] !== 'Active' || $row['result'] !== 'Succeeded' || $row['withdraw']))) {
                 $this->blocked = true;
             }
             $reasons = array_values(array_filter([$row['reason']]));
             $waiting = [];
             if (StaticAllocation::waiting($row)) {
-                $evidence = $facts && isset($pf['nat']) ? $facts + ['nat' => $pf['nat']] : null;
-                $reason = StaticAllocation::eligibility($this->state, $row['entry'], $evidence);
+                $reason = $localTarget ? 'LocalDenied' : StaticAllocation::eligibility($this->state, $row['entry'], $evidence);
                 if ($reason === 'EvidenceIncomplete') {
                     $runtimeKnown = false;
                 } elseif ($reason === 'LocalDenied') {
                     $this->blocked = true;
                 }
                 $reasons = $reason ? [$reason] : $reasons;
-                if ($row['endpointVersion'] === null && in_array($reason, [null, 'AdminConflict'], true)) {
+                if (isset($available[$key])) {
+                    $reasons = [];
+                } elseif ($row['endpointVersion'] === null && in_array($reason, [null, 'AdminConflict'], true)) {
                     $reasons = [$reason ?? 'CapacityExceeded'];
                     $waiting['waiting'] = [['address' => $row['entry']['externalAddress'], 'reason' => $reasons[0]]];
                 }
@@ -604,11 +688,7 @@ final class MappingService
                 $effects[] = 'WithdrawalVerified';
             } catch (Throwable $error) {
                 if ($expected !== null) {
-                    syslog(LOG_CRIT, 'External NAT stop unconfirmed. Isolate gateway before reboot.');
-                    $marker = json_encode([$key, $row['endpointVersion']], JSON_THROW_ON_ERROR);
-                    if (!rewind($this->lock) || fwrite($this->lock, $marker) !== strlen($marker) || !fflush($this->lock)) {
-                        syslog(LOG_CRIT, 'Cannot share stop marker. Isolate gateway immediately.');
-                    }
+                    $this->markStops([$key => ['phase' => 'Stopped', 'reason' => 'RecoveryBlocked'] + self::restriction($row)]);
                 }
                 // Under the same exclusive lock, remove our attempt even on a storage outage.
                 $pf = $this->read();
