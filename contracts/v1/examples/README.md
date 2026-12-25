@@ -1,10 +1,12 @@
-# API v1 共用样例
+# 0.3.0 及早期预览的历史实验夹具
 
-[契约](../../../docs/api.md) · [首版需求](../../../docs/requirements.md)
+仅供既有 tests/m14 脚本和历史记录复现。以下为当时的场景说明，含已废弃字段、失效交接和客户端重试。新功能只使用 Controller 的[统一协议](../../../../external-nat-controller/docs/gateway-api.md)与[共用样例](../../../../external-nat-controller/contracts/gateway/v1/examples/README.md)，不在这里维护第二份契约。
+
+[当前接入说明](../../../docs/api.md) · [首版需求](../../../docs/requirements.md)
 
 请求路径统一以 `/api/external_nat/v1/` 开头。PF 读回中的 Anchor 名为 `external-nat`，不得据此拼接 API 模块路径。
 
-这些文件是双方可分别读取的 JSON 场景，数值为示例，尚未运行插件。每个文件从独立初态开始。版本跳号只说明状态发生变化，不规定内部保存次数。固定的 ID 代替 Controller 已经生成的标识，不规定其生成算法。测试时可以替换时刻、版本、设备名和内部标签，须保持前后引用一致。
+这些文件是双方可分别读取的 JSON 场景，数值为示例。M1.4 已在[隔离设备](../../../docs/m14-validation.md)执行前三组场景的静态子集，尚待 Controller 侧对照。每个文件从独立初态开始。版本跳号只说明状态发生变化，不规定内部保存次数。固定的 ID 代替 Controller 已经生成的标识，不规定其生成算法。测试时可以替换时刻、版本、设备名和内部标签，须保持前后引用一致。
 
 ## 文件结构
 

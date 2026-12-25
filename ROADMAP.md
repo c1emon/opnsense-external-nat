@@ -1,6 +1,6 @@
 # External NAT 插件开发路线图
 
-**2026-12-25 · M1.3 已完成，下一步 M1.4。** 插件侧[正式需求](docs/requirements.md)、[API v1](docs/api.md)和[共用样例](contracts/v1/examples/README.md)已提交到 `d728f9d`。[技术设计](docs/design.md)与路线图的开发前基线为 `756e30d`。Controller 侧尚未确认具体传输格式。
+**2026-12-25 · M1.4 预览设备实验已完成，新契约待实现与联调。** [正式需求](docs/requirements.md)、[设备接入](docs/api.md)、[技术设计](docs/design.md)以 Controller 的[统一协议 v1-d1](../external-nat-controller/docs/gateway-api.md)为目标。旧预览包无兼容承诺。
 
 首个设备目标是在隔离的 OPNsense 26.7 CE 上，通过受限 HTTPS 账户建立一条静态 IPv4 TCP 8443 到 VIP 443 的 Exact DNAT，读回声明、提交及 PF，验证新连接和独立撤销。先完成插件侧闭环，再接入 Controller。
 
@@ -8,13 +8,13 @@
 
 | 阶段 | 状态 | 交付结果 | 进入下一阶段的条件 |
 | --- | --- | --- | --- |
-| M1 接口与设备 | M1.3 已完成，M1.4 待开始 | 最小可安装包、专用 ACL、静态 IPv4 TCP 闭环 | 三组样例结论一致，隔离设备通过静态入口验收 |
+| M1 接口与设备 | M1.4 评审后待修正 | 静态 IPv4 TCP、ACL、PF 核实、隔离复验 | 新版三组样例双方对照 |
 | M2 首条端到端映射 | 待开始 | 测试集群、单副本 Controller 和隔离网关联调 | 申请、冲突、撤回、清理后再申请可重复演示 |
 | M3 故障与本地保护 | 待开始 | 持久化故障、重启、保护、切主和管理操作验证 | 不越权重开，未核清责任不丢失，已核清的失败可继续处理 |
 | M4 双栈与容量 | 待开始 | UDP、多入口、动态地址、IPv6 DNAT 与 Firewall、容量实测 | 按组合给出证据和限制，结合 M3 验收 |
 | M5 安装与交付 | 待开始 | 管理页面、独立 pkg、校验信息、升级和退役说明 | 已验证的补丁版本和功能范围可明确交付 |
 
-对应同级 Controller 仓库 `b8d4115` 的 ROADMAP.md。插件 M4 对应 Controller M4A，OpenWrt 适配由 Controller 单独推进。M3 与 M4 可在 M2 后分开开发，组合恢复验收在发布前合并。按验证结果更新阶段，不预设发布日期。
+参照 [Controller 路线图](../external-nat-controller/ROADMAP.md)。插件 M4 对应 Controller M4A。OpenWrt 独立插件对应 M4B，共用通用客户端。
 
 ## M1 接口与设备验证
 
@@ -22,14 +22,14 @@ M1 按[正式交付判据](docs/requirements.md#7-m1-交付判据)验证一条�
 
 ### M1.1 固定两端可用的样例
 
-- **插件侧已完成**　首版基线、11 组 JSON 场景和静态契约检查。初次对接只需下面三组，其余场景按功能阶段采用。
-- **双方待确认**　Controller 适配器和插件分别读取同一版样例，按 ID 和版本关联结果。约定路径、ACL、错误处理及状态映射。先分别验证，字段调整若影响相互理解则同步协调样例，保留原基线提交。
+- **协议来源**　Controller 仓库维护[共用 JSON](../external-nat-controller/contracts/gateway/v1/examples/README.md)。本仓库 contracts 仅供旧隔离脚本复验。
+- **待联调**　双方对齐同版样例，区分持久接纳和实际入口的版本、结果及时间。
 
 | 共用场景 | 插件检查 | Controller 检查 |
 | --- | --- | --- |
-| [创建和删除](contracts/v1/examples/create-delete.json) | 保存和核对成功，重复提交无重载，同 ID 改目标拒绝，显式删除后撤净 | 同一申请稳定生成 ID，无差异只读，核清原身份及副作用后才进入交接 |
-| [本地拒绝](contracts/v1/examples/local-denial.json) | check 与直接提交都拒绝，无声明、额度或运行副作用 | 预检拒绝的新项不参与竞争，不发送创建 |
-| [提交后丢响应](contracts/v1/examples/lost-response.json) | 重新读取能得到同版持久结果、实际规则和风险，过期批次拒绝 | 先核对再补记，不重发旧批次，不把发现时间写成提交时间 |
+| [创建和删除](../external-nat-controller/contracts/gateway/v1/examples/create-delete.json) | 保存和核对成功，重复提交无重载，同 ID 改目标拒绝，显式删除后撤净 | 同一申请稳定生成 ID，无差异只读，核清原身份及副作用后才进入交接 |
+| [本地拒绝](../external-nat-controller/contracts/gateway/v1/examples/local-denial.json) | check 与直接提交都拒绝，无声明、额度或运行副作用 | 预检拒绝的新项不参与竞争，不发送创建 |
+| [提交后丢响应](../external-nat-controller/contracts/gateway/v1/examples/lost-response.json) | 重新读取能得到同版持久结果、实际规则和风险，过期批次拒绝 | 先核对再补记，不重发旧批次，不把发现时间写成提交时间 |
 
 ### M1.2 最小可安装包与权限
 
@@ -53,6 +53,8 @@ M1 按[正式交付判据](docs/requirements.md#7-m1-交付判据)验证一条�
 
 ### M1.4 静态 IPv4 TCP 最小闭环
 
+**[本地隔离复验记录](docs/m14-validation.md)**　以 `0ea5a3a` 为 M1.3 基线。0.3.0 预览包已在 26.7 CE Nano 上验证以下设备路径。仅用样例中受支持的操作和显式实验授权，Controller 侧的能力协商、决策及状态回写仍待独立核对。未进入 M2。
+
 | 必验项 | 通过条件 |
 | --- | --- |
 | 受管写入 | 用有效 apply 复验读取与读写 ACL。用重复键和对象、数组类型混淆验证整批 400 且无副作用。版本过期返回 409，执行结果不明先重查 |
@@ -61,7 +63,21 @@ M1 按[正式交付判据](docs/requirements.md#7-m1-交付判据)验证一条�
 | 独立删除 | 核清原声明、转换、放行及可恢复残留，新连接不再到达旧目标。其他合法运行项保持不变，不借删除补开缺失项。创建超时且未查到 ID 时，显式删除仍推进版本并拒绝旧请求 |
 | 一次加载中断 | 在 PF 加载过程中终止父进程，立即请求删除。无法排除迟到写入时不得确认 Deleted 或重开。确认旧写入已结束后，撤净未确认的开放并重新核实 |
 
-**M1 退出条件**　静态路径通过上述必验项，插件设备与 Controller 替身对三组样例的结论一致。权限、持久化、PF 读回、草稿隔离或独立撤销不可靠时暂停相关联调，Controller 可继续用替身。提前实验单列结果和限制，未核清的风险不能据此放行。
+**M1.4 复审修正，尚未实现。** 只验证静态子集。以下按风险合并场景，原实验结果不能替代复验。
+
+| 编号 | 修正与验收 |
+| --- | --- |
+| R01 | 最终落盘确认失败，锁内立即独立重读一次。确认同版成功且条件完整则保留，否则立即保护撤销，不回写旧快照 |
+| R02 | 同批删除统一登记、纯撤销。WAN 不明时保留可证明的既有匹配项，不补缺失项，无法分离时报告 |
+| R03 | 核实当前逻辑绑定。改绑不误报 Match，先撤旧、再核实、再独立开放。静态不换地址，多址跟随留 M4 |
+| R04 | 无效候选不占用新端口，旧占用保留。首次真实竞争不选胜者 |
+| R05 | 批内普通拒绝独立，执行环境异常停止后续新增，保留已知结果 |
+| R06 | 单条偏差不吞掉整组查询，保留其他可靠事实，已证实错误目标基本停撤，限制影响范围 |
+| R07 | 实际尝试已核清失败保留声明和占用，不阻塞独立项。未决不能冒充已清 |
+| R08 | check 与 apply 区分结构错误、参数越界、能力不支持、本地拒绝 |
+| R09 | 丢响应场景在旧版本探针前后比较 revision、baseRevision、mappingVersion、endpointVersion、appliedAt 和参数。无并发变更时均不变。旧夹具按 entryVersion 对照，不据此断言 PF 加载次数 |
+
+**M1 退出条件**　完成以上静态修正、隔离复验和双方三组结果对照。权限、持久化、PF 读回、草稿隔离或独立撤销不可靠时暂停相关联调。
 
 ### 隔离 VM 与验证记录
 
@@ -69,12 +85,12 @@ M1 按[正式交付判据](docs/requirements.md#7-m1-交付判据)验证一条�
 
 | 位置 | 实验安排 |
 | --- | --- |
-| 外层 | 全新可销毁 Incus Debian VM，预备镜像和依赖后断开外部网卡，确认无外部路由。仅通过 Incus agent 管理 |
-| 内层 | QEMU/KVM 启动 26.7 CE，使用独立管理、WAN 和 LAN 链路，临时测试账户与证书。串口核对身份和实际状态 |
-| 管理侧 | 核验 TLS 的 HTTPS 客户端。安装与管理员配置单独执行，适配器测试只用受限账户 |
+| 外层 | 默认本地隔离容器，无外网，管理端仅映射回环，数据链路使用独立网络命名空间。Incus 只作历史拓扑参考 |
+| 内层 | 本地 QEMU TCG 启动可销毁的 26.7 CE 来宾，使用独立管理、WAN 和 LAN 链路及临时账户与证书。串口核对身份和状态 |
+| 管理侧 | 核验 TLS 的 HTTPS 客户端。安装与管理员配置单独执行，客户端测试只用受限账户 |
 | 数据面 | 模拟 WAN `10.40.0.2/24`，后端 A、B 分别为 `10.50.0.10` 和 `10.50.0.11`，经独立路由到达。测试前先证明目标及回程正常，排除路由故障造成的假阴性 |
 
-默认地址策略先验证拒绝私网。正例显式使用 AllowPrivate，本地另设精确授权。检查实验 WAN 的管理策略和来源限制，避免把上游或设备原有私网拦截误判为插件行为。每次探测使用新连接，已有连接单独观察。删除确认同时需要持久声明、实际 PF、未决风险和合法存量证据。
+私网实验先验证本地默认拒绝，正例在插件中明确授权。检查 WAN 管理策略和来源限制。新连接与旧连接分别观察，确认删除须核清持久、运行及恢复影响。
 
 按场景记录插件提交、环境版本、拓扑变化、请求结果、脱敏 PF 摘要、新流结果及未测项。中断时先说明仍可能生效的对象。结束后仅销毁本次专用实验资源。设备侧 VM、Controller 联调和真实部署接入分别给出结论。
 
@@ -90,22 +106,22 @@ M1 按[正式交付判据](docs/requirements.md#7-m1-交付判据)验证一条�
 | --- | --- |
 | 并发及迟到写入 | 补测管理员撤权与插件写入交错、父进程异常清理及 PF 加载完成后中断。旧写入者未退出前不能提前解锁或确认删除，未确认的开放撤净且不重放 |
 | 提交结果不明 | 对照[三种核清结果](docs/design.md#最终保存结果不明)。已成功但回读失败，主动撤净后、保存停止状态前重启，先补齐 Stopped / Succeeded，保留历史版本和时间，仅允许显式 Restore 重开。未核清继续禁开 |
-| [Pending 重试](contracts/v1/examples/pending-retry.json) | 区分初次保存、预检、加载和撤销失败。确认从未成功且核清后记录 Pending / Failed。Retry 新 Pending 持久受理后即使预检失败也保留新版本，受理前拒绝及幂等返回不换版 |
+| [普通失败自主重试](../external-nat-controller/contracts/gateway/v1/examples/autonomous-retry.json) | 完成 M1.4 R06、R07 后续的偏差保存、本地保护、重启核清、退避及自主重试。未核清只核实或撤销，已核清普通失败分配新实际版本。已停止项仍须 Controller 显式 Restore |
 | 混合请求与执行失败 | 区分结构错误、单项参数越界和 configd 保存后异常退出。逐项 InvalidEntry 不阻塞独立删除，返回 200。结果未知须重查。补验嵌套重复键及 Update 清空展示信息 |
-| [独立修复](contracts/v1/examples/separate-repair.json)与系统重载 | 删除 A 结束时 B 仍缺失，随后立即独立复核 B。穿插授权收紧、运行中管理员 DNAT 冲突或系统重载及失败回退，确认不重开停止项，不影响其他合法项 |
-| 保护交接 | observe 证实违规后、独立撤销前清除错误规则并并发提交。同步禁开先于后续开放生效，保留事件和停止依据。另验[无声明的孤立放行](contracts/v1/examples/orphan-filter.json) |
+| [独立修复](../external-nat-controller/contracts/gateway/v1/examples/separate-repair.json)与系统重载 | 删除 A 结束时 B 仍缺失，随后立即独立复核 B。穿插授权收紧、运行中管理员 DNAT 冲突或系统重载及失败回退，确认不重开停止项，不影响其他合法项 |
+| 保护交接 | observe 证实违规后、独立撤销前清除错误规则并并发提交。同步禁开先于后续开放生效，保留事件和停止依据。另验[无声明的孤立放行](../external-nat-controller/contracts/gateway/v1/examples/orphan-filter.json) |
 | 普通关联偏差 | Controller 离线时只将 A 改到 B。撤净、重启及 Restore 失败后仍能查到原版 B 和 Verified，显式恢复成功或删除完成后才回收 |
-| 重启与回退 | 正常重启先核清未决操作并重验系统事实，再有条件恢复原成功版本。R06 使用需要 SQLite 实际回滚的热日志，验证只读请求不能恢复时，受控启动流程能在不建库、不导入旧副本的条件下核清原提交。恢复失败维持禁开。按[回退保护](docs/design.md#配置自动回退)验证可信回退迹象，识别后即使旧请求匹配版本、提示消失或再次启动，核清前仍禁开。无法保证时告警并要求隔离 |
-| 本地保护 | 验证[紧急停用](contracts/v1/examples/emergency-restore.json)、授权不可读和漏报。核实占用和逐项限制。主动撤销或禁开依据无法持久登记时告警并要求隔离 |
-| 错误目标及暂停 | [事件登记失败](contracts/v1/examples/incident-save-failure.json)、[删除后解除事件](contracts/v1/examples/stopped-resume.json)。保留 A、撤净错误 B，部分登记不能解除。最后一份声明删除后仍能协调 Resume。复验 resume、紧急停用和本地清理的 ACL |
+| 重启与回退 | 正常重启先核清未决操作并重验系统事实，再有条件恢复原成功版本。M1.2 R06 使用需要 SQLite 实际回滚的热日志，验证只读请求不能恢复时，受控启动流程能在不建库、不导入旧副本的条件下核清原提交。恢复失败维持禁开。按[回退保护](docs/design.md#配置自动回退)验证可信回退迹象，识别后即使旧请求匹配版本、提示消失或再次启动，核清前仍禁开。无法保证时告警并要求隔离 |
+| 本地保护 | 验证[紧急停用](../external-nat-controller/contracts/gateway/v1/examples/emergency-restore.json)、授权不可读和漏报。核实占用和逐项限制。主动撤销或禁开依据无法持久登记时告警并要求隔离 |
+| 错误目标及暂停 | [事件登记失败](../external-nat-controller/contracts/gateway/v1/examples/incident-save-failure.json)、[删除后解除事件](../external-nat-controller/contracts/gateway/v1/examples/stopped-resume.json)。保留 A、撤净错误 B，部分登记不能解除。最后一份声明删除后仍能协调 Resume。复验 resume、紧急停用和本地清理的 ACL |
 | 接管与维护 | 旧主隔离、丢响应后切主、历史恢复和本地孤儿清理。Controller 验证跨申请和跨网关的 VIP 保护，插件独立证明运行及可恢复残留已清除 |
 
 ## M4 双栈、动态地址和容量
 
 先验证 UDP 和同族 IPv6 DNAT，再验证 Firewall 直连与双向模式切换。端口范围、列表由 Controller 展开，插件逐项验证。分别核实多个地址、多个端口及混合共享端点的共存和独立撤销。
 
-按[动态失效交接](contracts/v1/examples/invalidation-handoff.json)验证 PPPoE 断线残留、分族恢复、换址、原址重现、删除竞态和稳定期重算。IPv6 只启用属性已可靠取得的能力。测量小批量和代表性较大批量的 SQLite 提交、独立备份、PF 加载、全量读取和未变入口影响，再确定默认额度和已验证范围。
+按[动态跟随](../external-nat-controller/contracts/gateway/v1/examples/dynamic-follow.json)和[接口查询](../external-nat-controller/contracts/gateway/v1/examples/discovery.json)验证无地址接纳、离线首次开放、换址、改绑、原址重现、删除竞态、共享能力及双额度。IPv6 只启用属性已可靠取得的能力。测量代表性 SQLite 提交、独立备份、PF 加载、全量读取及存量影响，再确定默认额度。
 
 ## M5 管理与发布
 
-补全三类页面及本地维护流程。验证[兼容与退避](contracts/v1/examples/cleanup-backoff.json)、正常升级、独立备份与历史数据库及整机快照恢复前的管理员隔离、紧急停用、显式退役和卸载前的责任交接。对新增维护动作执行管理员与受管账户的 ACL 正反例。独立交付 pkg、校验信息、兼容补丁版本、安装升级步骤与已知限制。真实网关接入由管理员另行评估。项目不自动部署或替用户确认生产接入。
+补全三类页面及本地维护流程。验证[兼容与退避](../external-nat-controller/contracts/gateway/v1/examples/cleanup-backoff.json)、正常升级、独立备份与历史数据库及整机快照恢复前的管理员隔离、紧急停用、显式退役和卸载前的责任交接。对新增维护动作执行管理员与受管账户的 ACL 正反例。独立交付 pkg、校验信息、兼容补丁版本、安装升级步骤与已知限制。真实网关接入由管理员另行评估。项目不自动部署或替用户确认生产接入。
