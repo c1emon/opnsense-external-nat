@@ -42,40 +42,23 @@ case $1 in
         ;;
     allowed)
         request settings 403 "$query"
-        request read 400 '{"queries":[{"interface":"lan","family":"IPv4"}]}'
+        request read 403 '{"queries":[{"interface":"lan","family":"IPv4"}]}'
         request read 400 '{"queries":[{"interface":"lan","interface":"wan","family":"IPv4"}]}'
         request read 400 '{"queries":{"0":{"interface":"wan","family":"IPv4"}}}'
         request read 200 '{"queries":[{"interface":"wan","family":"IPv4"}]}'
         jq -e '(.interfaces | length) == 1 and .interfaces[0].family == "IPv4"' "$out" >/dev/null
         request read 200 "$query"
-        jq -e --arg device "${ENAT_LAB_WAN:-vtnet0}" '.apiVersion == "v1" and (.revision|type) == "string" and (.interfaces|length) == 2
-            and all(.interfaces[]; .interface == "wan" and .device == $device and .link == "Up")
-            and (.interfaces[0] | .complete and .family == "IPv4" and .readiness == "Ready"
-            and any(.addresses[]; .address == "10.40.0.2" and .prefixLength == 24))
-            and (.interfaces[1] | .family == "IPv6" and .complete and .readiness == "Ready"
-            and any(.addresses[]; .address == "2001:db8:2::1" and .prefixLength == 64
-                and .flags.temporary == false and .validLifetime.kind == "Infinite"
-                and .preferredLifetime.kind == "Infinite" and (has("validUntil") | not)))' "$out" >/dev/null
-        jq -c '.interfaces[] | {family,link,readiness,complete},.addresses[]' "$out"
+        jq -e '.apiVersion=="v1" and (.interfaces|length)==2 and
+            all(.interfaces[]; .interface=="wan" and (has("device")|not) and
+            (has("link")|not) and .addresses==[])' "$out" >/dev/null
         ;;
-    mixed)
+    mixed|down|unavailable)
+        # Raw address properties are now tested at the local probe boundary only.
         request read 200 "$query"
-        jq -e '.interfaces[1] | .family == "IPv6" and .complete
-            and any(.addresses[]; .address == "2001:db8:2::18" and .prefixLength == 80
-                and .preferredLifetime.kind == "Finite" and .preferredLifetime.seconds > 0
-                and .validLifetime.kind == "Infinite" and .validLifetime.seconds == null)
-            and any(.addresses[]; (.address | startswith("2001:db8:8:")) and .flags.temporary == true)
-            and any(.addresses[]; (.address | startswith("2001:db8:8:")) and .flags.temporary == false)' "$out" >/dev/null
-        ;;
-    down)
-        request read 200 "$query"
-        jq -e '(.interfaces|length) == 2 and all(.interfaces[];
-            .link == "Down" and .readiness == "NotReady" and .complete == false
-            and (.reasons | index("EvidenceIncomplete") != null))' "$out" >/dev/null
-        ;;
-    unavailable)
-        request read 503 "$query"
-        jq -e '.error.code == "EvidenceIncomplete" and (has("interfaces")|not)' "$out" >/dev/null
+        jq -e '(.interfaces|length)==2 and all(.interfaces[]; .addresses==[])' "$out" >/dev/null
+        if [[ $1 == unavailable ]]; then
+            jq -e 'all(.interfaces[]; .state=="Unknown")' "$out" >/dev/null
+        fi
         ;;
     *) exit 2 ;;
 esac

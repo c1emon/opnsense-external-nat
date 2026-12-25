@@ -1,6 +1,7 @@
 <?php
 
 use Clemon\ExternalNat\StateStore;
+use Clemon\ExternalNat\StaticPolicy;
 use Clemon\ExternalNat\RuntimeReader;
 use Clemon\ExternalNat\PfObservation;
 
@@ -10,12 +11,18 @@ if (PHP_SAPI !== 'cli' || trim((string)shell_exec('/usr/bin/id -u')) !== '0') {
 }
 
 require_once '/usr/local/opnsense/mvc/app/library/Clemon/ExternalNat/StateStore.php';
+require_once '/usr/local/opnsense/mvc/app/library/Clemon/ExternalNat/StaticPolicy.php';
+require_once '/usr/local/opnsense/mvc/app/library/Clemon/ExternalNat/MappingRequest.php';
 require_once '/usr/local/opnsense/mvc/app/library/Clemon/ExternalNat/RuntimeReader.php';
 require_once '/usr/local/opnsense/mvc/app/library/Clemon/ExternalNat/PfObservation.php';
 try {
     $store = new StateStore();
     if ($argc === 2 && $argv[1] === 'initialize-new') {
         $confirmed = $store->initialize();
+    } elseif ($argc === 6 && $argv[1] === 'allow-static') {
+        $confirmed = $store->configure($argv[2], StaticPolicy::grant($argv[3], $argv[4], $argv[5]));
+    } elseif ($argc === 3 && $argv[1] === 'deny-static') {
+        $confirmed = $store->configure($argv[2], null);
     } elseif ($argc === 2 && $argv[1] === 'inspect-anchors') {
         $current = $store->snapshot();
         $empty = $current['registerAnchors'] && PfObservation::emptyAnchor(RuntimeReader::pf(...))
@@ -33,7 +40,7 @@ try {
             default => throw new InvalidArgumentException(),
         };
     } else {
-        fwrite(STDERR, "Usage: admin.php initialize-new | inspect-anchors | {enable-anchors|allow-wan-read|deny-wan-read} <revision>\n");
+        fwrite(STDERR, "Usage: admin.php initialize-new | inspect-anchors | {enable-anchors|allow-wan-read|deny-wan-read|deny-static} <revision> | allow-static <revision> <WAN> <VIP> <external:target,...>\n");
         exit(2);
     }
     echo json_encode($confirmed, JSON_THROW_ON_ERROR), PHP_EOL;

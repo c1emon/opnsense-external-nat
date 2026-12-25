@@ -62,13 +62,12 @@ for path in v1/capabilities v1/status; do
     request read "$path" 200
     jq -e --arg revision "$revision" '.apiVersion == "v1" and .revision == $revision' "$out" >/dev/null
     if [[ $path == v1/capabilities ]]; then
-        jq -e '.apiVersions == [] and .cleanupVersions == [] and .profiles == [] and
-            .addressFacts == [] and .permissions == ["Read"] and
+        jq -e '.compatibility == "Unsupported" and .profiles == [] and .permissions == ["Read"] and
             (.platformVersion | startswith("26.7")) and (.pluginVersion | length > 0)' "$out" >/dev/null
     else
         jq -e --argjson limit "$limit" '.health == "Unknown" and .protection.complete == false and
-            .capacity.limit == $limit and .capacity.used == null and
-            (.reasons | index("EvidenceIncomplete") != null)' "$out" >/dev/null
+            .limits.maxMappings == $limit and .limits.maxEndpoints == $limit and
+            .usage == {"mappings":null,"endpoints":null}' "$out" >/dev/null
     fi
     request read "$path" 405 POST '{}'
     request read "$path" 400 GET '{}'

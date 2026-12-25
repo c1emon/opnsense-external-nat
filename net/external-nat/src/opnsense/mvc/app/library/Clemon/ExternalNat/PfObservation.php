@@ -8,7 +8,7 @@ final class PfObservation
     private const RDR = 'rdr-anchor "external-nat" all';
     private const FILTER = 'anchor "external-nat" all';
 
-    private static function sample(callable $read): ?array
+    public static function sample(callable $read): ?array
     {
         try {
             $first = $read();
@@ -43,7 +43,7 @@ final class PfObservation
         return $sets;
     }
 
-    private static function lines(mixed $text): ?array
+    public static function lines(mixed $text): ?array
     {
         if (!is_string($text) || ($text !== '' && !str_ends_with($text, "\n"))) {
             return null;
@@ -51,7 +51,7 @@ final class PfObservation
         return $text === '' ? [] : explode("\n", substr($text, 0, -1));
     }
 
-    /** This preview has no declarations. Even a familiar-looking pair is unexpected. */
+    /** Explicit empty-anchor check for the console. */
     public static function emptyAnchor(callable $read): bool
     {
         $sets = self::sample($read);
@@ -71,6 +71,18 @@ final class PfObservation
         if ($sets === null) {
             return self::report('Unknown', [], false, false, 'Unknown');
         }
+        return self::compare($sets, $device, $address, $port, $target, $targetPort, $tag);
+    }
+
+    public static function compare(
+        array $sets,
+        string $device,
+        string $address,
+        int $port,
+        string $target,
+        int $targetPort,
+        string $tag
+    ): array {
         $hooks = $sets['hooks'];
         $nat = $hooks ? array_diff($sets['nat'], [self::RDR]) : $sets['nat'];
         $conflict = DnatConflict::inspect($nat, $device, $address, $port);
@@ -160,7 +172,7 @@ final class PfObservation
         ];
     }
 
-    private static function parse(string $line, string $kind): ?array
+    public static function parse(string $line, string $kind): ?array
     {
         $rdr = $kind === 'Rdr';
         $common = ' on (?<device>[\w.-]+) inet proto tcp from (?<source>any|[0-9.]+)'

@@ -22,11 +22,11 @@
 
 ## 能力与诊断
 
-- 设备端按验证通过的补丁、族、模式、协议、地址来源及共享组合公布最终能力和限制。未验证的组合不公布。0.3.0 的静态 IPv4 TCP 私网授权只适合隔离实验，完整兼容和只清理兼容均未验证。
+- 设备端按验证通过的补丁、族、模式、协议、地址来源及共享组合公布最终能力和限制。未验证的组合不公布。0.3.4 的静态 IPv4 TCP 私网授权只适合隔离实验，完整兼容和只清理兼容均未验证。
 - [地址查询](../../external-nat-controller/contracts/gateway/v1/examples/discovery.json)只披露获准接口和允许的候选。设备名、链路原始信息、标志、寿命及诊断留在插件。[技术设计](design.md#6-设备事件与地址事实)说明如何用本地辅助程序和 ioctl 采集。只读枚举不改变授权或触发开放。
 - 设备在本地核对两处主调用点、受管 Anchor、设备绑定、地址、转换与过滤语义及可见冲突，向 Controller 报告统一的 commit、runtime、偏差和风险。原生标签、规则清单和命令输出不进入统一协议。读取不全不等于不存在。
 - 设备管理地址范围和能力组合。静态、动态仅区分地址来源。OPNsense 首版均用精确规则。无地址的动态授权也能持久接纳，实际开放还须通过本地核实。执行边界见[正式需求](requirements.md)和[提交设计](design.md#5-提交退出与故障恢复)。
 
 ## 联调范围
 
-M1 使用同版[创建删除](../../external-nat-controller/contracts/gateway/v1/examples/create-delete.json)、[本地拒绝](../../external-nat-controller/contracts/gateway/v1/examples/local-denial.json)、[响应丢失](../../external-nat-controller/contracts/gateway/v1/examples/lost-response.json)。请求相对路径拼接上表固定前缀。示例私网需管理员本地授权。正式字段采用 mappingId、mappingVersion 和 endpointVersion，旧预览请求和验证记录只作历史对照。新基线尚未进入实现。
+M1 使用同版[创建删除](../../external-nat-controller/contracts/gateway/v1/examples/create-delete.json)、[本地拒绝](../../external-nat-controller/contracts/gateway/v1/examples/local-denial.json)、[响应丢失](../../external-nat-controller/contracts/gateway/v1/examples/lost-response.json)。请求相对路径拼接上表固定前缀。示例私网需管理员本地授权。正式字段采用 mappingId、mappingVersion 和 endpointVersion，旧预览请求和验证记录只作历史对照。0.3.4 直接使用新请求和响应结构，限静态实验的 Create、Delete 及相关读取。未实现展示字段、Update、Restore、resume、完整保护及主动巡检，compatibility 固定为 Unsupported。

@@ -3,6 +3,9 @@
 namespace Clemon\ExternalNat\Api;
 
 use Clemon\ExternalNat\CanonicalRoute;
+use Clemon\ExternalNat\MappingChannel;
+use Clemon\ExternalNat\MappingRequest;
+use OPNsense\Core\ACL;
 use Clemon\ExternalNat\Snapshot;
 use Clemon\ExternalNat\InterfaceQuery;
 use OPNsense\Base\ApiControllerBase;
@@ -11,6 +14,72 @@ use OPNsense\Core\Backend;
 class V1Controller extends ApiControllerBase
 {
     use CanonicalRoute;
+
+    public function observeAction(): array
+    {
+        return $this->mapping('observe');
+    }
+
+    public function checkAction(): array
+    {
+        return $this->mapping('check');
+    }
+
+    public function applyAction(): array
+    {
+        if (!$this->canWrite()) {
+            $this->response->setHeader('Cache-Control', 'no-store');
+            $this->response->setStatusCode(403, 'Forbidden');
+            return ['apiVersion' => 'v1', 'revision' => null, 'error' => ['code' => 'LocalDenied']];
+        }
+        return $this->mapping('apply');
+    }
+
+    private function canWrite(): bool
+    {
+        $acl = new ACL();
+        return $acl->isPageAccessible($this->getUserName(), '/api/external_nat/v1/apply')
+            && !$acl->hasPrivilege($this->getUserName(), 'user-config-readonly');
+    }
+
+    private function mapping(string $action): array
+    {
+        $this->response->setHeader('Cache-Control', 'no-store');
+        $result = ['apiVersion' => 'v1', 'revision' => null];
+        $get = $action === 'observe';
+        if ($get ? !$this->request->isGet() : !$this->request->isPost()) {
+            $this->response->setStatusCode(405, 'Method Not Allowed');
+            $this->response->setHeader('Allow', $get ? 'GET' : 'POST');
+            return $result + ['error' => ['code' => 'InvalidRequest']];
+        }
+        try {
+            $raw = $this->request->getRawBody();
+            $type = strtolower(str_replace(' ', '', $this->request->getHeader('CONTENT_TYPE')));
+            if ($get ? $raw !== '' : !in_array($type, ['application/json', 'application/json;charset=utf-8'], true)) {
+                throw new \InvalidArgumentException();
+            }
+            $raw = $get ? '{}' : $raw;
+            if (strlen($raw) > MappingRequest::LIMIT) {
+                $this->response->setStatusCode(413, 'Payload Too Large');
+                return $result + ['error' => ['code' => 'InvalidRequest']];
+            }
+            MappingRequest::parse($action, $raw);
+        } catch (\JsonException | \InvalidArgumentException $error) {
+            $this->response->setStatusCode(400, 'Bad Request');
+            $code = $error->getMessage() === 'DuplicateId' ? 'DuplicateId' : 'InvalidRequest';
+            return $result + ['error' => compact('code')];
+        }
+        try {
+            $data = MappingChannel::request($action, $raw);
+            if (isset($data['error'])) {
+                $this->response->setStatusCode(409, 'Conflict');
+            }
+            return $data;
+        } catch (\Throwable $error) {
+            $this->response->setStatusCode(503, 'Service Unavailable');
+            return $result + ['error' => ['code' => 'EvidenceIncomplete']];
+        }
+    }
 
     public function interfacesAction(): array
     {
@@ -26,7 +95,16 @@ class V1Controller extends ApiControllerBase
             if (!in_array($type, ['application/json', 'application/json;charset=utf-8'], true)) {
                 throw new \InvalidArgumentException();
             }
-            $families = InterfaceQuery::families($this->request->getRawBody());
+            $raw = $this->request->getRawBody();
+            if (strlen($raw) > MappingRequest::LIMIT) {
+                $this->response->setStatusCode(413, 'Payload Too Large');
+                return $result + ['error' => ['code' => 'InvalidRequest']];
+            }
+            $families = InterfaceQuery::families($raw);
+            if (!$families) {
+                $this->response->setStatusCode(403, 'Forbidden');
+                return $result + ['error' => ['code' => 'LocalDenied']];
+            }
         } catch (\JsonException | \InvalidArgumentException $error) {
             $this->response->setStatusCode(400, 'Bad Request');
             return $result + ['error' => ['code' => 'InvalidRequest']];
@@ -74,27 +152,32 @@ class V1Controller extends ApiControllerBase
             return $result + ['error' => ['code' => 'EvidenceIncomplete']];
         }
         $result['revision'] = $snapshot['revision'];
+        $result['limits'] = [
+            'maxMappings' => $snapshot['capacity'], 'maxEndpoints' => $snapshot['capacity'],
+            'maxBatch' => 8, 'maxRequestBytes' => MappingRequest::LIMIT,
+        ];
         if ($capabilities) {
-            // Discovery only. Neither full v1 nor cleanup operations are available.
+            $permissions = ['Read'];
+            if ($this->canWrite()) {
+                $permissions[] = 'Write';
+            }
             return $result + [
                 'pluginVersion' => $snapshot['pluginVersion'],
                 'platformVersion' => $snapshot['platformVersion'],
-                'apiVersions' => [],
-                'cleanupVersions' => [],
-                'permissions' => ['Read'],
-                'profiles' => [],
-                'addressFacts' => [],
+                'compatibility' => 'Unsupported',
+                'permissions' => $permissions,
+                'profiles' => !$snapshot['capacity'] ? [] : [[
+                    'family' => 'IPv4', 'mode' => 'DNAT', 'protocol' => 'TCP',
+                    'addressType' => 'Static', 'multipleExternalEntries' => [],
+                ]],
             ];
         }
 
-        // Until observation is implemented, absence of evidence cannot prove cleanup.
+        // Static preview has no gateway protection or full inspection yet.
         return $result + [
             'changeToken' => null,
             'health' => 'Unknown',
-            'reasons' => ['EvidenceIncomplete'],
-            'lastInspectionAt' => null,
-            'lastAccessAt' => null,
-            'capacity' => ['used' => null, 'limit' => $snapshot['capacity']],
+            'usage' => ['mappings' => null, 'endpoints' => null],
             'protection' => [
                 'complete' => false,
                 'emergencyDisabled' => null,

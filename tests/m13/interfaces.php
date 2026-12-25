@@ -33,7 +33,7 @@ $q = '{"interface":"wan","family":"IPv4"}';
 $v6 = str_replace('IPv4', 'IPv6', $q);
 check(InterfaceQuery::families('{"queries":[' . $v6 . ',' . $q . ']}') === ['IPv6', 'IPv4'], 'order');
 foreach ([
-    '{}', '{"queries":[]}', '{"queries":{"0":' . $q . '}}', '{"queries":[' . $q . ',' . $q . ']}',
+    '{"queries":[]}', '{"queries":{"0":' . $q . '}}', '{"queries":[' . $q . ',' . $q . ']}',
     '{"queries":[{"interface":"lan","interface":"wan","family":"IPv4"}]}',
     '{"queries":[{"interface":"wan","family":"IPv6","fa\u006dily":"IPv4"}]}',
     '{"queries":[],"queries":[' . $q . ']}', '{"queries":[' . $q . '],"extra":1}',
@@ -113,7 +113,7 @@ reject(fn() => $collect(function () use ($mode, $sample) {
 }));
 file_put_contents($path, $xml);
 $decode = fn($data) => InterfaceQuery::response(json_encode($data, JSON_THROW_ON_ERROR), ['IPv6', 'IPv4']);
-check($decode($normal)['interfaces'][0]->family === 'IPv6' && $decode($tunnel)['interfaces'][0]->device === null,
+check($decode($normal)['interfaces'][0]['family'] === 'IPv6' && !isset($decode($tunnel)['interfaces'][0]['device']),
     'validated response order');
 check($decode(['revision' => '2', 'error' => 'LocalDenied'])['error']['code'] === 'LocalDenied', 'local denial');
 foreach (['LocalDenied', 'Unexpected', null] as $error) {

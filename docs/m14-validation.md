@@ -2,7 +2,55 @@
 
 2026-12-25 · [M1.3 基线](m13-validation.md) `0ea5a3a` · [复验步骤](../tests/m14/README.md) · [验收范围](../ROADMAP.md#m14-静态-ipv4-tcp-最小闭环)
 
-## 结果范围
+## 0.3.4 · 停撤回执定向复验
+
+全新本地 QEMU TCG 来宾，OPNsense 26.7 CE Nano amd64，外层容器无网络、无宿主目录挂载。两张虚拟网卡均限制外部连接，保留默认 WAN 设备 vtnet1，在该设备配置实验地址 10.40.0.2。使用官方 stable/26.7 的 Mk 与 Templates。来宾 make check、make package、pkg add、pkg check -s 通过，导出包与来宾 SHA-256 均为 `9348fb5f784e9a54f750ae9eeeede8c79632cef7a77c8b1d71c24acf450b05f6`，包内 25 个 src 文件与工作树一致。
+
+在新库中按[复验步骤](../tests/m14/README.md#复审故障)授权两对端口，运行 `ENAT_DISPOSABLE_LAB=1 php tests/m14/confirm.php`。直接检查插件服务当次 apply 回执，再独立核对落盘记录与 PF。三次场景均返回 Accepted、逻辑版本和原成功提交记录。
+
+| 最终提交后连续读取失败 | 回执中 RecoveryBlocked | 回执中 WithdrawalVerified | 状态与实际规则 |
+| --- | --- | --- | --- |
+| 1 次 | 无 | 无 | 复核成功，Active、Match |
+| 2 次 | 有 | 有 | 停止已持久确认，Stopped、Missing，保留 Succeeded 和 appliedAt，无未决风险 |
+| 3 次 | 无 | 有 | 当次已撤净但仍有未决风险，新实例随后补记 Stopped，核实 Missing |
+
+加载失败后本批停止新增、下批独立项成功、批删验空均通过。撤回授权后 revision 30、容量 0、Anchor 验空。本轮仅覆盖来宾内服务、SQLite 和 PF，未重跑 HTTPS、端到端流量及其他历史场景。Controller 侧对照仍待完成。
+
+## 0.3.3 · 定向复验
+
+同一隔离来宾再次验空后构建安装，make check、make package、pkg add -f 和 pkg check -s 通过。包 SHA-256 为 `e42fb3128af729d9236152ba2163536b054bdf9df7c2d79d780e3161e3366a21`。本地导出包摘要相符，25 个 src 文件与包内内容一致。
+
+- 重跑 confirm.php。连续三次成功提交后读取失败，已确认逻辑接纳的响应保留 Accepted、mappingVersion、MappingSaved、OpeningStarted、RevisionAdvanced 和 WithdrawalVerified，同时仍有未决风险。新实例补记停止，原成功记录保留。一次、两次失败和批内加载失败回归通过。
+- pair、duplicate、bulk、denied 通过。来宾实际读到同标签 8443 先转 B 后转 A，另有独立 8444。停撤后两个目标均为 Verified，再次 observe 仍有 B，8444 仍 Match。双项删除并撤回授权后 revision 195、容量 0、Anchor 验空，未应用草稿摘要不变。
+- 只读复核发现连续两次回读失败后已保存 Stopped 并核实撤净，但当次 apply 的 effects 缺少 RecoveryBlocked 和 WithdrawalVerified。已在 0.3.4 修正并复验。
+- 以下记录逐版列出验证范围。0.3.3 没有重跑全部早期场景。控制器侧对照尚未完成，未进入 M2。
+
+## 0.3.2 · 独立复审后定向复验
+
+在下述同一隔离来宾验空并收回授权后重建包，执行 make check、make package、pkg add -f、pkg check -s。使用相同的全新结构 4。导出包与来宾 SHA-256 均为 `fb901218775a02cea019e0bf55c852c6e40b0ea719421185892494e139e5e510`，25 个 src 文件与包内文件逐一比对一致。来宾 SQLite、接口及 PF 回归脚本通过。
+
+- confirm.php 对最终成功提交后连续 1、2、3 次读取失败分别注入。一次失败核实保留，后两种撤净并保留成功时间。第三种先独立读取真实 PF 确认撤净，再由新服务实例经锁文件禁开标记补记 Stopped。未模拟整个文件系统失效或跨重启保留易失标记。首次加载失败当批停止后续新增，已核清时当次 risks 为空，下批独立项成功。
+- 重跑 cycle、lost 和 denied。ACL、旧请求拒绝、空接口 InvalidEntry、创建和删除、8443 到 A 以及五项负向新连接通过。草稿摘要不变，主规则未出现草稿。撤回授权后 revision 158、容量 0、Anchor 验空。
+- lost 验证原请求参数、两类版本存在且在旧请求前后不变。pair 验证两条映射后仅保留第一对规则，来宾直接调用 mountable 返回 true。此项未执行全局 Apply。
+- mixed 在错误目标 B 与一条额外不可归类的阻断规则同时存在时，核实 A 声明 Stopped、B 偏差 Pending、另一条 Match。此时拒绝覆盖未知对象，错误入口仍可能开放，须管理员隔离处置。纯删除返回 Unknown 并保留 RecoveryBlocked 和 RevisionAdvanced。实验管理员仅移除额外阻断规则后，双项删除完成并验空。
+
+## 0.3.1 · 统一契约静态子集
+
+插件文档基线 `aa67b2e`，共用请求取 Controller `42d4ef6` 的 `contracts/gateway/v1/examples`，仅将 expectedRevision 换成来宾当前值。全新 OPNsense 26.7 CE Nano amd64、QEMU TCG，外层容器无外网，管理转发限回环，来宾证书与串口指纹一致。使用独立 TAP 与后端网络命名空间。官方 stable/26.7 的 Mk、Templates 构建，来宾 make check、make package、pkg add、pkg check -s 通过。导出包与来宾 SHA-256 一致，为 `3132e119b423438ad16b9997495cc4de84f110b48434d80c4d1ebea22450b418`。使用全新 SQLite 结构 4，不提供迁移。来宾跑过 tests/m12/sqlite.php、tests/m13/interfaces.php 和 pf.php。
+
+| 场景 | 0.3.1 观察 |
+| --- | --- |
+| HTTPS、R08 | Read 和 Settings 的有效 apply 均 403，Settings 不能 observe。未授权的 check、apply 均 LocalDenied。旧 entry 请求、重复键、交叉 ID 拒绝。越界、UDP、未授权 VIP 分别返回 InvalidEntry、UnsupportedProfile、LocalDenied。枚举只见获准的私网地址，查询 lan 返回 403 |
+| 创建删除、R09 | 8443 到 A，8444 未开放时、拒绝源、VIP 直连被挡，删除后新连接被挡。丢弃创建响应，旧版本重放 409，前后比较 revision、baseRevision、逻辑及入口版本、参数和提交时间均不变。删除不存在 ID 后旧创建 409 |
+| R01、R05、R07 | 来宾 CLI 夹具在 SQLite 成功提交后的独立读取处注入故障。一次失败保留 Match，两次失败核实 Missing、Stopped 且成功历史保留。拦截第一次实际加载调用后保留已接纳项，后续新增 ExecutionBlocked。下批独立项 Match，前项 Failed、Missing，无未决风险 |
+| R02、R04 | 同端口有效竞争均拒绝，越界项不影响有效项，已有占用保持。双项批删验空。在来宾 XML 留下未应用的 10.40.0.99 拒绝草稿后重复批删、创建和单删，XML 摘要不变，主规则未出现草稿。单删分别验证保留另一运行项、缺失项不补开及 WAN 分配待定时另一运行项继续到达 A2 |
+| R03 | 实验室直接切换逻辑 WAN 的 XML 绑定，vtnet0 → epair0a → vtnet0。待分配时两项均 Unknown。改绑后先读到 Paused、Missing 并验空，地址就绪后独立重新取锁加载。PF 设备与新绑定一致。m-b 逻辑版本 83，实际版本 83 → 90 → 94。未对 epair 做端到端流量或原生 GUI 改绑验证 |
+| R06 | 限定 Anchor 将 8443 目标和放行改到 B。observe 将原映射停撤，保留 A 声明与 B 偏差 Verified。8443 新连接失败，8444 继续到达 A2 |
+| 父进程中断 | 确认 pfctl 描述符 3 持锁后杀掉夹具父进程，删除返回 503。释放 FIFO 后读到迟到 rdr 和 pass，observe 核清为 Failed、Missing，显式删除后新连接不通 |
+
+只验证插件侧静态实验。observe 或 apply 发现已改绑后，在响应快照完成后单独取锁复核。无请求时的事件监听、定期巡检、完整异常恢复与自主重试均未验证。未对接 Controller 程序或 Kubernetes，未验证完整兼容、仅清理兼容或生产适用性。未接触真实网关、Incus。
+
+## 0.3.0 历史结果范围
 
 0.3.0 实验包在本机新建的 OPNsense 26.7 CE Nano amd64 来宾上跑通受限 HTTPS 创建、查询、实际 PF 核实和删除。三组旧预览样例按当时设备版本、时间及规则标签替换示例值。覆盖插件侧的静态路径。未运行 Controller 替身、Kubernetes、真实网关或 Incus。仍须由 Controller 独立核对场景结论及传输契约。
 

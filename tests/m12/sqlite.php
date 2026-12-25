@@ -93,7 +93,7 @@ $db->enableExceptions(true);
 $db->exec('PRAGMA user_version = 2');
 mustReject(fn() => $store->snapshot());
 mustReject(fn() => $store->enableAnchors('1'));
-$db->exec('PRAGMA user_version = 1');
+$db->exec('PRAGMA user_version = 4');
 $db->exec('UPDATE gateway SET revision = 0, register_anchors = 1');
 mustReject(fn() => $store->snapshot());
 mustReject(fn() => $store->enableAnchors('0'));

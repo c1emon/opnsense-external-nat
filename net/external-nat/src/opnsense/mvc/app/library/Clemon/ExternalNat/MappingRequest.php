@@ -1,0 +1,88 @@
+<?php
+
+namespace Clemon\ExternalNat;
+
+use InvalidArgumentException;
+
+/** Bounded M1.4 grammar. Never pass unchecked HTTP data to a privileged action. */
+final class MappingRequest
+{
+    public const LIMIT = 16384;
+    private const FIELDS = ['mappingId', 'family', 'interface', 'mode', 'protocol', 'addressType',
+        'externalAddress', 'externalPort', 'targetAddress', 'targetPort'];
+
+    private static function require(bool $ok, string $reason = 'InvalidRequest'): void
+    {
+        if (!$ok) {
+            throw new InvalidArgumentException($reason);
+        }
+    }
+
+    public static function id(mixed $id): bool
+    {
+        return is_string($id) && preg_match('/^[A-Za-z0-9_.-]{1,128}$/D', $id) === 1;
+    }
+
+    private static function members(mixed $node): int
+    {
+        if (!is_array($node) && !is_object($node)) {
+            return 0;
+        }
+        $count = is_object($node) ? count((array)$node) : 0;
+        foreach ($node as $child) {
+            $count += self::members($child);
+        }
+        return $count;
+    }
+
+    public static function parse(string $action, string $raw): object
+    {
+        self::require(strlen($raw) <= self::LIMIT);
+        $body = json_decode($raw, false, 10, JSON_THROW_ON_ERROR);
+        // After JSON syntax validation only object separators remain outside string tokens.
+        // A repeated key (including an escaped equivalent) was collapsed by json_decode.
+        $tokens = preg_replace('~"(?:[^"\\\\]++|\\\\.)*+"~s', '', $raw);
+        self::require(is_object($body) && is_string($tokens) && substr_count($tokens, ':') === self::members($body));
+        if ($action === 'observe') {
+            self::require(!(array)$body);
+            return $body;
+        }
+        self::require(is_string($body->expectedRevision ?? null)
+            && preg_match('/^(0|[1-9][0-9]*)$/D', $body->expectedRevision));
+        if ($action === 'check') {
+            self::require(count((array)$body) === 2 && is_array($body->candidates ?? null));
+            $items = $body->candidates;
+            $deletes = [];
+        } else {
+            self::require($action === 'apply' && count((array)$body) === 3
+                && is_array($body->upsert ?? null) && is_array($body->delete ?? null));
+            $items = [];
+            foreach ($body->upsert as $op) {
+                self::require(($op->intent ?? null) === 'Create' && is_object($op->mapping ?? null)
+                    && count((array)$op) === 2);
+                $items[] = $op->mapping;
+            }
+            $deletes = $body->delete;
+        }
+        self::require(($items || $deletes) && count($items) + count($deletes) <= 8);
+        $seen = [];
+        foreach ($items as $item) {
+            if (is_object($item) && ($item->addressType ?? null) === 'Dynamic') {
+                self::require(!property_exists($item, 'externalAddress'));
+                $item->externalAddress = '';
+            }
+            self::require(is_object($item) && count((array)$item) === count(self::FIELDS));
+            foreach (self::FIELDS as $field) {
+                $value = $item->$field ?? null;
+                self::require(str_ends_with($field, 'Port') ? is_int($value) : is_string($value));
+            }
+            $deletes[] = $item->mappingId;
+        }
+        foreach ($deletes as $id) {
+            self::require(self::id($id));
+            self::require(!isset($seen[$id]), 'DuplicateId');
+            $seen[$id] = true;
+        }
+        return $body;
+    }
+}

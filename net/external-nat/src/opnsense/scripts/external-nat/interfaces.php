@@ -15,11 +15,32 @@ require_once $lib . 'InterfaceFacts.php';
 
 try {
     $store = new StateStore();
-    $data = InterfaceFacts::collect(
-        $store->snapshot(...),
-        static fn() => InterfaceFacts::binding('/conf/config.xml'),
-        RuntimeReader::interface(...)
-    );
+    foreach (['StaticPolicy', 'MappingRequest'] as $class) {
+        require_once $lib . $class . '.php';
+    }
+    $state = $store->mappings();
+    try {
+        $data = InterfaceFacts::collect(
+            $store->snapshot(...),
+            static fn() => InterfaceFacts::binding('/conf/config.xml'),
+            RuntimeReader::interface(...)
+        );
+    } catch (Throwable) {
+        $data = ['revision' => $state['revision']];
+        foreach (['IPv4', 'IPv6'] as $family) {
+            $data[$family] = [
+                'interface' => 'wan', 'family' => $family, 'device' => null, 'link' => 'Unknown',
+                'readiness' => 'Unknown', 'complete' => false, 'addresses' => [],
+                'reasons' => ['EvidenceIncomplete'], 'observedAt' => gmdate('c'),
+            ];
+        }
+    }
+    if ($state['revision'] !== $data['revision'] || $store->snapshot()['revision'] !== $data['revision']) {
+        throw new RuntimeException();
+    }
+    if ($state['readWan']) {
+        $data['allowed'] = $state['grant']['wan'] ?? null;
+    }
     echo json_encode($data, JSON_THROW_ON_ERROR), PHP_EOL;
 } catch (Throwable $error) {
     syslog(LOG_ERR, 'External NAT interface evidence unavailable');

@@ -44,7 +44,18 @@ final class InterfaceQuery
             foreach ($item->addresses as $address) {
                 self::validateAddress($address, $family === 'IPv6', $item->complete);
             }
-            $items[] = $item;
+            $addresses = [];
+            foreach ($item->addresses as $address) {
+                if ($item->complete && $family === 'IPv4' && $address->address === ($data->allowed ?? null)) {
+                    $addresses[] = ['address' => $address->address, 'category' => 'Private', 'state' => 'Available'];
+                }
+            }
+            $state = !$item->complete ? 'Unknown' : ($addresses ? 'Ready' : 'NotReady');
+            $items[] = [
+                'interface' => 'wan', 'family' => $family, 'state' => $state, 'addresses' => $addresses,
+                'observedAt' => $item->observedAt,
+                'reasons' => $addresses ? [] : [$item->complete ? 'NoEligibleAddress' : 'ObservationFailed'],
+            ];
         }
         return ['revision' => $data->revision, 'interfaces' => $items];
     }
@@ -89,9 +100,12 @@ final class InterfaceQuery
     public static function families(string $raw): array
     {
         $body = json_decode($raw, false, 8, JSON_THROW_ON_ERROR);
+        if (is_object($body) && !(array)$body) {
+            return ['IPv4', 'IPv6'];
+        }
         if (
             !is_object($body) || count((array)$body) !== 1
-            || !is_array($body->queries ?? null) || !$body->queries || count($body->queries) > 2
+            || !is_array($body->queries ?? null) || !$body->queries || count($body->queries) > 8
             // json_decode collapses duplicate keys. Each extra key requires another
             // literal colon, including escaped spellings of a duplicate name.
             || substr_count($raw, ':') !== 1 + 2 * count($body->queries)
@@ -99,16 +113,18 @@ final class InterfaceQuery
             throw new InvalidArgumentException();
         }
         $families = [];
+        $denied = false;
         foreach ($body->queries as $query) {
             if (
-                !is_object($query) || count((array)$query) !== 2 || ($query->interface ?? null) !== 'wan'
+                !is_object($query) || count((array)$query) !== 2 || !is_string($query->interface ?? null)
                 || !in_array($query->family ?? null, ['IPv4', 'IPv6'], true)
-                || in_array($query->family, $families, true)
+                || isset($families[$query->interface . '/' . $query->family])
             ) {
                 throw new InvalidArgumentException();
             }
-            $families[] = $query->family;
+            $denied = $denied || $query->interface !== 'wan';
+            $families[$query->interface . '/' . $query->family] = $query->family;
         }
-        return $families;
+        return $denied ? [] : array_values($families);
     }
 }

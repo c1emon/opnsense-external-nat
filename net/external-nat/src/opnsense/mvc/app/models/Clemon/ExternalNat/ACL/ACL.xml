@@ -5,8 +5,16 @@
             <pattern>api/external_nat/v1/capabilities</pattern>
             <pattern>api/external_nat/v1/status</pattern>
             <pattern>api/external_nat/v1/interfaces</pattern>
+            <pattern>api/external_nat/v1/check</pattern>
+            <pattern>api/external_nat/v1/observe</pattern>
         </patterns>
     </page-external-nat-read>
+    <page-external-nat-write>
+        <name>Services: External NAT: Write</name>
+        <patterns>
+            <pattern>api/external_nat/v1/apply</pattern>
+        </patterns>
+    </page-external-nat-write>
     <page-external-nat-settings>
         <name>Services: External NAT: Settings</name>
         <patterns>

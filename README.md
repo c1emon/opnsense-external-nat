@@ -6,7 +6,7 @@ OPNsense 网关插件接纳持续有效的业务声明，自主管理授权范�
 
 M1.3 的 0.2.3 实验包使用随包安装的只读辅助程序，以 JSON 交付双栈运行接口事实，取消了对 ifconfig 的依赖。详见[隔离验证](docs/m13-validation.md)与[复验步骤](tests/m13/README.md)。HTTPS 提供 Settings 查看、capabilities、status 和 interfaces。首次建库、选择挂载、验空及授权 WAN 读取仅限本地管理员通过控制台显式执行。默认不挂载 Anchor，不声明完整 v1 或仅清理兼容性，不支持映射写入。尚未发布或验证其他补丁版本。
 
-M1.4 的 0.3.0 实验包增加静态 IPv4 TCP DNAT 的 check、apply 和 observe。默认无授权，只有控制台明确配置的私网地址及端口对可以进入实验。专用 Write 权限与 Read、Settings 分离。已在本地隔离 VM 复验，详见[验证记录](docs/m14-validation.md)和[复验步骤](tests/m14/README.md)。完整 v1、仅清理兼容性和动态地址能力仍未声明。不得接入真实网关。
+M1.4 的 0.3.4 实验包按统一契约 v1-d1 实现静态 IPv4 TCP DNAT 的 check、apply 和 observe。默认无授权，只有控制台明确配置的私网地址及端口对可以进入实验。专用 Write 权限与 Read、Settings 分离。已在本地隔离 VM 复验，详见[验证记录](docs/m14-validation.md)和[复验步骤](tests/m14/README.md)。仅支持全新 SQLite 结构，不迁移旧库或接受旧请求。完整 v1、仅清理兼容性和动态地址能力仍未声明。不得接入真实网关。
 
 ## 首版文档
 

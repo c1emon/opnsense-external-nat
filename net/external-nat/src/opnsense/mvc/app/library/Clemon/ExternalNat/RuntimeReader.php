@@ -21,7 +21,7 @@ final class RuntimeReader
         return preg_match('~^\h*/?external-nat(?:/|\s|$)~m', $anchors) === 0;
     }
 
-    /** M1.3 has no declarations. Never attach pre-existing rules, even with familiar tags. */
+    /** Hook generation checks ownership only. The real main rules are verified after loading. */
     public static function mountable(): bool
     {
         // FreeBSD fails scoped reads for an absent anchor, including on first boot.
@@ -29,12 +29,27 @@ final class RuntimeReader
             return true;
         }
         $anchor = ['/sbin/pfctl', '-a', 'external-nat'];
-        foreach ([['-s', 'Anchors'], ['-Psn'], ['-Psr']] as $args) {
-            if (self::read([...$anchor, ...$args], true) !== '') {
+        if (self::read([...$anchor, '-s', 'Anchors'], true) !== '') {
+            return false;
+        }
+        $nat = self::read([...$anchor, '-Psn'], true);
+        $filter = self::read([...$anchor, '-Psr'], true);
+        if ($nat === '' && $filter === '') {
+            return true;
+        }
+        $records = (new StateStore())->mappings()['records'];
+        $owned = array_filter($records, static fn($row) => $row['phase'] === 'Active' && $row['result'] === 'Succeeded' && !$row['withdraw']);
+        $pairs = StaticAnchor::reconcile($owned, [
+            'stable' => true, 'children' => [], 'hooks' => true, 'nat' => [],
+            'rdrRules' => PfObservation::lines($nat), 'filterRules' => PfObservation::lines($filter),
+        ]);
+        // Keep both call points reachable while an old binding is being withdrawn.
+        foreach ($pairs['reports'] as $key => $report) {
+            if ($report['runtime']['rules'] && !isset($pairs['live'][$key])) {
                 return false;
             }
         }
-        return true;
+        return $pairs['complete'] && !empty($pairs['live']);
     }
 
     public static function pf(): array
