@@ -1,6 +1,6 @@
 # OPNsense 的 Gateway API v1 接入
 
-**目标修订 v1-d2 · Controller `4e349b9`**　同级仓库的 [Gateway API](../../external-nat-controller/docs/gateway-api.md) 和[共用 JSON 样例](../../external-nat-controller/contracts/gateway/v1/examples/README.md)是唯一协议来源。双方联验和发布记录同一提交。线上仍用 `apiVersion: "v1"`，修订号不参与版本协商或网关 revision。本文说明 OPNsense 绑定及分阶段支持范围。不接受旧草案请求。
+**目标修订 v1-d2 · Controller `57be50b`**　同级仓库的 [Gateway API](../../external-nat-controller/docs/gateway-api.md) 和[共用 JSON 样例](../../external-nat-controller/contracts/gateway/v1/examples/README.md)是唯一协议来源。双方联验和发布记录同一提交。线上仍用 `apiVersion: "v1"`，修订号不参与版本协商或网关 revision。本文说明 OPNsense 绑定及分阶段支持范围。不接受旧草案请求。
 
 ## 传输与权限
 
@@ -39,7 +39,7 @@ P1 的 0.3.4 固定报告 Unsupported。P2.1 的 0.4.0 同样报告 Unsupported�
 - **capabilities 与 status**　两者均返回 limits，包含双额度和请求限制。仅 capabilities 返回当前账户的 permissions 和 profiles。后者仅公布[启用规则所覆盖的已验证组合](requirements.md#p2-本地授权规则)，P2 的 multipleExternalEntries 为空数组。status 从持久责任统计 usage，无法核实时对应值为 null。按已知事实报告 health 和 protection，未实现完整保护时 complete 为 false。status 和 observe 不能可靠提供 changeToken 时返回 null，不以 revision 代替。
 - **interfaces**　`{}` 枚举获准的接口和族，无映射或无地址也可查，无获准组合时列表为空。过滤条件中任何组合未获准或不存在，统一返回 403 LocalDenied。获准且已配置的组合采集失败仍返回 200，该项为 Unknown。确认无可用地址为 NotReady，有 Available 地址为 Ready。仅披露允许的候选、类别、状态、原因及观察时间。见[接口样例](../../external-nat-controller/contracts/gateway/v1/examples/discovery.json)，只对照已支持的部分。
 - **check**　锁内比较 expectedRevision。逐项检查本地授权和支持范围，不占位、不仲裁。每个候选 mappingId 恰好返回一项，不返回请求外 ID，按 ID 关联，顺序任意。授权未知不能当作明确拒绝来排除竞争。见[预检关联](../../external-nat-controller/contracts/gateway/v1/examples/check-association.json)。
-- **apply**　按[声明操作](design.md#远程批次)支持静态 Create、Update 和按 ID Delete。过期整批未执行返回 409。可表达的逐项拒绝、部分成功及未决结果随 200 返回，每个输入按 ID 关联一项。effects 只列本次已核实的副作用。Accepted 表示持久接纳，实际开放另查。恢复停止项的 Restore 和解除事件的 resume 留给 P4。
+- **apply**　仅 Accepted 关联本次新逻辑版本，满足 expectedRevision < mappingVersion ≤ revision。Unchanged、Updated 必须关联已有版本，其余结果只返回请求前已确认的旧版本或 null。见[回执版本规则](../../external-nat-controller/docs/gateway-api.md#apply-回执的逻辑版本)。按[声明操作](design.md#远程批次)支持静态 Create、Update 和按 ID Delete。过期整批未执行返回 409。可表达的逐项拒绝、部分成功及未决结果随 200 返回，每个输入按 ID 关联一项。effects 只列本次已核实的副作用。Accepted 表示持久接纳，实际开放另查。恢复停止项的 Restore 和解除事件的 resume 留给 P4。
 - **observe**　分别报告声明、实际尝试的 commit、当前 runtime、偏差和风险。已接纳的静态声明首次因实际额度不足等待时，phase 为 Active，endpoints 为空。已知且可披露的未尝试地址及 CapacityExceeded 列入 waiting，不虚构版本。等待、暂停、停止或规则缺失均不证明清理完成。coverage 与 protection 各自说明完整程度，局部未知保留独立可信事实。
 
 设备在本地核对主调用点、专用 Anchor、设备绑定、实际规则及可见冲突。设备名、内核标志、寿命、PF 标签、原生规则和命令输出留在本机。控制台 JSON 配置与业务 Mapping 的字段各自独立，Controller 不传本地规则或能力设置。

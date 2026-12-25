@@ -2,7 +2,7 @@
 
 2026-12-25 · P2 设计基线 · [正式需求](requirements.md) · [API v1](api.md) · [路线图](../ROADMAP.md)
 
-P2 对齐 Controller `4e349b9` 的[统一契约 v1-d2](../../external-nat-controller/docs/gateway-api.md)。本页描述目标设计，已实现范围见 [P2.1](p21-validation.md) 与 [后续验证](p2-validation.md)。M1.2 至 M1.4 段落仅记录当时的实验行为，后续完整保护和自主运行按路线图分期实现。
+P2 对齐 Controller `57be50b` 的[统一契约 v1-d2](../../external-nat-controller/docs/gateway-api.md)。本页描述目标设计，已实现范围见 [P2.1](p21-validation.md) 与 [后续验证](p2-validation.md)。M1.2 至 M1.4 段落仅记录当时的实验行为，后续完整保护和自主运行按路线图分期实现。
 
 ## 1. 从一条映射开始
 

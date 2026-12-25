@@ -159,7 +159,9 @@ final class StateStore
     {
         $entry = $row['entry'] ?? [];
         if (!MappingRequest::id($entry['mappingId'] ?? null) || $key !== '@' . $entry['mappingId']
-            || count($entry) !== 10 || !is_int($entry['externalPort'] ?? null) || !is_int($entry['targetPort'] ?? null)
+            || count($entry) !== 10 + (int)isset($entry['metadata'])
+            || (isset($entry['metadata']) && (!$entry['metadata'] || MappingRequest::metadata($entry['metadata']) !== $entry['metadata']))
+            || !is_int($entry['externalPort'] ?? null) || !is_int($entry['targetPort'] ?? null)
             || ($entry['interface'] ?? null) !== $state['interface'] || StaticPolicy::invalid((object)$entry)
             || !self::version($row['mappingVersion'] ?? null) || !self::version($row['baseRevision'] ?? null)
             || $row['baseRevision'] >= $row['mappingVersion'] || $row['mappingVersion'] > $state['revision']

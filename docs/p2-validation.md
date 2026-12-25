@@ -12,3 +12,11 @@
 - 来宾 lab22 使用已安装脚本。空规则枚举为空，切换 lan 后先得到 NotReady，授权扩大后列出 192.168.1.1。切回 wan，列出 DHCP 10.0.2.15 和两个附加地址 10.40.0.2、10.40.0.3。双额度为零仍可查询。
 - check-association 逐 ID 对照三个决策，预检前后版本与声明不变。显式允许的目标若为另一接口本机地址，check 与 Create 都拒绝，未登记声明。
 - 两位独立审查者复核后，补测首次存在、第二次绑定消失时保留 Unknown。重新构包安装后再跑 lab22，额外将运行中的 10.50.0.10 临时加到 LAN，observe 触发 Stopped 和 PF 撤净，移除实验地址后显式删除并验空。
+
+## P2.3 声明生命周期 · 0.4.2
+
+- 本地模拟验证严格 metadata、不可变字段优先、丢响应、断链保留 IP、换址不跟随、设备改绑后换版、Stopped 可改展示且不开放、Deleting 拒绝 Update。
+- 来宾 lab23 丢弃首次创建回执，按原 baseRevision 和持久身份核对，原版本重发返回 RevisionConflict。更新、保留和清空展示信息后，映射版本、入口版本与成功时间不变，实际加载次数仍为首次创建的一次。
+- 移除 10.40.0.2 后 Paused、Missing，保留的 10.40.0.3 未被借用。重新加入原址后独立操作重新登记尝试，mappingVersion 不变，endpointVersion 增大，PF 为 Match。撤权后更新展示保留停止。重复删除推进 revision，mappingVersion 为 null，effects 仅含 RevisionAdvanced 与 WithdrawalVerified。
+- 两位独立审查者指出设备采集失败时可能仅凭 PF 匹配误报完整。修正后注入来宾辅助程序失败，保留 Active 和原规则，运行结论 Unknown、coverage.runtime 为 false，恢复采集后继续完成整轮测试。
+- 本阶段收到 Controller `57be50b` 的 v1-d2 勘误。正式文档及后续测试已切换到该提交。apply 在接收时记录旧逻辑版本，只有 Accepted 使用新版本。共用 apply-versions 样例及 Failed、Unknown 错带新版本的反例用于校验测试断言，Restore 仍属 P4。

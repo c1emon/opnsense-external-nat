@@ -62,7 +62,10 @@ function configure(StateStore $store, MappingService $service, array $changes): 
 function applyBatch(StateStore $store, MappingService $service, array $ops = [], array $delete = []): array
 {
     $raw = json_encode(['expectedRevision' => $store->snapshot()['revision'], 'upsert' => $ops, 'delete' => $delete], JSON_THROW_ON_ERROR);
-    return $service->execute('apply', MappingRequest::parse('apply', $raw));
+    $body = MappingRequest::parse('apply', $raw);
+    $reply = $service->execute('apply', $body);
+    verify(validVersions($body->expectedRevision, $reply['revision'], $reply['results']));
+    return $reply;
 }
 
 function clearLab(StateStore $store, MappingService $service): void
@@ -74,4 +77,21 @@ function clearLab(StateStore $store, MappingService $service): void
     }
     configure($store, $service, ['rules' => [], 'interface' => 'wan', 'maxMappings' => 0, 'maxEndpoints' => 0]);
     verify(!$store->mappings()['records'] && PfObservation::emptyAnchor(RuntimeReader::pf(...)));
+}
+
+function validVersions(string $base, string $revision, array $items): bool
+{
+    foreach ($items as $item) {
+        $row = (array)$item;
+        $version = $row['mappingVersion'];
+        if ($row['outcome'] === 'Accepted') {
+            if (!in_array($row['operation'], ['Create', 'Restore'], true) || $version === null
+                || $version <= $base || $version > $revision) {
+                return false;
+            }
+        } elseif ($version === null ? in_array($row['outcome'], ['Updated', 'Unchanged'], true) : $version > $base) {
+            return false;
+        }
+    }
+    return true;
 }

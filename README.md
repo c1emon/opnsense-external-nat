@@ -1,6 +1,6 @@
 # External NAT for OPNsense
 
-**当前进度**　[P2.2](docs/p2-validation.md)已完成隔离验证。实验包 0.4.1 报告 `Unsupported`，只支持全新 SQLite v5 库。后续范围见 [P2 路线图](ROADMAP.md#p2-本地授权与声明管理)。P2 与 Controller C1 对齐 `4e349b9` 的 v1-d2。正式 Controller 对当前包仅可复查 capabilities，不得接入真实网关。
+**当前进度**　[P2.3](docs/p2-validation.md)已完成隔离验证。实验包 0.4.2 报告 `Unsupported`，只支持全新 SQLite v5 库。后续范围见 [P2 路线图](ROADMAP.md#p2-本地授权与声明管理)。P2 与 Controller C1 对齐 `57be50b` 的 v1-d2。正式 Controller 对当前包仅可复查 capabilities，不得接入真实网关。
 
 **首版分工**　插件在本地授权内管理地址、实际入口、专用 PF Anchor 和恢复。Controller 管理业务授权、目标、逻辑占用、VIP 保护和停止后的显式恢复。
 

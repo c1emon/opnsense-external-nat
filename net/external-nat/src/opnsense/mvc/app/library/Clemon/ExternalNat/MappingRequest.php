@@ -23,6 +23,16 @@ final class MappingRequest
         return is_string($id) && preg_match('/^[A-Za-z0-9_.-]{1,128}$/D', $id) === 1;
     }
 
+    public static function metadata(array $fields): array
+    {
+        foreach ($fields as $key => $value) {
+            self::require(in_array($key, ['owner', 'description'], true) && is_string($value)
+                && strlen($value) <= ($key === 'owner' ? 128 : 256) && preg_match('/\\p{Cc}/u', $value) === 0);
+        }
+        ksort($fields);
+        return $fields;
+    }
+
     private static function members(mixed $node): int
     {
         if (!is_array($node) && !is_object($node)) {
@@ -64,7 +74,7 @@ final class MappingRequest
                 && is_array($body->upsert ?? null) && is_array($body->delete ?? null));
             $items = [];
             foreach ($body->upsert as $op) {
-                self::require(($op->intent ?? null) === 'Create' && is_object($op->mapping ?? null)
+                self::require(in_array($op->intent ?? null, ['Create', 'Update'], true) && is_object($op->mapping ?? null)
                     && count((array)$op) === 2);
                 $items[] = $op->mapping;
             }
@@ -77,7 +87,12 @@ final class MappingRequest
                 self::require(!property_exists($item, 'externalAddress'));
                 $item->externalAddress = '';
             }
-            self::require(is_object($item) && count((array)$item) === count(self::FIELDS));
+            self::require(is_object($item));
+            if (property_exists($item, 'metadata')) {
+                self::require(is_object($item->metadata));
+                $item->metadata = self::metadata((array)$item->metadata);
+            }
+            self::require(count((array)$item) === count(self::FIELDS) + (int)isset($item->metadata));
             foreach (self::FIELDS as $field) {
                 $value = $item->$field ?? null;
                 self::require(str_ends_with($field, 'Port') ? is_int($value) : is_string($value));

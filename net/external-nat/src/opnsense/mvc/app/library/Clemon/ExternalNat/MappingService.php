@@ -9,7 +9,9 @@ use Throwable;
 final class MappingService
 {
     private array $state;
+    private array $priorVersions = [];
     private $lock;
+    private bool $followUp = false;
     private bool $halt = false;
     private bool $blocked = false;
 
@@ -21,6 +23,7 @@ final class MappingService
     {
         return $this->store->locked(function ($lock) use ($action, $body) {
             $this->lock = $lock;
+            $this->followUp = $action === 'observe';
             $this->halt = $this->blocked = false;
             try {
                 $this->state = $this->store->mappings();
@@ -115,7 +118,7 @@ final class MappingService
 
     public function needsRebind(): bool
     {
-        return !$this->halt && !$this->blocked && in_array('Paused', array_column($this->state['records'], 'phase'), true);
+        return $this->followUp && !$this->halt && !$this->blocked && in_array('Paused', array_column($this->state['records'], 'phase'), true);
     }
 
     // The lock inode survives request workers, not reboot. On a storage outage
@@ -142,19 +145,41 @@ final class MappingService
         }
     }
 
-    private function denial(object $item): ?string
+    /** Only a new Create can proceed to admission. Existing identity takes precedence over policy. */
+    private function existing(object $op): ?array
     {
-        $old = $this->state['records']['@' . $item->mappingId] ?? null;
-        if ($old) {
-            $saved = $old['entry'];
-            $candidate = (array)$item;
-            ksort($saved);
-            ksort($candidate);
-            if ($saved !== $candidate) {
-                return 'IdMismatch';
-            }
+        $item = $op->mapping;
+        $id = $item->mappingId;
+        $key = '@' . $id;
+        $old = $this->state['records'][$key] ?? null;
+        if (!$old) {
+            return $op->intent === 'Update' ? $this->result($id, 'Update', 'Rejected', 'NotFound') : null;
         }
-        return StaticPolicy::denial($item, $this->state);
+        $entry = $old['entry'];
+        $candidate = (array)$item;
+        $metadata = $entry['metadata'] ?? [];
+        unset($entry['metadata'], $candidate['metadata']);
+        ksort($entry);
+        ksort($candidate);
+        if ($candidate !== $entry) {
+            return $this->result($id, $op->intent, 'Rejected', 'IdMismatch');
+        }
+        if ($old['phase'] === 'Deleting') {
+            return $this->result($id, $op->intent, 'Rejected', 'PendingOperation');
+        }
+        if (!isset($item->metadata) || $item->metadata === $metadata) {
+            return $this->result($id, $op->intent, 'Unchanged', null);
+        }
+        if ($op->intent === 'Create') {
+            return $this->result($id, 'Create', 'Rejected', 'MetadataMismatch');
+        }
+        if ($item->metadata) {
+            $this->state['records'][$key]['entry']['metadata'] = $item->metadata;
+        } else {
+            unset($this->state['records'][$key]['entry']['metadata']);
+        }
+        $this->saveDeclaration();
+        return $this->result($id, 'Update', 'Updated', null, ['MetadataSaved', 'RevisionAdvanced']);
     }
 
     private function check(array $items): array
@@ -268,10 +293,19 @@ final class MappingService
     }
 
     /** Only retain proven live pairs. Never require WAN readiness for a withdrawal. */
-    private function withdraw(?array $tasks = null, bool $save = true): void
+    private function withdraw(?array $tasks = null, bool $save = true): ?array
     {
         $pf = StaticAnchor::read($this->state['records']);
         $device = $tasks === null ? $this->binding() : null;
+        $facts = null;
+        if ($device !== null && $pf['reports']) {
+            try {
+                $facts = InterfaceFacts::current($this->state['interface']);
+                $device = $facts['device'];
+            } catch (Throwable) {
+                // A confirmed rebind remains actionable even if address evidence is unavailable.
+            }
+        }
         try {
             $local = $pf['reports'] ? RuntimeReader::localAddresses() : [];
         } catch (Throwable) {
@@ -322,10 +356,12 @@ final class MappingService
                 $row['phase'] = 'Stopped';
                 $row['reason'] = 'LocalDenied';
                 $row['withdraw'] = true;
-            } elseif ($device !== null && $device !== $row['device'] && $row['phase'] === 'Active'
-                && $row['result'] === 'Succeeded') {
+            } elseif ($row['phase'] === 'Active' && $row['result'] === 'Succeeded'
+                && (($device !== null && $device !== $row['device'])
+                    || ($facts && !in_array($row['entry']['externalAddress'], $facts['addresses'], true)))) {
                 $row['phase'] = 'Paused';
-                $row['reason'] = 'BindingChanged';
+                $row['reason'] = $device !== $row['device'] ? 'BindingChanged'
+                    : ($facts['link'] === 'Down' ? 'LinkDown' : 'NoAddress');
                 $row['withdraw'] = true;
             }
             if ($row['phase'] === 'Active' && !$row['withdraw'] && $row['result'] === 'Succeeded') {
@@ -349,7 +385,7 @@ final class MappingService
             $this->verify($keep);
         }
         if (!$save) {
-            return;
+            return null;
         }
         $before = $this->state;
         foreach ($this->state['records'] as $key => $row) {
@@ -369,34 +405,41 @@ final class MappingService
         if ($before !== $this->state) {
             $this->persist();
         }
+        return $facts && $local ? $facts + ['local' => $local] : null;
     }
 
     private function observe(): array
     {
-        $pf = null;
+        $pf = $facts = null;
         try {
-            $this->withdraw();
+            $facts = $this->withdraw();
         } catch (Throwable) {
             $this->blocked = true;
             $this->state = $this->store->mappings();
         }
-        $device = $this->binding();
         try {
             $pf = StaticAnchor::read($this->state['records']);
         } catch (Throwable) {
             $this->blocked = true;
         }
-        if ($device === null || $this->binding() !== $device) {
-            $device = null;
+        if ($facts && $this->binding() !== $facts['device']) {
+            $facts = null;
         }
+        $runtimeKnown = true;
         $mappings = [];
         foreach ($this->state['records'] as $key => $row) {
             $report = $pf['reports'][$key] ?? null;
             $result = $report['runtime']['result'] ?? 'Unknown';
             if ($result === 'Different' || ($result === 'Missing' && $report['runtime']['rules'])) {
                 $result = 'Mismatch';
-            } elseif ($result === 'Match' && $device !== $row['device']) {
-                $result = $device === null ? 'Unknown' : 'Mismatch';
+            } elseif ($result === 'Match') {
+                if (!$facts || $report['conflict'] === 'Unknown') {
+                    $result = 'Unknown';
+                    $runtimeKnown = false;
+                } elseif ($facts['device'] !== $row['device'] || !in_array($row['entry']['externalAddress'], $facts['addresses'], true)
+                    || in_array($row['entry']['targetAddress'], $facts['local'], true) || $report['conflict'] !== 'Clear') {
+                    $result = 'Mismatch';
+                }
             }
             $reasons = array_values(array_filter([$row['reason']]));
             $mappings[] = [
@@ -405,9 +448,9 @@ final class MappingService
                 'reasons' => $reasons, 'deviations' => $row['deviations'],
                 'endpoints' => $row['endpointVersion'] === null ? [] : [[
                     'address' => $row['entry']['externalAddress'], 'category' => StaticPolicy::category($row['entry']['externalAddress']),
-                    'endpointVersion' => $row['endpointVersion'], 'reasons' => $report['reasons'] ?? ['EvidenceIncomplete'],
+                    'endpointVersion' => $row['endpointVersion'], 'reasons' => $result === 'Unknown' ? ['EvidenceIncomplete'] : $report['reasons'],
                     'commit' => ['result' => $row['result'], 'appliedAt' => $row['appliedAt']],
-                    'runtime' => ['result' => $result, 'checkedAt' => $report['runtime']['checkedAt'] ?? null],
+                    'runtime' => ['result' => $result, 'checkedAt' => $result === 'Unknown' ? null : $report['runtime']['checkedAt']],
                 ]],
             ];
         }
@@ -418,14 +461,16 @@ final class MappingService
         return [
             'changeToken' => null, 'mappings' => $mappings, 'risks' => $this->risks(),
             'protection' => ['complete' => false, 'emergencyDisabled' => null, 'retiring' => null, 'incidents' => []],
-            'coverage' => ['declarations' => true, 'runtime' => $complete && $device !== null,
-                'risks' => $complete, 'reasons' => $complete && $device !== null ? [] : ['EvidenceIncomplete']],
+            'coverage' => ['declarations' => true, 'runtime' => $complete && $runtimeKnown,
+                'risks' => $complete, 'reasons' => $complete && $runtimeKnown ? [] : ['EvidenceIncomplete']],
         ];
     }
 
     private function result(string $id, string $operation, string $outcome, ?string $reason = null,
-        array $effects = [], ?string $version = null): array
+        array $effects = [], ?string $acceptedVersion = null): array
     {
+        // Only a confirmed admission may use a version allocated during this batch.
+        $version = $outcome === 'Accepted' ? $acceptedVersion : ($this->priorVersions['@' . $id] ?? null);
         return ['mappingId' => $id, 'mappingVersion' => $version, 'operation' => $operation,
             'outcome' => $outcome, 'reason' => $reason, 'effects' => $effects];
     }
@@ -520,7 +565,8 @@ final class MappingService
     {
         $this->withdraw();
         foreach ($this->state['records'] as $key => $row) {
-            if ($row['phase'] !== 'Paused' || $row['reason'] !== 'BindingChanged') {
+            if ($row['phase'] !== 'Paused' || $row['withdraw']
+                || !in_array($row['reason'], ['BindingChanged', 'LinkDown', 'NoAddress'], true)) {
                 continue;
             }
             $item = $row['entry'];
@@ -528,7 +574,11 @@ final class MappingService
                 || in_array($item['targetAddress'], RuntimeReader::localAddresses(), true)) {
                 continue;
             }
-            $device = $this->device([$item['externalAddress']]);
+            try {
+                $device = $this->device([$item['externalAddress']]);
+            } catch (Throwable) {
+                continue;
+            }
             if (DnatConflict::inspect($this->read()['nat'], $device, $item['externalAddress'], $item['externalPort']) !== 'Clear') {
                 continue;
             }
@@ -555,11 +605,11 @@ final class MappingService
     {
         $id = $item->mappingId;
         $key = '@' . $id;
-        if ($reason = $this->denial($item)) {
+        if ($reason = StaticPolicy::denial($item, $this->state)) {
             return $this->result($id, 'Create', 'Rejected', $reason);
         }
-        if ($old = $this->state['records'][$key] ?? null) {
-            return $this->result($id, 'Create', 'Unchanged', $old['reason'], [], $old['mappingVersion']);
+        if (empty($item->metadata)) {
+            unset($item->metadata);
         }
         foreach ($this->state['records'] as $row) {
             if ($row['entry']['externalPort'] === $item->externalPort
@@ -576,7 +626,11 @@ final class MappingService
         if (in_array($item->targetAddress, RuntimeReader::localAddresses(), true)) {
             return $this->result($id, 'Create', 'Rejected', 'LocalDenied');
         }
-        $device = $this->device([$item->externalAddress]);
+        try {
+            $device = $this->device([$item->externalAddress]);
+        } catch (Throwable) {
+            return $this->result($id, 'Create', 'Rejected', 'EvidenceIncomplete');
+        }
         $pf = $this->read();
         $conflict = DnatConflict::inspect($pf['nat'], $device, $item->externalAddress, $item->externalPort);
         if ($conflict !== 'Clear') {
@@ -626,7 +680,11 @@ final class MappingService
 
     private function apply(object $body): array
     {
+        $this->priorVersions = array_map(static fn($row) => $row['mappingVersion'], $this->state['records']);
         $results = $counts = $versions = [];
+        $new = array_filter($body->upsert, fn($op) => $op->intent === 'Create'
+            && !isset($this->state['records']['@' . $op->mapping->mappingId]));
+        $this->followUp = (bool)($new || $body->delete);
         $registered = $verified = false;
         try {
             foreach ($body->delete as $id) {
@@ -641,7 +699,9 @@ final class MappingService
                 $this->saveDeclaration();
                 $registered = true;
             }
-            $this->withdraw();
+            if ($this->followUp) {
+                $this->withdraw();
+            }
             $verified = true;
             foreach ($body->delete as $id) {
                 unset($this->state['records']['@' . $id]);
@@ -665,11 +725,11 @@ final class MappingService
                 }
             }
             $results[] = $this->blocked
-                ? $this->result($id, 'Delete', 'Unknown', 'PendingOperation', $effects, $version)
-                : $this->result($id, 'Delete', 'Deleted', null, $effects, $version);
+                ? $this->result($id, 'Delete', 'Unknown', 'PendingOperation', $effects)
+                : $this->result($id, 'Delete', 'Deleted', null, $effects);
         }
-        foreach ($body->upsert as $op) {
-            if (!$this->denial($op->mapping)) {
+        foreach ($new as $op) {
+            if (!StaticPolicy::denial($op->mapping, $this->state)) {
                 $port = $op->mapping->externalPort;
                 $counts[$port] = ($counts[$port] ?? 0) + 1;
             }
@@ -677,14 +737,14 @@ final class MappingService
         foreach ($body->upsert as $op) {
             $item = $op->mapping;
             if ($this->halt || $this->blocked) {
-                $results[] = $this->result($item->mappingId, 'Create', 'Rejected', 'ExecutionBlocked');
+                $results[] = $this->result($item->mappingId, $op->intent, 'Rejected', 'ExecutionBlocked');
                 continue;
             }
             try {
-                $results[] = $this->create($item, $body->expectedRevision, ($counts[$item->externalPort] ?? 0) > 1);
+                $results[] = $this->existing($op) ?? $this->create($item, $body->expectedRevision, ($counts[$item->externalPort] ?? 0) > 1);
             } catch (Throwable) {
                 $this->blockBatch();
-                $results[] = $this->result($item->mappingId, 'Create', 'Unknown', 'EvidenceIncomplete');
+                $results[] = $this->result($item->mappingId, $op->intent, 'Unknown', 'EvidenceIncomplete');
             }
         }
         return ['results' => $results, 'risks' => $this->risks()];
