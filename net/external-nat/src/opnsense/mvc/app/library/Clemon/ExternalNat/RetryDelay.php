@@ -20,4 +20,9 @@ final class RetryDelay
     {
         return !isset($row['retry']) || $row['retry']['due'] <= time();
     }
+
+    public static function identity(array $row): string
+    {
+        return implode('/', [$row['mappingVersion'], $row['endpointVersion'], $row['retry']['failures'], $row['retry']['due']]);
+    }
 }

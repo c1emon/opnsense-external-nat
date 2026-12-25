@@ -21,10 +21,11 @@ try {
     if ($argc === 2 && $argv[1] === 'initialize-new') {
         $confirmed = $store->initialize();
     } elseif ($argc === 2 && $argv[1] === 'status') {
-        $data = Snapshot::local($store);
+        $data = Snapshot::local($store, true);
         $confirmed = [
             'rollbackId' => $data['rollbackId'],
             'inspection' => $data['inspection'],
+            'retries' => $data['retries'],
             'apiVersion' => 'v1', 'revision' => $data['revision'], 'interface' => $data['interface'],
             'registerAnchors' => $data['registerAnchors'], 'limits' => Snapshot::limits($data),
         ] + Snapshot::capabilities($data) + Snapshot::status($data);

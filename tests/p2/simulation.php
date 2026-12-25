@@ -51,12 +51,20 @@ class StaticAnchor
     public static int $writes = 0;
     public static int $failLoads = 0;
     public static array $partialOnFailure = [];
+    public static bool $disabled = false;
+    public static bool $disableAfterLoad = false;
+    public static bool $disabledOnce = false;
+    public static bool $preflightFailure = false;
     public static array $partial = [];
     public static array $modified = [];
     public static bool $readable = true;
 
     public static function read(array $records): array
     {
+        if (self::$disabled || self::$disabledOnce) {
+            self::$disabledOnce = false;
+            throw new PfUnavailable();
+        }
         if (!self::$readable) {
             throw new \RuntimeException('PF unavailable');
         }
@@ -90,9 +98,15 @@ class StaticAnchor
 
     public static function load(array $records, $lock, ?bool &$executed = null): void
     {
+        if (self::$preflightFailure) {
+            $executed = false;
+            throw new \RuntimeException('Preflight unavailable');
+        }
         $executed = true;
         verify(is_resource($lock));
         self::$writes++;
+        self::$disabledOnce = self::$disableAfterLoad;
+        self::$disableAfterLoad = false;
         if (self::$failLoads > 0) {
             --self::$failLoads;
             self::$partial = self::$partialOnFailure;

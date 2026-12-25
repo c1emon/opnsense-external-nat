@@ -73,6 +73,9 @@ final class StaticAnchor
     public static function read(array $records, bool $cleanup = false): array
     {
         $sets = PfObservation::sample(RuntimeReader::pf(...));
+        if ($sets && $sets['stable'] && !$sets['hooks'] && !$cleanup) {
+            throw new PfUnavailable('Unverified hooks');
+        }
         if (!$sets || (!$sets['hooks'] && !$cleanup)) {
             throw new RuntimeException('Unverified hooks');
         }

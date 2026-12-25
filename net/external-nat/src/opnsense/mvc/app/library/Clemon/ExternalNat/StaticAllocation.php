@@ -1,6 +1,8 @@
 <?php
 namespace Clemon\ExternalNat;
 
+require_once __DIR__ . '/RetryDelay.php';
+
 /** One exact IPv4/TCP endpoint per declaration. All keys include the StateStore '@' prefix. */
 final class StaticAllocation
 {
@@ -16,9 +18,10 @@ final class StaticAllocation
         return ['mappings' => count($records), 'endpoints' => $endpoints];
     }
 
-    public static function waiting(array $row): bool
+    public static function waiting(array $row, bool $early = false): bool
     {
-        return !$row['withdraw'] && (
+        return !$row['withdraw'] && ($early || RetryDelay::due($row)) && (
+            ($row['phase'] === 'Active' && $row['result'] === 'Failed') ||
             ($row['phase'] === 'Active' && $row['endpointVersion'] === null && in_array($row['reason'], ['CapacityExceeded', 'AdminConflict', 'EvidenceIncomplete'], true))
             || ($row['phase'] === 'Paused' && in_array($row['reason'], ['BindingChanged', 'LinkDown', 'NoAddress', 'CapacityExceeded', 'AdminConflict', 'EvidenceIncomplete'], true))
         );
@@ -54,7 +57,7 @@ final class StaticAllocation
     }
 
     /** Reserve neither persisted quota nor PF here. Never break conflicts by request order. */
-    public static function plan(array $state, array $new, array $prior, ?array $facts): array
+    public static function plan(array $state, array $new, array $prior, ?array $facts, array $early = []): array
     {
         $occupied = $groups = $denied = $eligible = [];
         foreach ($prior as $row) {
@@ -99,7 +102,7 @@ final class StaticAllocation
             }
         }
         foreach ($state['records'] as $id => $row) {
-            if (self::waiting($row) && !self::eligibility($state, $row['entry'], $facts)) {
+            if (self::waiting($row, isset($early[$id])) && !self::eligibility($state, $row['entry'], $facts)) {
                 $eligible[$id] = true;
             }
         }

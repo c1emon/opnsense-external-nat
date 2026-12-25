@@ -71,7 +71,11 @@ final class RuntimeReader
     public static function pf(): array
     {
         $pf = ['/sbin/pfctl'];
-        if (!str_starts_with(self::read([...$pf, '-si']), 'Status: Enabled ')) {
+        $status = self::read([...$pf, '-si']);
+        if (str_starts_with($status, 'Status: Disabled')) {
+            throw new PfUnavailable('PF disabled');
+        }
+        if (!str_starts_with($status, 'Status: Enabled ')) {
             throw new RuntimeException('PF unavailable');
         }
         $anchor = ['/sbin/pfctl', '-a', 'external-nat'];

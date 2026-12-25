@@ -8,6 +8,7 @@ use Throwable;
 require_once __DIR__ . '/StaticAllocation.php';
 require_once __DIR__ . '/InterfaceQuery.php';
 require_once __DIR__ . '/RetryDelay.php';
+require_once __DIR__ . '/PfUnavailable.php';
 
 /** One exact IPv4 TCP endpoint per mapping in the static lab. */
 final class MappingService
@@ -19,6 +20,8 @@ final class MappingService
     private bool $halt = false;
     private bool $blocked = false;
     private bool $missing = false;
+    private array $early = [];
+    private bool $outage = false;
 
     public function __construct(private StateStore $store)
     {
@@ -64,6 +67,10 @@ final class MappingService
     {
         return $this->store->locked(function ($lock) use ($action, $body) {
             $this->lock = $lock;
+            $this->outage = false;
+            if ($action !== 'rebind') {
+                $this->early = [];
+            }
             $this->followUp = in_array($action, ['observe', 'inspect'], true);
             $this->missing = $this->halt = $this->blocked = false;
             try {
@@ -97,7 +104,7 @@ final class MappingService
                     'check' => $this->check($body->candidates),
                     'observe', 'mappings' => $this->observe($action === 'mappings'),
                     'apply' => $this->apply($body),
-                    'rebind' => $this->rebind(),
+                    'rebind' => $this->rebindOnce(),
                     'recover' => $this->recover(),
                     'inspect' => $this->inspect(),
                 };
@@ -180,7 +187,7 @@ final class MappingService
     public function needsRebind(): bool
     {
         return $this->followUp && !$this->halt && !$this->blocked
-            && ($this->missing || (StaticAllocation::usage($this->state['records'])['endpoints'] < $this->state['maxEndpoints']
+            && ($this->early || $this->missing || (StaticAllocation::usage($this->state['records'])['endpoints'] < $this->state['maxEndpoints']
             && (bool)array_filter($this->state['records'], StaticAllocation::waiting(...))));
     }
 
@@ -405,7 +412,12 @@ final class MappingService
 
     private function read(bool $cleanup = false, bool $save = true): array
     {
-        $pf = StaticAnchor::read($this->state['records'], $cleanup);
+        try {
+            $pf = StaticAnchor::read($this->state['records'], $cleanup);
+        } catch (PfUnavailable $error) {
+            $this->outage = true;
+            throw $error;
+        }
         $this->captureIncident($pf, $save);
         if (!$pf['complete']) {
             throw new RuntimeException('Unclassified rules');
@@ -495,9 +507,12 @@ final class MappingService
     }
 
     /** Only retain proven live pairs. Never require WAN readiness for a withdrawal. */
-    private function withdraw(?array $tasks = null, bool $save = true): ?array
+    private function withdraw(?array $tasks = null, bool $save = true, ?string $unexecuted = null): ?array
     {
         $pf = StaticAnchor::read($this->state['records'], true);
+        if (($pf['hooks'] ?? true) === false) {
+            $this->outage = true;
+        }
         $device = $tasks === null ? $this->binding() : null;
         $facts = null;
         if ($device !== null && $this->state['records']) {
@@ -669,9 +684,16 @@ final class MappingService
             if ($tasks !== null && !isset($tasks[$key])) {
                 continue;
             }
+            if (isset($row['retry']) && $row['retry']['due'] > time() + RetryDelay::seconds($row['retry']['failures'])) {
+                // Clock moved backwards. Wait the current tier from this observation.
+                $row['retry']['due'] = time() + RetryDelay::seconds($row['retry']['failures']);
+            }
             if ($row['result'] === 'Pending') {
                 $row['result'] = 'Failed';
                 $row['reason'] ??= 'VerifyFailed';
+                if ($row['phase'] === 'Active' && $unexecuted !== $key) {
+                    RetryDelay::failed($row);
+                }
             }
             $row['withdraw'] = false;
             foreach ($row['deviations'] as $i => $deviation) {
@@ -727,12 +749,31 @@ final class MappingService
         try {
             $this->recover();
             $view = $this->observe(true, true);
-            if ($view['changeToken'] !== null && !$view['risks']) {
+            if (!$this->outage && $view['changeToken'] !== null && !$view['risks']) {
                 $failure = null;
             }
             return ['risks' => $view['risks'], 'failure' => $failure];
+        } catch (PfUnavailable $error) {
+            $this->outage = true;
+            throw $error;
         } finally {
             $hint = $this->store->hint->get();
+            if ($this->outage) {
+                $hint['outage'] = [];
+                foreach ($this->state['records'] as $key => $row) {
+                    if ($row['phase'] === 'Active' && !$row['withdraw'] && !RetryDelay::due($row)) {
+                        $hint['outage'][$key] = RetryDelay::identity($row);
+                    }
+                }
+            } elseif (!$failure && !empty($hint['outage'])) {
+                foreach ($this->state['records'] as $key => $row) {
+                    if (isset($row['retry']) && $row['phase'] === 'Active' && !$row['withdraw']
+                        && ($hint['outage'][$key] ?? null) === RetryDelay::identity($row)) {
+                        $this->early[$key] = $row;
+                    }
+                }
+                unset($hint['outage']);
+            }
             if ($failure) {
                 $hint['token'] = null;
             }
@@ -911,6 +952,7 @@ final class MappingService
         $this->saveDeclaration();
         $effects = ['MappingSaved', 'OpeningStarted', 'RevisionAdvanced'];
         $expected = null;
+        $executed = false;
         try {
             $pf = $this->read();
             $wanted = $pf['live'] + [$key => $row];
@@ -920,7 +962,7 @@ final class MappingService
                 }
             }
             $this->assertOpen($wanted, $pf);
-            StaticAnchor::load($wanted, $this->lock);
+            StaticAnchor::load($wanted, $this->lock, $executed);
             $this->assertOpen($wanted, $this->verify($wanted));
             $this->state['records'][$key]['result'] = 'Succeeded';
             unset($this->state['records'][$key]['retry']);
@@ -968,8 +1010,12 @@ final class MappingService
                     $this->persist();
                     $effects[] = 'RecoveryBlocked';
                 }
-                $this->withdraw();
+                $this->withdraw(null, true, $executed ? null : $key);
                 $effects[] = 'WithdrawalVerified';
+                if ($executed && $expected === null && !$this->outage && !$this->protectedGateway()
+                    && $this->state['records'][$key]['result'] === 'Failed') {
+                    $this->halt = false;
+                }
             } catch (Throwable $error) {
                 if ($expected !== null) {
                     $this->markStops([$key => ['phase' => 'Stopped', 'reason' => 'RecoveryBlocked'] + self::restriction($row)]);
@@ -996,7 +1042,7 @@ final class MappingService
             }
             $facts = null;
         }
-        return StaticAllocation::plan($this->state, $new, $prior, $facts);
+        return StaticAllocation::plan($this->state, $new, $prior, $facts, $this->early);
     }
 
     private static function ordinaryMissing(array $report): bool
@@ -1012,7 +1058,7 @@ final class MappingService
         foreach (array_keys($this->state['records']) as $key) {
             $row = $this->state['records'][$key];
             if ($row['phase'] !== 'Active' || $row['result'] !== 'Succeeded' || $row['withdraw']
-                || $row['confirming'] || !RetryDelay::due($row) || $this->protectedGateway()) {
+                || $row['confirming'] || (!isset($this->early[$key]) && !RetryDelay::due($row)) || $this->protectedGateway()) {
                 continue;
             }
             $pf = $this->read();
@@ -1048,7 +1094,7 @@ final class MappingService
                 $this->withdraw();
                 $current = $this->state['records'][$key];
                 $pf = $this->read();
-                if ($current['phase'] !== 'Active' || $current['withdraw'] || $this->protectedGateway()) {
+                if ($current['phase'] !== 'Active' || $current['withdraw'] || $this->protectedGateway() || $this->outage) {
                     return;
                 }
                 if (self::ordinaryMissing($pf['reports'][$key]) && $pf['reports'][$key]['conflict'] === 'Clear') {
@@ -1067,21 +1113,35 @@ final class MappingService
     }
 
     /** Always runs under a fresh operation lock, never as part of the original receipt. */
+    private function rebindOnce(): array
+    {
+        try {
+            return $this->rebind();
+        } finally {
+            $this->early = [];
+        }
+    }
+
     private function rebind(): array
     {
         $this->withdraw();
-        if ($this->protectedGateway()) {
+        $this->early = array_filter($this->early, fn($row, $key) => ($this->state['records'][$key] ?? null) === $row,
+            ARRAY_FILTER_USE_BOTH);
+        if ($this->outage || $this->protectedGateway()) {
             return ['risks' => $this->risks()];
         }
-        if ($this->missing) {
+        if ($this->missing || $this->early) {
             $this->repair();
-            if ($this->protectedGateway()) {
+            if ($this->outage || $this->protectedGateway()) {
                 return ['risks' => $this->risks()];
             }
         }
         $plan = $this->plan([], $this->state['records']);
         foreach ($plan['open'] as $key => $_) {
             $row = $this->state['records'][$key];
+            if (!StaticAllocation::waiting($row, ($this->early[$key] ?? null) === $row) || $this->protectedGateway()) {
+                continue;
+            }
             $item = $row['entry'];
             $device = $this->device([$item['externalAddress']]);
             if (in_array($item['targetAddress'], RuntimeReader::localAddresses(), true)
@@ -1093,7 +1153,7 @@ final class MappingService
             $row['result'] = 'Pending';
             $row['reason'] = $row['appliedAt'] = null;
             $row['endpointVersion'] = (string)((int)$this->state['revision'] + 1);
-            if (!$this->open($key, $row)) {
+            if (!$this->open($key, $row) && ($this->halt || $this->blocked)) {
                 break;
             }
         }

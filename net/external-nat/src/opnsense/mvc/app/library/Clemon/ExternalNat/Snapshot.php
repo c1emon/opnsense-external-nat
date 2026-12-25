@@ -6,7 +6,7 @@ use OPNsense\Core\Backend;
 
 final class Snapshot
 {
-    public static function local(StateStore $store): array
+    public static function local(StateStore $store, bool $console = false): array
     {
         [$state, $pending, $hint] = $store->locked(static fn($lock) => [
             $store->mappings(), StateStore::markers($lock), $store->hint->get(),
@@ -22,6 +22,10 @@ final class Snapshot
             'inspection' => array_intersect_key($hint, array_flip(['ready', 'checkedAt', 'failure'])),
             'rollbackId' => $pending['rollback']['rollbackId'] ?? $state['rollbackId'],
         ];
+        if ($console) {
+            $data['retries'] = array_values(array_map(static fn($row) => ['mappingId' => $row['entry']['mappingId']] + $row['retry'],
+                array_filter($state['records'], static fn($row) => isset($row['retry']))));
+        }
         foreach (['core' => 'platformVersion', 'external-nat' => 'pluginVersion'] as $product => $field) {
             $raw = @file_get_contents('/usr/local/opnsense/version/' . $product);
             $info = json_decode($raw, true, 32, JSON_THROW_ON_ERROR);
