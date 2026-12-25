@@ -46,6 +46,21 @@ P1 的 0.3.4 固定报告 Unsupported。P2 的 0.4.0–0.4.5 同样报告 Unsupp
 
 设备在本地核对主调用点、专用 Anchor、设备绑定、实际规则及可见冲突。设备名、内核标志、寿命、PF 标签、原生规则和命令输出留在本机。控制台 JSON 配置与业务 Mapping 的字段各自独立，Controller 不传本地规则或能力设置。
 
+## P3 运行观察
+
+以下是 P3 目标，0.4.5 行为见上节。沿用 [v1-d2](../../external-nat-controller/docs/gateway-api.md)，保持 Unsupported。无远程 Retry、回退解除或新阶段。Restore 和 resume 留在 P4。退避次数和原生回退依据留在设备侧。
+
+**变化提示。** status 和 observe 使用同一不透明 changeToken，覆盖已发现的持久状态、运行结果、读取完整性、授权范围内的接口候选、冲突、风险及保护变化。重启后旧标记失效，无法可靠判断时返回 null。标记不替代 revision、完整观察或写前复核。status 不保证刚采样过 PF。
+
+| observe 场景 | 规范化结果 |
+| --- | --- |
+| [独立修复](../../external-nat-controller/contracts/gateway/v1/examples/separate-repair.json) | 删除 A 的回执只列本批副作用。B 仅缺失时为 Succeeded / Missing，修复成功后为 Succeeded / Match，保留 mappingVersion、endpointVersion 和原 appliedAt。修复失败但已核清且仍仅缺失时沿用原成功历史 |
+| [自主重试](../../external-nat-controller/contracts/gateway/v1/examples/autonomous-retry.json) | 已核清的普通失败为 Failed、appliedAt=null，不再列为未决风险。退避不虚构 waiting。重试保留 mappingVersion 和 baseRevision，分配新 endpointVersion，成功后记录新的 appliedAt |
+| 成功保存后受限 | 核清为 Stopped 时保留 Succeeded、原版本及成功时间。运行独立报告，撤销未核清时保留 risks。不能从 PF 存在补记成功，也不能从 Missing 推断已清理 |
+| 证据不足 | 按已知范围分别报告 commit、runtime、coverage 和 risks，保护完整性单列。无可靠结果的写入按[响应丢失](../../external-nat-controller/contracts/gateway/v1/examples/lost-response.json)重查身份与版本，不重发旧请求 |
+
+P3 仍报告 protection.complete=false。已证实的严重违规按共同契约在 status 和 observe 列出同一 incidents 事件，关联声明删除后仍保留。[事件登记失败](../../external-nat-controller/contracts/gateway/v1/examples/incident-save-failure.json)时立即禁开并安全撤销，phase 保持最后可信阶段，不能提前报告 Stopped。保留可确认的事件 ID 和偏差，status 报 Degraded，observe 报 Gateway 范围 SaveFailed。单纯 XML 自动回退的本地限制不冒充端口或隔离违规，按当前可核实的健康及风险范围报告。
+
 ## 联调范围
 
 M1 使用同版[创建删除](../../external-nat-controller/contracts/gateway/v1/examples/create-delete.json)、[本地拒绝](../../external-nat-controller/contracts/gateway/v1/examples/local-denial.json)、[响应丢失](../../external-nat-controller/contracts/gateway/v1/examples/lost-response.json)。请求相对路径拼接上表固定前缀。各场景独立。[本地配置示例](design.md#p2-本地-json-配置)显式授权私网，匹配上述三组及 check-association 的预检前提。允许 m-a 和 m-c，拒绝 m-b。预检拒绝后的直接提交和丢回执后的旧版探针只用于设备对照。
