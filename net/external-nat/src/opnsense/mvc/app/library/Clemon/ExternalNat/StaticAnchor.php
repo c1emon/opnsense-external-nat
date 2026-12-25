@@ -89,8 +89,9 @@ final class StaticAnchor
         ];
     }
 
-    public static function load(array $records, $lock): void
+    public static function load(array $records, $lock, ?bool &$executed = null): void
     {
+        $executed = false;
         $input = tmpfile();
         $text = self::render($records);
         if (!$input || fwrite($input, $text) !== strlen($text)) {
@@ -106,6 +107,7 @@ final class StaticAnchor
                 [0 => $input, 1 => ['file', '/dev/null', 'w'], 2 => ['file', '/dev/null', 'w'], 3 => $lock],
                 $pipes, null, ['LC_ALL' => 'C']
             );
+            $executed = $mode === '-f' && is_resource($proc);
             if (!$proc || proc_close($proc) !== 0) {
                 throw new RuntimeException('Cannot load anchor');
             }

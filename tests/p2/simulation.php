@@ -49,6 +49,9 @@ class StaticAnchor
     public static array $nat = [];
     public static ?array $natAfterLoad = null;
     public static int $writes = 0;
+    public static int $failLoads = 0;
+    public static array $partialOnFailure = [];
+    public static array $partial = [];
     public static array $modified = [];
     public static bool $readable = true;
 
@@ -63,6 +66,11 @@ class StaticAnchor
                 continue;
             }
             $entry = $row['entry'];
+            if (isset(self::$partial[$key])) {
+                $reports[$key] = ['conflict' => 'Clear', 'reasons' => [], 'anchorRisk' => false,
+                    'runtime' => ['result' => 'Missing', 'checkedAt' => gmdate('c'), 'rules' => [['kind' => self::$partial[$key]]]]];
+                continue;
+            }
             if (isset(self::$modified[$key])) {
                 $reports[$key] = ['conflict' => 'Clear', 'reasons' => [],
                     'runtime' => ['result' => 'Different', 'checkedAt' => gmdate('c'), 'rules' => self::$modified[$key]]];
@@ -72,7 +80,7 @@ class StaticAnchor
             if ($match) {
                 $live[$key] = $row;
             }
-            $reports[$key] = ['conflict' => DnatConflict::inspect(self::$nat, $row['device'],
+            $reports[$key] = ['anchorRisk' => false, 'conflict' => DnatConflict::inspect(self::$nat, $row['device'],
                 $entry['externalAddress'], $entry['externalPort']), 'reasons' => [],
                 'runtime' => ['result' => $match ? 'Match' : 'Missing', 'checkedAt' => gmdate('c'),
                     'rules' => $match ? [['kind' => 'Filter']] : []]];
@@ -80,10 +88,17 @@ class StaticAnchor
         return compact('live', 'reports') + ['complete' => true, 'nat' => self::$nat];
     }
 
-    public static function load(array $records, $lock): void
+    public static function load(array $records, $lock, ?bool &$executed = null): void
     {
+        $executed = true;
         verify(is_resource($lock));
         self::$writes++;
+        if (self::$failLoads > 0) {
+            --self::$failLoads;
+            self::$partial = self::$partialOnFailure;
+            throw new \RuntimeException('Simulated load failure');
+        }
+        self::$partial = [];
         self::$modified = [];
         if (self::$natAfterLoad !== null) {
             self::$nat = self::$natAfterLoad;

@@ -7,6 +7,7 @@ use Throwable;
 
 require_once __DIR__ . '/StaticAllocation.php';
 require_once __DIR__ . '/InterfaceQuery.php';
+require_once __DIR__ . '/RetryDelay.php';
 
 /** One exact IPv4 TCP endpoint per mapping in the static lab. */
 final class MappingService
@@ -17,6 +18,7 @@ final class MappingService
     private bool $followUp = false;
     private bool $halt = false;
     private bool $blocked = false;
+    private bool $missing = false;
 
     public function __construct(private StateStore $store)
     {
@@ -63,7 +65,7 @@ final class MappingService
         return $this->store->locked(function ($lock) use ($action, $body) {
             $this->lock = $lock;
             $this->followUp = in_array($action, ['observe', 'inspect'], true);
-            $this->halt = $this->blocked = false;
+            $this->missing = $this->halt = $this->blocked = false;
             try {
                 $this->state = $this->store->mappings();
             } catch (Throwable $error) {
@@ -109,7 +111,7 @@ final class MappingService
     {
         return $this->store->locked(function ($lock) use ($config, $preview) {
             $this->lock = $lock;
-            $this->followUp = $this->halt = $this->blocked = false;
+            $this->missing = $this->followUp = $this->halt = $this->blocked = false;
             $this->state = $this->store->mappings();
             if ($config['revision'] !== $this->state['revision']) {
                 throw new \DomainException('Stale revision');
@@ -178,8 +180,8 @@ final class MappingService
     public function needsRebind(): bool
     {
         return $this->followUp && !$this->halt && !$this->blocked
-            && StaticAllocation::usage($this->state['records'])['endpoints'] < $this->state['maxEndpoints']
-            && (bool)array_filter($this->state['records'], StaticAllocation::waiting(...));
+            && ($this->missing || (StaticAllocation::usage($this->state['records'])['endpoints'] < $this->state['maxEndpoints']
+            && (bool)array_filter($this->state['records'], StaticAllocation::waiting(...))));
     }
 
     // Volatile handoff under the same operation lock. Never use it to authorize a load.
@@ -548,7 +550,8 @@ final class MappingService
                 $row['withdraw'] = true;
             }
             $running = $row['phase'] === 'Active' && $row['result'] === 'Succeeded';
-            if (($rules && !isset($pf['live'][$key])) || (($rules || $running) && $report['conflict'] === 'AdminConflict')) {
+            $partial = $running && self::ordinaryMissing($report) && $rules;
+            if (($rules && !$partial && !isset($pf['live'][$key])) || (($rules || $running) && $report['conflict'] === 'AdminConflict')) {
                 $incident = $this->incident($row, $rules);
                 if (!in_array($row['phase'], ['Deleting', 'Stopped'], true)) {
                     $row['phase'] = 'Stopped';
@@ -571,6 +574,10 @@ final class MappingService
             if ($row['phase'] === 'Active' && !$row['withdraw'] && $row['result'] === 'Succeeded') {
                 if (isset($pf['live'][$key])) {
                     $keep[$key] = $row;
+                } elseif (self::ordinaryMissing($report)) {
+                    $this->missing = $this->missing || RetryDelay::due($row);
+                    // Shrink away a lone exact translation. Never complete a pair during deletion.
+                    $load = $load || $partial;
                 }
             } elseif ($rules) {
                 $load = true;
@@ -885,9 +892,11 @@ final class MappingService
         }
         $device = $this->device(array_column(array_column($records, 'entry'), 'externalAddress'));
         $local = RuntimeReader::localAddresses();
-        foreach ($records as $row) {
+        foreach ($records as $key => $row) {
             $item = $row['entry'];
-            if (in_array($item['targetAddress'], $local, true)
+            if (($this->state['records'][$key] ?? null) !== $row
+                || !in_array($row['result'], ['Pending', 'Succeeded'], true)
+                || in_array($item['targetAddress'], $local, true)
                 || StaticPolicy::denial((object)$item, $this->state) || $row['device'] !== $device || $row['phase'] !== 'Active' || $row['withdraw']
                 || DnatConflict::inspect($pf['nat'], $device, $item['externalAddress'], $item['externalPort']) !== 'Clear') {
                 throw new RuntimeException('Cannot confirm authorization');
@@ -914,6 +923,7 @@ final class MappingService
             StaticAnchor::load($wanted, $this->lock);
             $this->assertOpen($wanted, $this->verify($wanted));
             $this->state['records'][$key]['result'] = 'Succeeded';
+            unset($this->state['records'][$key]['retry']);
             $this->state['records'][$key]['appliedAt'] = gmdate('c');
             $this->state['records'][$key]['confirming'] = true;
             $expected = $this->state;
@@ -989,12 +999,85 @@ final class MappingService
         return StaticAllocation::plan($this->state, $new, $prior, $facts);
     }
 
+    private static function ordinaryMissing(array $report): bool
+    {
+        $rules = $report['runtime']['rules'];
+        // PfObservation reports Missing only after exact comparison and ownership checks.
+        return $report['runtime']['result'] === 'Missing' && ($report['anchorRisk'] ?? true) === false
+            && (!$rules || (count($rules) === 1 && $rules[0]['kind'] === 'Rdr'));
+    }
+
+    private function repair(): void
+    {
+        foreach (array_keys($this->state['records']) as $key) {
+            $row = $this->state['records'][$key];
+            if ($row['phase'] !== 'Active' || $row['result'] !== 'Succeeded' || $row['withdraw']
+                || $row['confirming'] || !RetryDelay::due($row) || $this->protectedGateway()) {
+                continue;
+            }
+            $pf = $this->read();
+            $report = $pf['reports'][$key];
+            if (!self::ordinaryMissing($report) || $report['conflict'] !== 'Clear') {
+                continue;
+            }
+            foreach ($pf['reports'] as $other => $evidence) {
+                if ($other !== $key && $evidence['runtime']['rules'] && !isset($pf['live'][$other])) {
+                    throw new RuntimeException('Concurrent drift during repair');
+                }
+            }
+            $wanted = $pf['live'] + [$key => $row];
+            $this->assertOpen($wanted, $pf);
+            $this->store->hint->sample($this->state['revision'], 'runtime', null);
+            $executed = false;
+            try {
+                StaticAnchor::load($wanted, $this->lock, $executed);
+                $this->assertOpen($wanted, $this->verify($wanted));
+            } catch (Throwable $error) {
+                if (!$executed) {
+                    throw $error;
+                }
+                // Do not keep a newly restored pair whose post-load authorization was not verified.
+                $this->state['records'][$key]['withdraw'] = true;
+                try {
+                    $this->persist();
+                } catch (Throwable $storage) {
+                    $this->markStops([$key => ['phase' => 'Stopped', 'reason' => 'RecoveryBlocked'] + self::restriction($row)]);
+                    $this->withdraw(null, false);
+                    throw $storage;
+                }
+                $this->withdraw();
+                $current = $this->state['records'][$key];
+                $pf = $this->read();
+                if ($current['phase'] !== 'Active' || $current['withdraw'] || $this->protectedGateway()) {
+                    return;
+                }
+                if (self::ordinaryMissing($pf['reports'][$key]) && $pf['reports'][$key]['conflict'] === 'Clear') {
+                    $this->assertOpen($pf['live'] + [$key => $current], $pf);
+                    RetryDelay::failed($this->state['records'][$key]);
+                    $this->saveDeclaration();
+                    continue;
+                }
+                throw $error;
+            }
+            if (isset($row['retry'])) {
+                unset($this->state['records'][$key]['retry']);
+                $this->saveDeclaration();
+            }
+        }
+    }
+
     /** Always runs under a fresh operation lock, never as part of the original receipt. */
     private function rebind(): array
     {
         $this->withdraw();
         if ($this->protectedGateway()) {
             return ['risks' => $this->risks()];
+        }
+        if ($this->missing) {
+            $this->repair();
+            if ($this->protectedGateway()) {
+                return ['risks' => $this->risks()];
+            }
         }
         $plan = $this->plan([], $this->state['records']);
         foreach ($plan['open'] as $key => $_) {

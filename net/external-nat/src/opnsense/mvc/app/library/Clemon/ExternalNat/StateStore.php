@@ -225,6 +225,8 @@ final class StateStore
             || !array_key_exists('reason', $row) || ($row['reason'] !== null && !is_string($row['reason']))
             || ($row['phase'] === 'Stopped' && !$row['reason'])
             || !is_bool($row['confirming'] ?? null)
+            || (array_key_exists('retry', $row) && (!is_int($row['retry']['failures'] ?? null)
+                || $row['retry']['failures'] < 1 || !is_int($row['retry']['due'] ?? null) || $row['retry']['due'] < 1))
             || ($row['confirming'] && $row['result'] !== 'Succeeded')
             || !is_bool($row['withdraw'] ?? null) || !is_array($row['deviations'] ?? null)
             || !array_is_list($row['deviations']) || array_diff_key(self::ATTEMPT, $row)) {
