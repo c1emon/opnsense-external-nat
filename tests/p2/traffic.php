@@ -40,8 +40,11 @@ try {
     verify(connectTest('10.41.0.2', 8443));
     verify(!connectTest('10.41.0.2', 8444) && !connectTest('10.51.0.10', 443));
     verify(connectTest('10.41.0.2', 8443));
-    clearLab($store, $service);
+    $deleted = applyBatch($store, $service, [], [$op->mapping->mappingId]);
+    verify($deleted['results'][0]['outcome'] === 'Deleted' && !$deleted['risks']
+        && !$store->mappings()['records'] && PfObservation::emptyAnchor(RuntimeReader::pf(...)));
     verify(!connectTest('10.41.0.2', 8443));
+    clearLab($store, $service);
     $after = RuntimeReader::pf();
     verify($main['nat'] === $after['nat'] && $main['filter'] === $after['filter']
         && hash_file('sha256', '/conf/config.xml') === $original);
