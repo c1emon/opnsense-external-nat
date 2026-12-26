@@ -174,6 +174,14 @@ final class PfObservation
         ];
     }
 
+    public static function ordinaryMissing(array $report): bool
+    {
+        $rules = $report['runtime']['rules'];
+        // PfObservation reports Missing only after exact comparison and ownership checks.
+        return $report['runtime']['result'] === 'Missing' && ($report['anchorRisk'] ?? true) === false
+            && (!$rules || (count($rules) === 1 && $rules[0]['kind'] === 'Rdr'));
+    }
+
     public static function parse(string $line, string $kind): ?array
     {
         $rdr = $kind === 'Rdr';

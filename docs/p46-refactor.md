@@ -37,3 +37,4 @@
 
 - 阶段 1 通过[本地入口](../tests/README.md)的 PHP 语法检查和 30 次运行。基线 29 次，新增缺失挂载的替身检查。真实 StaticAnchor 类通过模拟 PF 文本验证相同的读取与清理区别。
 - 阶段 2 共 32 次通过。CLI、configd 脚本和早晚启动钩子通过同一入口加载本模块的类，MVC 保留原生加载方式。MappingRecord 按分表规则重建记录，独立回读保留严格类型和列表顺序。调整 retry 插入位置后可正常确认，错误版本、类型和缺项拒绝。候选 0.6.7 在模拟平台上报告 Unsupported。
+- 阶段 3 共 33 次通过。MappingView 组装观察结果和去除采样时间的变化依据。IncidentEvidence 计算关联与无 ID 证据，IncidentResolution 判断指定事件是否核清。对照完整、未知、部分与全部缺失及复合违规，确认判定不写库、不加载 PF。

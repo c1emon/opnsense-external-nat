@@ -245,7 +245,7 @@ final class MappingService
                     $this->withdraw(null, !StateStore::markers($this->lock));
                     throw $error;
                 }
-                if ($this->resolved($event, $pf) && !$this->store->disabling()) {
+                if (IncidentResolution::resolved($this->state, $event, $pf) && !$this->store->disabling()) {
                     unset($this->state['incidents'][$eventId]);
                     $outcome = 'Unknown';
                     $this->state = $this->store->saveMappings($this->state, $eventId);
@@ -260,82 +260,6 @@ final class MappingService
             $outcome = 'Unknown';
         }
         return compact('eventId', 'outcome', 'protection');
-    }
-
-    private function resolved(array $event, array $pf): bool
-    {
-        if ($this->state['orphans'] || !$pf['complete'] || !$pf['hooks']) {
-            return false;
-        }
-        // The complete dedicated inventory excludes residual unassociated rules, even after deletion.
-        foreach ($event['items'] as $item) {
-            if (!$item['verified'] || $this->overlapsResidual($item, $pf)) {
-                return false;
-            }
-            if ($item['mappingId'] === null) {
-                continue;
-            }
-            $key = '@' . $item['mappingId'];
-            $row = $this->state['records'][$key] ?? null;
-            if ($row && ($row['mappingVersion'] !== $item['mappingVersion']
-                || $row['endpointVersion'] !== $item['endpointVersion'] || $row['phase'] !== 'Stopped'
-                || $row['confirming'] || $row['withdraw'] || $row['result'] === 'Pending'
-                || !empty($pf['reports'][$key]['runtime']['rules']))) {
-                return false;
-            }
-        }
-        return true;
-    }
-
-    private function overlapsResidual(array $item, array $pf): bool
-    {
-        $expected = $item['expected'];
-        $observed = $item['observed'];
-        $target = $observed['translation'] ?? ['address' => $observed['destination'], 'port' => $observed['destinationPort']];
-        $entrances = [[$observed['destination'], $observed['destinationPort']]];
-        $targets = [[$target['address'], $target['port']]];
-        if (isset($expected['address'])) {
-            $entrances[] = [$expected['address'], $expected['port']];
-            $targets[] = [$expected['target'], $expected['targetPort']];
-        }
-        // A PF shrink can finish before its verification is committed.
-        foreach ($this->state['records'] as $row) {
-            $entry = $row['entry'];
-            if (($row['withdraw'] || $row['confirming'] || $row['result'] === 'Pending')
-                && (in_array([$entry['externalAddress'], $entry['externalPort']], $entrances, true)
-                    || in_array([$entry['targetAddress'], $entry['targetPort']], $targets, true))) {
-                return true;
-            }
-            foreach ($row['deviations'] as $d) {
-                if ($d['withdrawal'] !== 'Verified' && (in_array([$d['address'], $d['externalPort']], $entrances, true)
-                    || in_array([$d['targetAddress'], $d['targetPort']], $targets, true))) {
-                    return true;
-                }
-            }
-        }
-        foreach ($pf['reports'] as $key => $report) {
-            $row = $this->state['records'][$key];
-            if (isset($pf['live'][$key]) && $row['phase'] === 'Active' && $row['result'] === 'Succeeded'
-                && !$row['withdraw'] && !$row['confirming'] && $report['conflict'] === 'Clear') {
-                continue;
-            }
-            foreach ($report['runtime']['rules'] as $rule) {
-                if (!isset($rule['destination'])) {
-                    return true;
-                }
-                $actual = [$rule['destination'], $rule['destinationPort']];
-                if ($rule['kind'] === 'Rdr') {
-                    if (in_array($actual, $entrances, true)) {
-                        return true;
-                    }
-                    $actual = [$rule['translation']['address'], $rule['translation']['port']];
-                }
-                if (in_array($actual, $targets, true)) {
-                    return true;
-                }
-            }
-        }
-        return false;
     }
 
     public function acknowledgeRollback(string $revision, string $event): array
@@ -943,7 +867,7 @@ final class MappingService
             if (!$rules || $report['runtime']['result'] === 'Unknown') {
                 continue;
             }
-            if (isset($pf['live'][$key]) || self::ordinaryMissing($report)) {
+            if (isset($pf['live'][$key]) || PfObservation::ordinaryMissing($report)) {
                 if ($detectResidual && in_array($row['phase'], ['Stopped', 'Deleting'], true)) {
                     $row['withdraw'] = true;
                     $changes[$key] = self::restriction($row);
@@ -957,7 +881,7 @@ final class MappingService
                 $row['reason'] = $reason;
             }
             $row['withdraw'] = true;
-            self::deviations($row, $rules);
+            $row['deviations'] = IncidentEvidence::deviations($row, $rules);
             $changes[$key] = self::restriction($row);
             $this->state['records'][$key] = $row;
         }
@@ -1002,84 +926,20 @@ final class MappingService
     {
         $before = $this->state['orphans'];
         $device = $batch !== null && !empty($pf['foreign']) ? $this->binding() : null;
-        foreach ($pf['foreign'] ?? [] as $rule) {
-            $rdr = $rule['kind'] === 'Rdr';
-            if ($batch !== null && $rdr && $this->state['registerAnchors'] && $pf['hooks']) {
-                $requested = array_filter($this->state['records'], static fn($row) =>
-                    $row['entry']['externalPort'] === $rule['destinationPort']
-                    && $row['entry']['externalAddress'] === $rule['destination']);
-                foreach ($this->matchingPasses($rule, $pf['foreign']) as $pass) {
-                    $pair = ['mappingId' => null, 'mappingVersion' => null, 'endpointVersion' => null,
-                        'observed' => $rule, 'pass' => $pass, 'verified' => false];
-                    if (!$requested) {
-                        $this->recordEvidence('PortViolation', $pair + ['expected' => ['requested' => false]], $batch);
-                    }
-                    if ($device !== null && $rule['device'] !== $device) {
-                        $this->recordEvidence('IsolationViolation', $pair + ['expected' => ['device' => $device]], $batch);
-                    }
-                }
-            }
-            $item = ['address' => $rdr ? $rule['destination'] : null, 'endpointVersion' => null,
-                'protocol' => 'TCP', 'externalPort' => $rdr ? $rule['destinationPort'] : null,
-                'targetAddress' => $rdr ? $rule['translation']['address'] : $rule['destination'],
-                'targetPort' => $rdr ? $rule['translation']['port'] : $rule['destinationPort'],
-                'withdrawal' => 'Unknown'];
-            if (!in_array($item, $this->state['orphans'], true)) {
-                $this->state['orphans'][] = $item;
-            }
+        $observed = IncidentEvidence::foreign($pf, $this->state, $device, $batch !== null);
+        foreach ($observed['findings'] as [$type, $evidence]) {
+            $this->recordEvidence($type, $evidence, $batch);
         }
+        $this->state['orphans'] = $observed['orphans'];
         return $batch || $before !== $this->state['orphans'];
-    }
-
-    private function matchingPasses(array $rdr, array $rules): iterable
-    {
-        foreach ($rules as $pass) {
-            if ($pass['kind'] === 'Filter' && isset($rdr['tag']) && $rdr['tag'] === $pass['tagged']
-                && $pass['device'] === $rdr['device'] && $pass['quick']
-                && ($pass['source'] === $rdr['source'] || $pass['source'] === 'any' || $rdr['source'] === 'any')
-                && $pass['destination'] === $rdr['translation']['address']
-                && $pass['destinationPort'] === $rdr['translation']['port']) {
-                yield $pass;
-            }
-        }
     }
 
     /** Batch only newly confirmed evidence from this sample, independently per reason. */
     private function incident(array $row, array $rules, array &$batch): ?string
     {
-        $item = $row['entry'];
-        $reason = null;
-        foreach ($rules as $rule) {
-            $rdr = $rule['kind'] === 'Rdr';
-            $types = [];
-            if ($rdr && $rule['destinationPort'] !== $item['externalPort']) {
-                $types[] = 'PortViolation';
-            }
-            if (($rdr && $rule['destination'] !== $item['externalAddress'])
-                || (isset($rule['device']) && $rule['device'] !== $row['device'])) {
-                $types[] = 'IsolationViolation';
-            }
-            if (!$rdr && isset($rule['destination']) && ($rule['destination'] !== $item['targetAddress']
-                || $rule['destinationPort'] !== $item['targetPort'])) {
-                $reason ??= 'TargetMismatch';
-            }
-            if ($rdr && ($rule['translation']['address'] !== $item['targetAddress']
-                || $rule['translation']['port'] !== $item['targetPort'])) {
-                $reason ??= 'TargetMismatch';
-            }
-            foreach ($types as $type) {
-                if ($reason !== 'PortViolation') {
-                    $reason = $type;
-                }
-                $evidence = [
-                    'mappingId' => $item['mappingId'], 'mappingVersion' => $row['mappingVersion'],
-                    'endpointVersion' => $row['endpointVersion'], 'expected' => ['device' => $row['device'],
-                        'address' => $item['externalAddress'], 'port' => $item['externalPort'],
-                        'target' => $item['targetAddress'], 'targetPort' => $item['targetPort']],
-                    'observed' => $rule, 'verified' => false,
-                ];
-                $this->recordEvidence($type, $evidence, $batch);
-            }
+        ['reason' => $reason, 'findings' => $findings] = IncidentEvidence::associated($row, $rules);
+        foreach ($findings as [$type, $evidence]) {
+            $this->recordEvidence($type, $evidence, $batch);
         }
         return $reason;
     }
@@ -1166,7 +1026,7 @@ final class MappingService
                 $row['withdraw'] = true;
             }
             $running = $row['phase'] === 'Active' && $row['result'] === 'Succeeded';
-            $partial = $running && self::ordinaryMissing($report) && $rules;
+            $partial = $running && PfObservation::ordinaryMissing($report) && $rules;
             if (($rules && !$partial && !isset($pf['live'][$key])) || (($rules || $running) && $report['conflict'] === 'AdminConflict')) {
                 $incident = $this->incident($row, $rules, $batch);
                 if (!in_array($row['phase'], ['Deleting', 'Stopped'], true)) {
@@ -1174,7 +1034,7 @@ final class MappingService
                     $row['reason'] = $incident ?? ($report['conflict'] === 'AdminConflict' ? 'AdminConflict' : 'VerifyFailed');
                 }
                 $row['withdraw'] = true;
-                self::deviations($row, $rules);
+                $row['deviations'] = IncidentEvidence::deviations($row, $rules);
             } elseif ($localTarget && in_array($row['phase'], ['Active', 'Paused'], true)) {
                 $row['phase'] = 'Stopped';
                 $row['reason'] = 'LocalDenied';
@@ -1190,7 +1050,7 @@ final class MappingService
             if ($row['phase'] === 'Active' && !$row['withdraw'] && $row['result'] === 'Succeeded') {
                 if (isset($pf['live'][$key])) {
                     $keep[$key] = $row;
-                } elseif (self::ordinaryMissing($report)) {
+                } elseif (PfObservation::ordinaryMissing($report)) {
                     $this->missing = $this->missing || RetryDelay::due($row);
                     // Shrink away a lone exact translation. Never complete a pair during deletion.
                     $load = $load || $partial;
@@ -1326,31 +1186,6 @@ final class MappingService
         return $facts && $local ? $facts + ['local' => $local] : null;
     }
 
-    private static function deviations(array &$row, array $rules): void
-    {
-        foreach ($rules as $rule) {
-            $rdr = $rule['kind'] === 'Rdr';
-            if (!$rdr && (!isset($rule['destination']) || array_filter($rules, static fn($other) =>
-                $other['kind'] === 'Rdr' && $other['translation']['address'] === $rule['destination']
-                && $other['translation']['port'] === $rule['destinationPort']))) {
-                continue;
-            }
-            $deviation = [
-                'address' => $rdr ? $rule['destination'] : null, 'endpointVersion' => $row['endpointVersion'],
-                'protocol' => 'TCP', 'externalPort' => $rdr ? $rule['destinationPort'] : null,
-                'targetAddress' => $rdr ? $rule['translation']['address'] : $rule['destination'],
-                'targetPort' => $rdr ? $rule['translation']['port'] : $rule['destinationPort'],
-                'withdrawal' => 'Pending',
-            ];
-            $previous = array_search(array_replace($deviation, ['withdrawal' => 'Verified']), $row['deviations'], true);
-            if ($previous !== false) {
-                $row['deviations'][$previous] = $deviation;
-            } elseif (!in_array($deviation, $row['deviations'], true)) {
-                $row['deviations'][] = $deviation;
-            }
-        }
-    }
-
     private function recover(): array
     {
         $this->withdraw();
@@ -1484,72 +1319,14 @@ final class MappingService
         if ($facts && $this->binding() !== $facts['device']) {
             $facts = null;
         }
-        $evidence = $facts && $local !== null && isset($pf['nat']) ? $facts + ['local' => $local, 'nat' => $pf['nat']] : null;
-        $available = $evidence ? StaticAllocation::plan($this->state, [], $this->state['records'], $evidence)['open'] : [];
         if ($pf) {
             $this->rememberOrphans($pf);
         }
         $pending = $this->unshared + StateStore::markers($this->lock);
-        $runtimeKnown = !$pending && !$this->store->disabling();
-        $mappings = [];
-        foreach ($this->state['records'] as $key => $row) {
-            $localTarget = in_array($row['entry']['targetAddress'], $local ?? [], true);
-            $report = $pf['reports'][$key] ?? null;
-            $result = $report['runtime']['result'] ?? 'Unknown';
-            if ($result === 'Different' || ($result === 'Missing' && $report['runtime']['rules'])) {
-                $result = 'Mismatch';
-            } elseif ($result === 'Match') {
-                if ($localTarget || $report['conflict'] === 'AdminConflict') {
-                    $result = 'Mismatch';
-                } elseif (!$facts || $local === null || $report['conflict'] === 'Unknown') {
-                    $result = 'Unknown';
-                    $runtimeKnown = false;
-                } elseif ($facts['device'] !== $row['device'] || !in_array($row['entry']['externalAddress'], $facts['addresses'], true)) {
-                    $result = 'Mismatch';
-                }
-            }
-            $violation = $row['phase'] === 'Active' && $row['result'] === 'Succeeded'
-                && ($localTarget || ($report['conflict'] ?? null) === 'AdminConflict');
-            if ($violation || $result === 'Mismatch' || (!empty($report['runtime']['rules'])
-                && ($row['phase'] !== 'Active' || $row['result'] !== 'Succeeded' || $row['withdraw']))) {
-                $this->blocked = true;
-            }
-            $reasons = array_values(array_filter([$row['reason']]));
-            if (isset($pending[$key])) {
-                $reasons = array_values(array_unique([$pending[$key]['reason'] ?? 'VerifyFailed', 'RecoveryBlocked']));
-                $row['deviations'] = $pending[$key]['deviations'];
-            }
-            $waiting = [];
-            if (StaticAllocation::waiting($row)) {
-                $reason = $localTarget ? 'LocalDenied' : StaticAllocation::eligibility($this->state, $row['entry'], $evidence);
-                if ($reason === 'EvidenceIncomplete') {
-                    $runtimeKnown = false;
-                } elseif ($reason === 'LocalDenied') {
-                    $this->blocked = true;
-                }
-                $reasons = $reason ? [$reason] : $reasons;
-                if (isset($available[$key])) {
-                    $reasons = [];
-                } elseif ($row['endpointVersion'] === null && in_array($reason, [null, 'AdminConflict'], true)) {
-                    $reasons = [$reason ?? 'CapacityExceeded'];
-                    $waiting['waiting'] = [['address' => $row['entry']['externalAddress'], 'reason' => $reasons[0]]];
-                }
-            }
-            $mappings[] = $waiting + [
-                'mapping' => $row['entry'], 'mappingVersion' => $row['mappingVersion'],
-                'baseRevision' => $row['baseRevision'], 'phase' => $row['phase'],
-                'reasons' => $reasons, 'deviations' => $row['deviations'],
-                'endpoints' => $row['endpointVersion'] === null ? [] : [[
-                    'address' => $row['entry']['externalAddress'], 'category' => StaticPolicy::category($row['entry']['externalAddress']),
-                    'endpointVersion' => $row['endpointVersion'], 'reasons' => $result === 'Unknown' ? ['EvidenceIncomplete'] : $report['reasons'],
-                    'commit' => ['result' => $row['result'], 'appliedAt' => $row['appliedAt']],
-                    'runtime' => ['result' => $result, 'checkedAt' => $result === 'Unknown' ? null : $report['runtime']['checkedAt']],
-                ]],
-            ];
-        }
-        if (!($pf['complete'] ?? false)) {
-            $this->blocked = true;
-        }
+        $projection = MappingView::project($this->state, $pf, $facts, $local, $pending, $this->store->disabling());
+        $this->blocked = $this->blocked || $projection['blocked'];
+        $runtimeKnown = $projection['runtimeKnown'];
+        $mappings = $projection['mappings'];
         $complete = !$this->blocked && ($pf['complete'] ?? false);
         $view = [
             'changeToken' => null, 'mappings' => $mappings, 'risks' => $this->risks(),
@@ -1557,17 +1334,9 @@ final class MappingService
             'coverage' => ['declarations' => true, 'runtime' => $complete && $runtimeKnown,
                 'risks' => $complete, 'reasons' => $complete && $runtimeKnown ? [] : ['EvidenceIncomplete']],
         ];
-        $sample = $view;
-        foreach ($sample['mappings'] as &$mapping) {
-            foreach ($mapping['endpoints'] as &$endpoint) {
-                unset($endpoint['runtime']['checkedAt']);
-            }
-        }
-        unset($mapping, $endpoint);
-        unset($facts['observedAt'], $facts['local']);
         $view['changeToken'] = $this->store->hint->sample($this->state['revision'], 'runtime',
             $complete && $runtimeKnown && !$pending && $facts && $local && empty($this->state['policyUnreadable'])
-                ? [$sample, $facts, $local, array_column($pf['reports'], 'conflict')] : null);
+                ? MappingView::sample($view, $facts, $local, $pf) : null);
         return $view;
     }
 
@@ -1699,14 +1468,6 @@ final class MappingService
         return StaticAllocation::plan($this->state, $new, $prior, $facts, $this->early, $restore);
     }
 
-    private static function ordinaryMissing(array $report): bool
-    {
-        $rules = $report['runtime']['rules'];
-        // PfObservation reports Missing only after exact comparison and ownership checks.
-        return $report['runtime']['result'] === 'Missing' && ($report['anchorRisk'] ?? true) === false
-            && (!$rules || (count($rules) === 1 && $rules[0]['kind'] === 'Rdr'));
-    }
-
     private function repair(): void
     {
         foreach (array_keys($this->state['records']) as $key) {
@@ -1717,7 +1478,7 @@ final class MappingService
             }
             $pf = $this->read();
             $report = $pf['reports'][$key];
-            if (!self::ordinaryMissing($report) || $report['conflict'] !== 'Clear') {
+            if (!PfObservation::ordinaryMissing($report) || $report['conflict'] !== 'Clear') {
                 continue;
             }
             foreach ($pf['reports'] as $other => $evidence) {
@@ -1751,7 +1512,7 @@ final class MappingService
                 if ($current['phase'] !== 'Active' || $current['withdraw'] || $this->protectedGateway() || $this->outage) {
                     return;
                 }
-                if (self::ordinaryMissing($pf['reports'][$key]) && $pf['reports'][$key]['conflict'] === 'Clear') {
+                if (PfObservation::ordinaryMissing($pf['reports'][$key]) && $pf['reports'][$key]['conflict'] === 'Clear') {
                     $this->assertOpen($pf['live'] + [$key => $current], $pf);
                     continue;
                 }

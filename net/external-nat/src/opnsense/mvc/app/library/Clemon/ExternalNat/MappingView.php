@@ -1,0 +1,89 @@
+<?php
+
+namespace Clemon\ExternalNat;
+
+/** Project immutable observations into the gateway response and its time-independent hint. */
+final class MappingView
+{
+    public static function project(
+        array $state, ?array $pf, ?array $facts, ?array $local, array $pending, bool $disabling
+    ): array {
+        $blocked = false;
+        $evidence = $facts && $local !== null && isset($pf['nat']) ? $facts + ['local' => $local, 'nat' => $pf['nat']] : null;
+        $available = $evidence ? StaticAllocation::plan($state, [], $state['records'], $evidence)['open'] : [];
+        $runtimeKnown = !$pending && !$disabling;
+        $mappings = [];
+        foreach ($state['records'] as $key => $row) {
+            $localTarget = in_array($row['entry']['targetAddress'], $local ?? [], true);
+            $report = $pf['reports'][$key] ?? null;
+            $result = $report['runtime']['result'] ?? 'Unknown';
+            if ($result === 'Different' || ($result === 'Missing' && $report['runtime']['rules'])) {
+                $result = 'Mismatch';
+            } elseif ($result === 'Match') {
+                if ($localTarget || $report['conflict'] === 'AdminConflict') {
+                    $result = 'Mismatch';
+                } elseif (!$facts || $local === null || $report['conflict'] === 'Unknown') {
+                    $result = 'Unknown';
+                    $runtimeKnown = false;
+                } elseif ($facts['device'] !== $row['device'] || !in_array($row['entry']['externalAddress'], $facts['addresses'], true)) {
+                    $result = 'Mismatch';
+                }
+            }
+            $violation = $row['phase'] === 'Active' && $row['result'] === 'Succeeded'
+                && ($localTarget || ($report['conflict'] ?? null) === 'AdminConflict');
+            if ($violation || $result === 'Mismatch' || (!empty($report['runtime']['rules'])
+                && ($row['phase'] !== 'Active' || $row['result'] !== 'Succeeded' || $row['withdraw']))) {
+                $blocked = true;
+            }
+            $reasons = array_values(array_filter([$row['reason']]));
+            if (isset($pending[$key])) {
+                $reasons = array_values(array_unique([$pending[$key]['reason'] ?? 'VerifyFailed', 'RecoveryBlocked']));
+                $row['deviations'] = $pending[$key]['deviations'];
+            }
+            $waiting = [];
+            if (StaticAllocation::waiting($row)) {
+                $reason = $localTarget ? 'LocalDenied' : StaticAllocation::eligibility($state, $row['entry'], $evidence);
+                if ($reason === 'EvidenceIncomplete') {
+                    $runtimeKnown = false;
+                } elseif ($reason === 'LocalDenied') {
+                    $blocked = true;
+                }
+                $reasons = $reason ? [$reason] : $reasons;
+                if (isset($available[$key])) {
+                    $reasons = [];
+                } elseif ($row['endpointVersion'] === null && in_array($reason, [null, 'AdminConflict'], true)) {
+                    $reasons = [$reason ?? 'CapacityExceeded'];
+                    $waiting['waiting'] = [['address' => $row['entry']['externalAddress'], 'reason' => $reasons[0]]];
+                }
+            }
+            $mappings[] = $waiting + [
+                'mapping' => $row['entry'], 'mappingVersion' => $row['mappingVersion'],
+                'baseRevision' => $row['baseRevision'], 'phase' => $row['phase'],
+                'reasons' => $reasons, 'deviations' => $row['deviations'],
+                'endpoints' => $row['endpointVersion'] === null ? [] : [[
+                    'address' => $row['entry']['externalAddress'], 'category' => StaticPolicy::category($row['entry']['externalAddress']),
+                    'endpointVersion' => $row['endpointVersion'], 'reasons' => $result === 'Unknown' ? ['EvidenceIncomplete'] : $report['reasons'],
+                    'commit' => ['result' => $row['result'], 'appliedAt' => $row['appliedAt']],
+                    'runtime' => ['result' => $result, 'checkedAt' => $result === 'Unknown' ? null : $report['runtime']['checkedAt']],
+                ]],
+            ];
+        }
+        if (!($pf['complete'] ?? false)) {
+            $blocked = true;
+        }
+        return compact('mappings', 'runtimeKnown', 'blocked');
+    }
+
+    public static function sample(array $view, array $facts, array $local, array $pf): array
+    {
+        $sample = $view;
+        foreach ($sample['mappings'] as &$mapping) {
+            foreach ($mapping['endpoints'] as &$endpoint) {
+                unset($endpoint['runtime']['checkedAt']);
+            }
+        }
+        unset($mapping, $endpoint);
+        unset($facts['observedAt'], $facts['local']);
+        return [$sample, $facts, $local, array_column($pf['reports'], 'conflict')];
+    }
+}
