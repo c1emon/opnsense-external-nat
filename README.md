@@ -2,7 +2,7 @@
 
 **当前进度**　[P4.6 核心结构整理](docs/p46-refactor.md)已完成整体复审、[本地回归](tests/README.md)和隔离来宾复验。范围仍为单入口 IPv4、TCP、DNAT、Static。新建 SQLite v7，旧预览库不迁移。
 
-**已验证构建**　[0.6.7 最终实验包](docs/p4-validation.md#p46-隔离复验)在 OPNsense 26.7 CE amd64 隔离来宾通过静态组合验证，报告 Gateway API v1-d2 的 `Full`。同版本候选包仍报告 `Unsupported`，请按验证记录中的包摘要区分。尚未执行 M2、M3 或真实设备验证，不用于生产。
+**已验证构建**　[0.6.7 最终实验包](docs/p4-validation.md#p46-隔离复验)在 OPNsense 26.7 CE amd64 隔离来宾通过静态组合验证，报告 Gateway API v1-d2 的 `Full`。同版本候选包仍报告 `Unsupported`，请按验证记录中的包摘要区分。[M2 静态 IPv4 隔离联验](tests/m2/README.md)已通过。尚未执行 M3 或实机验收，不用于生产。
 
 **使用边界**　Controller 仅使用 Read 和 Write。管理员通过本地命令或独立 Maintenance 权限执行紧急停用、解除、逐项孤儿清理及不可逆退役。解除网关限制不重开已停止映射。见[保护需求](docs/requirements.md#p4-本地安全保护)、[执行顺序](docs/design.md#p4-保护与恢复)、[接口和权限](docs/api.md#p4-受管操作)、[隔离复验](tests/p4/README.md)及[路线图](ROADMAP.md)。
 
