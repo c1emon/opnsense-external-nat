@@ -33,6 +33,18 @@ function verifyAnchorDrift(array $row, callable $read): void
         $runtime = $pf['reports']['@m-a']['runtime'];
         verify($pf['complete'] && !$pf['live'] && $runtime['result'] === 'Different' && $runtime['rules'] === $rules);
     }
+    // The external address participates in the ownership tag, unlike the device and ports.
+    $row['entry']['externalAddress'] = '10.40.0.3';
+    $pf = $read(['@m-a' => $row]);
+    verify(!$pf['live'] && !$pf['complete'] && $pf['removable'] && $pf['foreign'] === $rules);
+    verify($pf['reports']['@m-a']['runtime']['result'] === 'Missing');
+}
+
+function verifyUnparseableFilter(array $pf): void
+{
+    $report = $pf['reports']['@m-a'];
+    verify(!$pf['complete'] && !$pf['live'] && !$pf['removable'] && !$pf['foreign']);
+    verify(PfObservation::ordinaryMissing($report) && array_column($report['runtime']['rules'], 'kind') === ['Rdr']);
 }
 
 function example(string $scenario): array

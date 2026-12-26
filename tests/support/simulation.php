@@ -48,6 +48,8 @@ class RuntimeReader
 
 class StaticAnchor
 {
+    use StaticAnchorRules;
+
     public static array $live = [];
     public static array $nat = [];
     public static ?array $natAfterLoad = null;
@@ -74,7 +76,7 @@ class StaticAnchor
     private static function pair(array $row): array
     {
         $item = $row['entry'];
-        $tag = 'sim_' . $row['endpointVersion'];
+        $tag = self::tag($row);
         $match = "on {$row['device']} inet proto tcp from any to";
         $rdr = "rdr $match {$item['externalAddress']} port = {$item['externalPort']} tag $tag"
             . " -> {$item['targetAddress']} port {$item['targetPort']}";
@@ -102,42 +104,33 @@ class StaticAnchor
         if (!$hooks && !$cleanup) {
             throw new PfUnavailable('Unverified hooks');
         }
-        $live = $reports = [];
-        $complete = true;
+        // Compare the whole child inventory, including rules with no current owner.
+        $sets = ['stable' => true, 'hooks' => true, 'children' => [], 'nat' => self::$nat,
+            'rdrRules' => [], 'filterRules' => []];
+        foreach (self::$live as $key => $pair) {
+            if (!isset(self::$partial[$key]) && !isset(self::$modified[$key])) {
+                array_push($sets['rdrRules'], ...$pair['rdrRules']);
+                array_push($sets['filterRules'], ...$pair['filterRules']);
+            }
+        }
+        $pf = self::reconcile($records, $sets);
+        // Explicit fault injections supply parsed evidence instead of pfctl output.
         foreach ($records as $key => $row) {
             if ($row['endpointVersion'] === null) {
                 continue;
             }
-            $entry = $row['entry'];
             if (isset(self::$partial[$key])) {
-                $reports[$key] = ['conflict' => 'Clear', 'reasons' => [], 'anchorRisk' => false,
+                $pf['reports'][$key] = ['conflict' => 'Clear', 'reasons' => [], 'anchorRisk' => false,
                     'runtime' => ['result' => 'Missing', 'checkedAt' => gmdate('c'), 'rules' => [['kind' => self::$partial[$key]]]]];
-                continue;
-            }
-            if (isset(self::$modified[$key])) {
-                $reports[$key] = ['conflict' => 'Clear', 'reasons' => [],
+            } elseif (isset(self::$modified[$key])) {
+                $pf['reports'][$key] = ['conflict' => 'Clear', 'reasons' => [],
                     'runtime' => ['result' => 'Different', 'checkedAt' => gmdate('c'), 'rules' => self::$modified[$key]]];
-                continue;
-            }
-            $pair = self::$live[$key] ?? null;
-            if (($pair['endpointVersion'] ?? null) !== $row['endpointVersion']) {
-                $pair = ['rdrRules' => [], 'filterRules' => []];
-            }
-            // As in StaticAnchor::read, cleanup compares the child rules independently of missing hooks.
-            $reports[$key] = PfObservation::compare(
-                $pair + ['hooks' => true, 'children' => [], 'nat' => self::$nat],
-                $row['device'], $entry['externalAddress'], $entry['externalPort'],
-                $entry['targetAddress'], $entry['targetPort'], 'sim_' . $row['endpointVersion']
-            );
-            if ($reports[$key]['runtime']['result'] === 'Match') {
-                $live[$key] = $row;
-            } elseif ($reports[$key]['runtime']['result'] === 'Unknown') {
-                $complete = false;
             }
         }
-        return compact('live', 'reports') + ['hooks' => $hooks,
-            'complete' => $complete && !self::$foreign, 'removable' => $complete && $hooks && self::$foreign,
-            'foreign' => self::$foreignRules, 'nat' => self::$nat];
+        $pf['removable'] = $hooks && ($pf['removable'] || ($pf['complete'] && self::$foreign));
+        $pf['complete'] = $pf['complete'] && !self::$foreign;
+        $pf['foreign'] = array_merge($pf['foreign'], self::$foreignRules);
+        return $pf + ['hooks' => $hooks, 'nat' => self::$nat];
     }
 
     public static function load(array $records, $lock, ?bool &$executed = null, ?callable $stop = null): void

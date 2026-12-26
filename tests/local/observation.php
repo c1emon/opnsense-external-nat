@@ -38,5 +38,6 @@ verify(array_column($classified['findings'], 0) === ['PortViolation', 'Isolation
 verify(IncidentEvidence::deviations($row, $drift)[0]['targetAddress'] === '10.50.0.99');
 verify($store->mappings() === $state && StaticAnchor::$writes === $before);
 StaticAnchor::$live['@m-a']['filterRules'] = ['unparseable'];
-$unknown = StaticAnchor::read($state['records']);
-verify(!$unknown['complete'] && !$unknown['live'] && $unknown['reports']['@m-a']['runtime']['result'] === 'Unknown');
+$incomplete = StaticAnchor::read($state['records']);
+verifyUnparseableFilter($incomplete);
+verify($result($project($incomplete, $facts)) === 'Mismatch');

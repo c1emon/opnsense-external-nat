@@ -46,5 +46,4 @@ $pf = StaticAnchor::reconcile($records, $sets);
 verify($pf['complete'] && $pf['live'] === $records && $pf['reports']['@m-a']['conflict'] === 'Clear');
 verifyAnchorDrift($row, fn($expected) => StaticAnchor::reconcile($expected, $sets));
 $sets['filterRules'][0] = str_replace('proto tcp', 'proto udp', $sets['filterRules'][0]);
-$pf = StaticAnchor::reconcile($records, $sets);
-verify(!$pf['complete'] && !$pf['live'] && !$pf['removable']);
+verifyUnparseableFilter(StaticAnchor::reconcile($records, $sets));
