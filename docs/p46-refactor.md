@@ -38,3 +38,16 @@
 - 阶段 1 通过[本地入口](../tests/README.md)的 PHP 语法检查和 30 次运行。基线 29 次，新增缺失挂载的替身检查。真实 StaticAnchor 类通过模拟 PF 文本验证相同的读取与清理区别。
 - 阶段 2 共 32 次通过。CLI、configd 脚本和早晚启动钩子通过同一入口加载本模块的类，MVC 保留原生加载方式。MappingRecord 按分表规则重建记录，独立回读保留严格类型和列表顺序。调整 retry 插入位置后可正常确认，错误版本、类型和缺项拒绝。候选 0.6.7 在模拟平台上报告 Unsupported。
 - 阶段 3 共 33 次通过。MappingView 组装观察结果和去除采样时间的变化依据。IncidentEvidence 计算关联与无 ID 证据，IncidentResolution 判断指定事件是否核清。对照完整、未知、部分与全部缺失及复合违规，确认判定不写库、不加载 PF。
+- 阶段 4 共 34 次通过。加载前后检查同一业务锁仍被持有，临时库可独立开启并回滚短写事务。确认开放时已存 Pending，删除时已存 Deleting 且有撤销责任。其他持锁操作撤权后，旧提示不能重开；取锁失败也不沿用上次提示。
+
+## 持锁执行流程
+
+MappingService 在取得锁后建立一次 MappingOperation，返回前固定回执和是否需要重算。下一次操作重新读库，只向紧接着的 rebind 传递巡检提出的提前重试候选，并在新锁内比对完整记录。设备和 PF 采集由 OperationFacts 完成，采集可使观察提示失效。
+
+| 调用场景 | 代码入口和责任 |
+| --- | --- |
+| check、apply | MappingBatch 处理身份、批次和回执。MappingOpening 负责新版本开放、同版修复、核实与失败补偿 |
+| 管理和恢复 | MappingMaintenance 处理维护动作、配置、指定事件解除和回退确认。MappingRecovery 接续未确认限制、回退与停用 |
+| 撤销 | MappingWithdrawal 选出可保留项、刷新等待、持久登记限制、只减不增地加载并核清。加载后出现新偏差时，IncidentRecorder 先登记，当前操作最多额外收缩一次 |
+| 运行观察 | RuntimeObservation 区分只读快照、受管观察和巡检。IncidentRecorder 负责登记，MappingView 只组装结果 |
+| 巡检和恢复 | Reconciliation 负责启动核清、巡检和独立重算。回退确认发现违规时，释放原锁后再单独核清 |

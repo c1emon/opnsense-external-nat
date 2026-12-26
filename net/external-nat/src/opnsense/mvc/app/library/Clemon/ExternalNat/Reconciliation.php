@@ -1,0 +1,98 @@
+<?php
+
+namespace Clemon\ExternalNat;
+
+/** Boot recovery, inspection and independent recalculation after taking a fresh lock. */
+final class Reconciliation
+{
+    public static function recover(MappingOperation $run): array
+    {
+        MappingWithdrawal::withdraw($run);
+        $before = $run->state['records'];
+        $run->state['records'] = array_filter($before, static fn($row) => $row['phase'] !== 'Deleting');
+        if ($before !== $run->state['records']) {
+            $run->saveDeclaration();
+        }
+        $risks = $run->risks();
+        if (!$risks) {
+            $run->store->hint->set(['ready' => true] + $run->store->hint->get());
+        }
+        return compact('risks');
+    }
+
+    public static function inspect(MappingOperation $run): array
+    {
+        $failure = 'EvidenceIncomplete';
+        try {
+            self::recover($run);
+            $view = RuntimeObservation::snapshot($run, inspection: true);
+            if (!$run->outage && $view['changeToken'] !== null && !$view['risks']) {
+                $failure = null;
+            }
+            return ['risks' => $view['risks'], 'failure' => $failure];
+        } catch (PfUnavailable $error) {
+            $run->outage = true;
+            throw $error;
+        } finally {
+            $hint = $run->store->hint->get();
+            if ($run->outage) {
+                $hint['outage'] = [];
+                foreach ($run->state['records'] as $key => $row) {
+                    if ($row['phase'] === 'Active' && !$row['withdraw'] && !RetryDelay::due($row)) {
+                        $hint['outage'][$key] = RetryDelay::identity($row);
+                    }
+                }
+            } elseif (!$failure && !empty($hint['outage'])) {
+                foreach ($run->state['records'] as $key => $row) {
+                    if (isset($row['retry']) && $row['phase'] === 'Active' && !$row['withdraw']
+                        && ($hint['outage'][$key] ?? null) === RetryDelay::identity($row)) {
+                        $run->early[$key] = $row;
+                    }
+                }
+                unset($hint['outage']);
+            }
+            if ($failure) {
+                $hint['token'] = null;
+            }
+            $run->store->hint->set(['checkedAt' => gmdate('c'), 'failure' => $failure] + $hint);
+        }
+    }
+
+    public static function rebind(MappingOperation $run): array
+    {
+        MappingWithdrawal::withdraw($run);
+        $run->early = array_filter($run->early, fn($row, $key) => ($run->state['records'][$key] ?? null) === $row,
+            ARRAY_FILTER_USE_BOTH);
+        if ($run->outage || MappingRecovery::refreshProtection($run)) {
+            return ['risks' => $run->risks()];
+        }
+        if ($run->missing || $run->early) {
+            MappingOpening::repair($run);
+            if ($run->outage || MappingRecovery::refreshProtection($run)) {
+                return ['risks' => $run->risks()];
+            }
+        }
+        $plan = $run->plan([], $run->state['records']);
+        foreach ($plan['open'] as $key => $_) {
+            $row = $run->state['records'][$key];
+            if (!StaticAllocation::waiting($row, ($run->early[$key] ?? null) === $row) || MappingRecovery::refreshProtection($run)) {
+                continue;
+            }
+            $item = $row['entry'];
+            $device = OperationFacts::device($run, [$item['externalAddress']]);
+            if (in_array($item['targetAddress'], OperationFacts::localAddresses($run), true)
+                || DnatConflict::inspect(IncidentRecorder::inspectAndContain($run)['nat'], $device, $item['externalAddress'], $item['externalPort']) !== 'Clear') {
+                continue;
+            }
+            $row['device'] = $device;
+            $row['phase'] = 'Active';
+            $row['result'] = 'Pending';
+            $row['reason'] = $row['appliedAt'] = null;
+            $row['endpointVersion'] = (string)((int)$run->state['revision'] + 1);
+            if (!MappingOpening::open($run, $key, $row) && ($run->halt || $run->blocked)) {
+                break;
+            }
+        }
+        return ['risks' => $run->risks()];
+    }
+}

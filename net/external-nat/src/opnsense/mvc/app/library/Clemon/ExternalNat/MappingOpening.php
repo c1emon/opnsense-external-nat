@@ -1,0 +1,175 @@
+<?php
+
+namespace Clemon\ExternalNat;
+
+use RuntimeException;
+use Throwable;
+
+/** Open a new version or repair an existing success with the same authorization checks. */
+final class MappingOpening
+{
+    /** One synchronous recheck. Never write the tentative success over a newer database. */
+    public static function open(MappingOperation $run, string $key, array $row, array &$effects = []): bool
+    {
+        $run->state['records'][$key] = $row;
+        $run->saveDeclaration();
+        $effects = ['MappingSaved', 'OpeningStarted', 'RevisionAdvanced'];
+        $expected = null;
+        $executed = false;
+        try {
+            $pf = IncidentRecorder::inspectAndContain($run, unexecuted: $key);
+            $wanted = $pf['live'] + [$key => $row];
+            foreach ($pf['reports'] as $k => $report) {
+                if ($report['runtime']['rules'] && !isset($pf['live'][$k])) {
+                    throw new RuntimeException('Drift during open');
+                }
+            }
+            self::assertOpen($run, $wanted, $pf);
+            StaticAnchor::load($wanted, $run->lock, $executed, $run->store->disabling(...));
+            self::assertOpen($run, $wanted, IncidentRecorder::verifyLoaded($run, $wanted));
+            $run->state['records'][$key]['result'] = 'Succeeded';
+            unset($run->state['records'][$key]['retry']);
+            $run->state['records'][$key]['appliedAt'] = gmdate('c');
+            $run->state['records'][$key]['confirming'] = true;
+            $expected = $run->state;
+            // saveDeclaration performs one independent confirmation on a lost commit reply.
+            $run->saveDeclaration();
+            $confirmed = array_replace($wanted, [$key => $run->state['records'][$key]]);
+            self::assertOpen($run, $confirmed, IncidentRecorder::verifyLoaded($run, $confirmed));
+            $run->state['records'][$key]['confirming'] = false;
+            try {
+                $run->persist();
+            } catch (Throwable) {
+                $released = $run->state;
+                $released['revision'] = (string)((int)$released['revision'] + 1);
+                try {
+                    $run->state = $run->store->mappings();
+                } catch (Throwable) {
+                    // The original success is certain. A later reader decides by the durable guard.
+                    $run->state['revision'] = null;
+                    $run->blocked = true;
+                    $effects[] = 'CommitSaved';
+                    return false;
+                }
+                if (!MappingRecord::confirms($run->state, $released)) {
+                    throw new RuntimeException('Release unconfirmed');
+                }
+            }
+            $confirmed[$key] = $run->state['records'][$key];
+            self::assertOpen($run, $confirmed, IncidentRecorder::verifyLoaded($run, $confirmed));
+            return true;
+        } catch (Throwable) {
+            $run->halt = true;
+            try {
+                $run->state = $run->store->mappings();
+                $current = $run->state['records'][$key] ?? null;
+                if (!$current || $current['endpointVersion'] !== $row['endpointVersion']) {
+                    throw new RuntimeException('Attempt changed');
+                }
+                if ($current['result'] === 'Succeeded' && !in_array($current['phase'], ['Stopped', 'Deleting'], true)) {
+                    $run->state['records'][$key]['phase'] = 'Stopped';
+                    $run->state['records'][$key]['reason'] = 'RecoveryBlocked';
+                    $run->state['records'][$key]['withdraw'] = true;
+                    $run->persist();
+                    $effects[] = 'RecoveryBlocked';
+                }
+                MappingWithdrawal::withdraw($run, unexecuted: $executed ? null : $key);
+                $effects[] = 'WithdrawalVerified';
+                if ($executed && $expected === null && !$run->outage && !MappingRecovery::refreshProtection($run)
+                    && $run->state['records'][$key]['result'] === 'Failed') {
+                    $run->halt = false;
+                }
+            } catch (Throwable $error) {
+                if ($expected !== null) {
+                    MappingRecovery::markStops($run, [
+                        $key => ['phase' => 'Stopped', 'reason' => 'RecoveryBlocked'] + MappingRecovery::restriction($row),
+                    ]);
+                }
+                // Under the same exclusive lock, remove our attempt even on a storage outage.
+                $run->state['records'][$key]['withdraw'] = true;
+                MappingWithdrawal::withdraw($run, save: false);
+                $effects[] = 'WithdrawalVerified';
+                throw $error;
+            }
+            return false;
+        }
+    }
+
+    private static function assertOpen(MappingOperation $run, array $records, array $pf): void
+    {
+        if ($run->outage || MappingRecovery::refreshProtection($run) || StateStore::markers($run->lock)) {
+            throw new RuntimeException('Recovery blocked');
+        }
+        $device = OperationFacts::device($run, array_column(array_column($records, 'entry'), 'externalAddress'));
+        $local = OperationFacts::localAddresses($run);
+        foreach ($records as $key => $row) {
+            $item = $row['entry'];
+            if (($run->state['records'][$key] ?? null) !== $row
+                || !in_array($row['result'], ['Pending', 'Succeeded'], true)
+                || in_array($item['targetAddress'], $local, true)
+                || StaticPolicy::denial((object)$item, $run->state) || $row['device'] !== $device || $row['phase'] !== 'Active' || $row['withdraw']
+                || DnatConflict::inspect($pf['nat'], $device, $item['externalAddress'], $item['externalPort']) !== 'Clear') {
+                throw new RuntimeException('Cannot confirm authorization');
+            }
+        }
+    }
+
+    public static function repair(MappingOperation $run): void
+    {
+        foreach (array_keys($run->state['records']) as $key) {
+            $row = $run->state['records'][$key];
+            if ($row['phase'] !== 'Active' || $row['result'] !== 'Succeeded' || $row['withdraw']
+                || $row['confirming'] || (!isset($run->early[$key]) && !RetryDelay::due($row)) || MappingRecovery::refreshProtection($run)) {
+                continue;
+            }
+            $pf = IncidentRecorder::inspectAndContain($run);
+            $report = $pf['reports'][$key];
+            if (!PfObservation::ordinaryMissing($report) || $report['conflict'] !== 'Clear') {
+                continue;
+            }
+            foreach ($pf['reports'] as $other => $evidence) {
+                if ($other !== $key && $evidence['runtime']['rules'] && !isset($pf['live'][$other])) {
+                    throw new RuntimeException('Concurrent drift during repair');
+                }
+            }
+            $wanted = $pf['live'] + [$key => $row];
+            self::assertOpen($run, $wanted, $pf);
+            $run->store->hint->sample($run->state['revision'], 'runtime', null);
+            $executed = false;
+            try {
+                StaticAnchor::load($wanted, $run->lock, $executed, $run->store->disabling(...));
+                self::assertOpen($run, $wanted, IncidentRecorder::verifyLoaded($run, $wanted));
+            } catch (Throwable $error) {
+                if (!$executed) {
+                    throw $error;
+                }
+                // Do not keep a newly restored pair whose post-load authorization was not verified.
+                $run->state['records'][$key]['withdraw'] = true;
+                try {
+                    $run->persist();
+                } catch (Throwable $storage) {
+                    MappingRecovery::markStops($run, [
+                        $key => ['phase' => 'Stopped', 'reason' => 'RecoveryBlocked'] + MappingRecovery::restriction($row),
+                    ]);
+                    MappingWithdrawal::withdraw($run, save: false);
+                    throw $storage;
+                }
+                MappingWithdrawal::withdraw($run);
+                $current = $run->state['records'][$key];
+                $pf = IncidentRecorder::inspectAndContain($run);
+                if ($current['phase'] !== 'Active' || $current['withdraw'] || MappingRecovery::refreshProtection($run) || $run->outage) {
+                    return;
+                }
+                if (PfObservation::ordinaryMissing($pf['reports'][$key]) && $pf['reports'][$key]['conflict'] === 'Clear') {
+                    self::assertOpen($run, $pf['live'] + [$key => $current], $pf);
+                    continue;
+                }
+                throw $error;
+            }
+            if (isset($row['retry'])) {
+                unset($run->state['records'][$key]['retry']);
+                $run->saveDeclaration();
+            }
+        }
+    }
+}

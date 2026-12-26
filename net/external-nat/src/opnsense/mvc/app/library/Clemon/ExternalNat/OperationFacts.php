@@ -1,0 +1,91 @@
+<?php
+
+namespace Clemon\ExternalNat;
+
+use RuntimeException;
+use Throwable;
+
+/** Collect device facts and invalidate volatile hints under the current operation lock. */
+final class OperationFacts
+{
+    public static function binding(MappingOperation $run): ?string
+    {
+        try {
+            $device = InterfaceFacts::binding('/conf/config.xml', $run->state['interface'])['device'];
+        } catch (Throwable) {
+            $device = null;
+        }
+        self::track($run, 'device', $device === null ? null : [$device]);
+        return $device;
+    }
+
+    public static function device(MappingOperation $run, array $addresses): string
+    {
+        $facts = self::interfaceFacts($run);
+        if (!$run->state['registerAnchors'] || $run->store->snapshot()['revision'] !== $run->state['revision']
+            || array_diff($addresses, $facts['addresses'])) {
+            throw new RuntimeException('Interface unavailable');
+        }
+        return $facts['device'];
+    }
+
+    public static function interfaceFacts(MappingOperation $run): array
+    {
+        $items = $facts = null;
+        try {
+            $facts = InterfaceFacts::current($run->state['interface']);
+            $items = InterfaceQuery::discover($run->state, static fn() => $facts)['interfaces'];
+            unset($items[0]['observedAt']);
+            return $facts;
+        } finally {
+            self::track($run, 'device', $facts ? [$facts['device']] : null);
+            self::track($run, 'interfaces', $items);
+            unset($facts['observedAt'], $facts['local']);
+            self::track($run, 'binding', $facts);
+        }
+    }
+
+    public static function localAddresses(MappingOperation $run): array
+    {
+        $local = null;
+        try {
+            return $local = RuntimeReader::localAddresses();
+        } finally {
+            self::track($run, 'local', $local);
+        }
+    }
+
+    public static function samplePf(MappingOperation $run, bool $cleanup = false): array
+    {
+        try {
+            $pf = StaticAnchor::read($run->state['records'], $cleanup);
+        } catch (Throwable $error) {
+            $run->outage = $run->outage || $error instanceof PfUnavailable;
+            self::trackPf($run, ['reports' => [], 'complete' => false]);
+            throw $error;
+        }
+        $run->outage = $run->outage || !($pf['hooks'] ?? true);
+        self::trackPf($run, $pf);
+        return $pf;
+    }
+
+    private static function trackPf(MappingOperation $run, array $pf): void
+    {
+        $reports = $pf['reports'];
+        foreach ($reports as &$report) {
+            unset($report['runtime']['checkedAt']);
+        }
+        unset($report);
+        self::track($run, 'pf', $pf['complete'] && ($pf['hooks'] ?? true) ? $reports : null);
+    }
+
+    private static function track(MappingOperation $run, string $part, ?array $data): void
+    {
+        try {
+            $run->store->hint->sample($run->state['revision'], $part, $data, $run->outage);
+        } catch (Throwable) {
+            syslog(LOG_ERR, 'External NAT observation hint unavailable');
+            $run->blocked = true;
+        }
+    }
+}
