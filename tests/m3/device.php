@@ -10,16 +10,27 @@ putenv('ENAT_EXAMPLES=/mnt/examples');
 classes('/usr/local/opnsense/mvc/app/library/Clemon/ExternalNat');
 $store = new StateStore();
 $service = new MappingService($store);
+// Keep scripted multi-call assertions separate from the concurrent-read test.
+if (in_array($argv[1] ?? "", ["resume", "restore", "grant", "revoke"], true)) {
+    $worker = fopen("/var/run/external-nat.worker", "c+");
+    verify($worker && flock($worker, LOCK_SH));
+}
 $state = $store->mappings();
 $rows = $state['records'];
-$row = $rows['@m-a'] ?? null;
+$key = array_key_first($rows);
+$row = $rows[$key] ?? null;
+$action = $argv[1] ?? '';
 $op = example('create-delete')[1]->request->body->upsert[0];
-verify(!$rows || (array_keys($rows) === ['@m-a'] && $row['entry']['targetAddress'] === '10.50.0.10'
-    && $row['entry']['externalPort'] === 8443 && $row['entry']['externalAddress'] === '10.40.0.2'));
+if ($rows) {
+    verify(count($rows) === 1 && $key === '@' . $row['entry']['mappingId']
+        && MappingIdentity::sameNetwork($row['entry'], ['mappingId' => $row['entry']['mappingId']] + (array)$op->mapping));
+    if ($key !== '@m-a') {
+        verify(in_array($action, ['live', 'paused', 'stopped', 'missing', 'orphan', 'wrong', 'port', 'drift', 'event'], true));
+    }
+}
 $empty = fn() => PfObservation::emptyAnchor(RuntimeReader::pf(...));
 $live = fn() => $row && $row['result'] === 'Succeeded' && !$row['confirming'] && $row['phase'] === 'Active'
     && StaticAnchor::read($rows)['live'] === $rows;
-$action = $argv[1] ?? '';
 $path = '/root/m3-before.json';
 switch ($action) {
 case 'create':
@@ -46,16 +57,16 @@ case 'orphan':
 case 'wrong':
 case 'port':
     verify($live());
-    $store->locked(function ($lock) use ($rows, $action, $store, $state) {
-        verify($state === $store->mappings());
+    $store->locked(function ($lock) use ($rows, $key, $live, $action, $store, $state) {
+        verify($state === $store->mappings() && $live());
         if ($action === 'missing' || $action === 'orphan') {
             exec('/sbin/pfctl -a external-nat -F ' . ($action === 'missing' ? 'rules' : 'nat'), $out, $code);
             verify(!$code);
         } else {
             if ($action === 'wrong') {
-                $rows['@m-a']['entry']['targetAddress'] = '10.50.0.11';
+                $rows[$key]['entry']['targetAddress'] = '10.50.0.11';
             } else {
-                $rows['@m-a']['entry']['externalPort'] = 9443;
+                $rows[$key]['entry']['externalPort'] = 9443;
             }
             StaticAnchor::load($rows, $lock);
             verify(StaticAnchor::read($rows)['live'] === $rows);

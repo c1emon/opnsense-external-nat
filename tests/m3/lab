@@ -3,10 +3,18 @@ set -eu
 cd "$(dirname "$0")/../.."
 name=enat-m3-067
 image=enat-m3:local
+test -z "${DOCKER_HOST:-}" || exit 2
+endpoint=$(docker context inspect --format '{{.Endpoints.docker.Host}}')
+case "$endpoint" in unix:///*) test -S "${endpoint#unix://}" ;; *) exit 2 ;; esac
+unset DOCKER_CONTEXT
+export DOCKER_HOST="$endpoint"
 check() {
     test "$(docker inspect -f '{{.Config.Labels.enatm3}} {{.HostConfig.NetworkMode}} {{len .Mounts}}' "$name")" = "disposable none 0"
 }
 case "${1:-}" in
+build)
+    docker build -t "$image" - < tests/m3/Dockerfile
+    ;;
 destroy)
     check
     docker rm -f "$name"

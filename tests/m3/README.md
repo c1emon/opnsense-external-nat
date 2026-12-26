@@ -7,12 +7,12 @@
 在仓库根目录执行。需要本地 Docker、tun、同级 Controller v1-d2 examples、已保存的最终包和官方 Nano 压缩镜像。构建工具镜像时不提供仓库或来宾数据。start 校验两个摘要，拒绝同名容器，从压缩镜像解出独立磁盘。仅增加 NET_ADMIN 和 tun，管理转发只监听容器内回环，无宿主挂载。没有默认路由。
 
 ```sh
-docker build -t enat-m3:local - < tests/m3/Dockerfile
+tests/m3/lab build
 tests/m3/lab start /path/to/OPNsense-26.7-nano-amd64.img.bz2
-docker exec -it enat-m3-067 nc -U /lab/console
+docker exec -it enat-m3-067 sh -c 'stty -echo && exec nc -U /lab/console'
 ```
 
-独占串口，不记录登录。登录进入选项 8 后执行 sh。每次启动均执行下列命令。核实版本、主机、LAN/WAN 绑定及 MAC。断开串口保留 sh 后用 `docker exec enat-m3-067 ./certificate` 以 OPNsense.internal 验证 127.0.0.1:9443 的证书与串口一致，只传递公开证书。正式联调前另按 M2.2 创建专用 CA 和最小权限账户。
+全程保持本机 Docker context，不设置 DOCKER_HOST。独占串口，不记录登录。登录进入选项 8 后执行 sh。每次启动均执行下列命令。核实版本、主机、LAN/WAN 绑定及 MAC。Ctrl-C 结束 nc 保留 sh 后用 `docker exec enat-m3-067 ./certificate` 以 OPNsense.internal 验证 127.0.0.1:9443 的证书与串口一致，只传递公开证书。正式联调前另按 M2.2 创建专用 CA 和最小权限账户。
 
 ```sh
 stty cols 1500
@@ -54,10 +54,16 @@ php /mnt/wan.php && ifconfig vtnet1 inet 10.40.0.2/24 && sh /mnt/prepare
 - ./run missing 后不发请求，先核实仅余 rdr，等待自动修复并复测 A。./run orphan 仅留 pass，应 stopped 且 PF 撤净，显式 restore 后再检查 live。
 - ./run wrong 后立即 ./pf-console rules 和 ./probe B，再等待巡检。./run drift、./pf-console empty 和 ./probe closed 核对保留 A、B 偏差已撤净。若巡检抢先处置，不能宣称实测 B 转发。单纯目标错误不产生独立端口违规事件。
 - ./run revoke grant 保持停止，再 ./run restore live。./run busy 在持锁期间检查快照和 observe 拒绝。事件用错端口单独注入。resume 丢弃第一次返回，重读后验证旧版本和已消失 ID。
-- 最终有声明才 ./run delete。执行 ./run empty、./pf-console empty、./probe closed，再从来宾用 admin.php status 和 mappings 核实健康、占用、风险、事件与覆盖。需要中断试验时在验空后运行 php /mnt/p3/lab35.php，结束再验空。不可逆退役仅在最后的专用轮次执行。
+- 仅设备单测在仍有 m-a 时 ./run delete。联调必须由 Controller 清理。执行 ./run empty、./pf-console empty、./probe closed，再从来宾用 admin.php status 和 mappings 核实健康、占用、风险、事件与覆盖。不可逆退役仅在最后的专用轮次执行。
 - 来宾关机后在宿主运行 `tests/m3/lab destroy`。故障中止、不能核清时直接销毁隔离容器，记录未验空。不会删除源包、镜像或其他容器。
 
 ## 诊断补充
+
+联调时仅在唯一记录符合 M2 的 A:443、WAN 8443 静态元组时按真实 mappingId 注入 missing、orphan、wrong、port。不要在联调期间使用单测的声明、授权和事件写入命令。单侧进程中断实验在验空后单独执行，暂缓分钟任务，结束再验空。该历史脚本会改变并清除授权。
+
+```sh
+php -r '$w=fopen("/var/run/external-nat.worker","c+"); if(!flock($w,LOCK_SH))exit(2);passthru("php /mnt/p3/lab35.php",$code);exit($code);'
+```
 
 - Pending 和 Deleting 重启前按上文启用采样。重启后用 `php /mnt/check-boot.php` 比对原状态及启动结算。另核对两份原始采样中 rules 均为 0，不能以 null 代替。若恢复过快，以启动采样与当前状态分别记录，不倒推中间状态。正常巡检在 /var/cron/tabs/root 每分钟触发一次。
 - 503 专项在验空后按 [P2 HTTPS](../p2/README.md#https) 准备来宾私有、退出回收的 read 账户提供器。运行 `php /mnt/m3/contention.php`，仅对本机证书校验通过的 HTTPS 执行读取，检查独占锁前、中、后响应。结束单独确认账户已回收。不要把辅助文件、口令或认证对放入介质或仓库。

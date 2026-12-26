@@ -35,6 +35,9 @@ for my $action (@ARGV) {
             last;
         }
         print $line if $line =~ /^PASS \w+ revision \d+$/;
+        if ($line =~ /(?:RuntimeException|Error): ([a-z0-9-]+\.php:\d+|State operation unavailable)\b/i) {
+            die "$action: $1\n";
+        }
         die "$action diagnostic\n" if $line =~ /Fatal error|Warning:|Notice:/;
     }
     die "lost console\n" unless $started == 2;
