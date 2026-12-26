@@ -1,7 +1,7 @@
 <?php
 namespace Clemon\ExternalNat;
 
-require __DIR__ . '/common.php';
+require __DIR__ . '/../support/common.php';
 [$store, $service] = guest();
 verify(InterfaceFacts::current('opt9')['device'] === 'epair0a');
 $original = hash_file('sha256', '/conf/config.xml');

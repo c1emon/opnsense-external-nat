@@ -1,6 +1,6 @@
 <?php
 namespace Clemon\ExternalNat;
-require __DIR__ . '/../p2/common.php';
+require __DIR__ . '/../support/common.php';
 [$store, $service] = guest();
 $op = example('create-delete')[1]->request->body->upsert[0];
 configure($store, $service, ['rules' => [rule()], 'maxMappings' => 2, 'maxEndpoints' => 2]);

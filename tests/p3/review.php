@@ -1,7 +1,7 @@
 <?php
 namespace Clemon\ExternalNat;
 
-require __DIR__ . '/../p2/simulation.php';
+require __DIR__ . '/../support/simulation.php';
 $op = example('create-delete')[1]->request->body->upsert[0];
 $peer = (object)['intent' => 'Create', 'mapping' => example('check-association')[0]->request->body->candidates[2]];
 StaticAnchor::$foreign = true;

@@ -1,6 +1,6 @@
 <?php
 namespace Clemon\ExternalNat;
-require __DIR__ . '/common.php';
+require __DIR__ . '/../support/common.php';
 [$store, $service] = guest();
 require __DIR__ . '/allocation.php';
 clearLab($store, $service);

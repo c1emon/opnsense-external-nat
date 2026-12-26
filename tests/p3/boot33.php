@@ -1,6 +1,6 @@
 <?php
 namespace Clemon\ExternalNat;
-require __DIR__ . '/../p2/common.php';
+require __DIR__ . '/../support/common.php';
 $path = '/root/enat-before-reboot.json';
 if (($argv[1] ?? null) === 'prepare') {
     [$store, $service] = guest();

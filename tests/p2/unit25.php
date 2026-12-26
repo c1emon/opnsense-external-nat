@@ -1,6 +1,6 @@
 <?php
 namespace Clemon\ExternalNat;
-require __DIR__ . '/simulation.php';
+require __DIR__ . '/../support/simulation.php';
 $op = example('create-delete')[1]->request->body->upsert[0];
 configure($store, $service, ['maxEndpoints' => 0]);
 applyBatch($store, $service, [$op]);

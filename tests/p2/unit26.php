@@ -1,6 +1,6 @@
 <?php
 namespace Clemon\ExternalNat;
-require __DIR__ . '/simulation.php';
+require __DIR__ . '/../support/simulation.php';
 $first = example('create-delete')[1]->request->body->upsert[0];
 $second = (object)['intent' => 'Create', 'mapping' => example('check-association')[0]->request->body->candidates[2]];
 $conflict = ['rdr on vtnet2 inet proto tcp from any to 10.40.0.2 port = 8443 -> 10.50.0.12 port 443'];

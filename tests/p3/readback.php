@@ -17,7 +17,7 @@ function fileperms(string $path): int|false
     return \fileperms($path);
 }
 
-require __DIR__ . '/../p2/simulation.php';
+require __DIR__ . '/../support/simulation.php';
 $op = example('create-delete')[1]->request->body->upsert[0];
 foreach ([[2, 1], [3, 1], [3, 2]] as [$offset, $count]) {
     $base = $store->snapshot()['revision'];

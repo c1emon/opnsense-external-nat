@@ -1,6 +1,6 @@
 <?php
 namespace Clemon\ExternalNat;
-require __DIR__ . '/common.php';
+require __DIR__ . '/../support/common.php';
 [$store, $service] = guest();
 
 // In the worker, hand the real pfctl the supervisor's still-open input pipe and the operation lock.

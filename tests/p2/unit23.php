@@ -1,6 +1,6 @@
 <?php
 namespace Clemon\ExternalNat;
-require __DIR__ . '/simulation.php';
+require __DIR__ . '/../support/simulation.php';
 require __DIR__ . '/lifecycle.php';
 verify(StaticAnchor::$writes === 1 && !$service->needsRebind());
 foreach ([null, [], (object)['owner' => str_repeat('测', 43)], (object)['description' => "a\nb"], (object)['extra' => 'x']] as $meta) {

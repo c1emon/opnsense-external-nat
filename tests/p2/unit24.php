@@ -1,6 +1,6 @@
 <?php
 namespace Clemon\ExternalNat;
-require __DIR__ . '/simulation.php';
+require __DIR__ . '/../support/simulation.php';
 require __DIR__ . '/allocation.php';
 verify(applyBatch($store, $service, [], ['b', 'c'])['risks'] === []);
 configure($store, $service, ['maxMappings' => 4, 'maxEndpoints' => 1]);

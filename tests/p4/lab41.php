@@ -1,6 +1,6 @@
 <?php
 namespace Clemon\ExternalNat;
-require __DIR__ . '/../p2/common.php';
+require __DIR__ . '/../support/common.php';
 [$store, $service] = guest();
 $worker = fopen('/var/run/external-nat.worker', 'c+');
 verify($worker && flock($worker, LOCK_SH));

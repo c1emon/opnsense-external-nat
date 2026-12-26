@@ -1,6 +1,6 @@
 <?php
 namespace Clemon\ExternalNat;
-require __DIR__ . '/../p2/common.php';
+require __DIR__ . '/../support/common.php';
 
 // Override one invocation in the test process only. Installed worker and subsequent PF are real.
 function proc_open($command, $spec, &$pipes, $cwd, $env)

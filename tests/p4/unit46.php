@@ -1,6 +1,6 @@
 <?php
 namespace Clemon\ExternalNat;
-require __DIR__ . '/../p2/simulation.php';
+require __DIR__ . '/../support/simulation.php';
 
 function fwrite($stream, string $data): int|false
 {

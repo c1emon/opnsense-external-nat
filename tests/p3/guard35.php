@@ -1,6 +1,6 @@
 <?php
 namespace Clemon\ExternalNat;
-require __DIR__ . '/../p2/common.php';
+require __DIR__ . '/../support/common.php';
 verify(getenv('ENAT_DISPOSABLE_LAB') === '1' && trim(shell_exec('hostname')) === 'OPNsense.internal'
     && str_contains(shell_exec('ifconfig vtnet1'), '52:54:00:00:77:01'));
 classes('/usr/local/opnsense/mvc/app/library/Clemon/ExternalNat');

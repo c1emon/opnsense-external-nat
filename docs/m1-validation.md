@@ -57,7 +57,7 @@ go test -count=1 -run '^TestProbe$' -v ./internal/controller
 
 - check-association 经原生 HTTPS 核实三项，m-a、m-c Allow，m-b Deny / LocalDenied。按 ID 比对决策和原因，不依赖顺序，不漏项、不重复、无额外 ID，预检前后持久快照不变。Controller TestAssociation、TestAssociationExamples 等覆盖乱序、重复、缺失和错误身份。
 - apply-versions 由 Controller TestApplyVersions 与插件 [unit23](../tests/p2/unit23.php) 核对。样例以 10 为基准，Accepted 得 11，Unknown 为 null，Failed 关联旧版 8。失败或未确认项借用新版本的反例被拒。通用客户端仅凭请求无法证明任意旧版本归属，须与该 ID 的历史记录核对。
-- 另用来宾临时 PHP 探针按 [common.php](../tests/p2/common.php) 的 rule 配置双额度各 2。取 check-association 三个候选，先 Create m-a，再同批删除 m-a 并依次提交 m-c、m-b。按 ID 比对，m-a Deleted 关联原版 104，m-c Accepted 关联持久新版 109，m-b Rejected 为 null，无风险，随后 clearLab。未在设备执行 Restore 或模拟整个 apply-versions 响应。
+- 另用来宾临时 PHP 探针按 [common.php](../tests/support/common.php) 的 rule 配置双额度各 2。取 check-association 三个候选，先 Create m-a，再同批删除 m-a 并依次提交 m-c、m-b。按 ID 比对，m-a Deleted 关联原版 104，m-c Accepted 关联持久新版 109，m-b Rejected 为 null，无风险，随后 clearLab。未在设备执行 Restore 或模拟整个 apply-versions 响应。
 
 ### 流量、历史证据与清理
 

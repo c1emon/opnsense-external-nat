@@ -73,7 +73,7 @@ class StaticAnchor
     public static array $lateRules = [];
     public static bool $readable = true;
 
-    public static function read(array $records): array
+    public static function read(array $records, bool $cleanup = false): array
     {
         if (self::$onRead) {
             (self::$onRead)();
@@ -87,6 +87,10 @@ class StaticAnchor
         }
         if (!self::$readable) {
             throw new \RuntimeException('PF unavailable');
+        }
+        $hooks = !self::$missingHooksAt || --self::$missingHooksAt !== 0;
+        if (!$hooks && !$cleanup) {
+            throw new PfUnavailable('Unverified hooks');
         }
         $live = $reports = [];
         foreach ($records as $key => $row) {
@@ -113,8 +117,8 @@ class StaticAnchor
                 'runtime' => ['result' => $match ? 'Match' : 'Missing', 'checkedAt' => gmdate('c'),
                     'rules' => $match ? (self::$liveRules[$key] ?? [['kind' => 'Filter']]) : []]];
         }
-        return compact('live', 'reports') + ['hooks' => !self::$missingHooksAt || --self::$missingHooksAt !== 0,
-            'complete' => !self::$foreign, 'removable' => self::$foreign, 'foreign' => self::$foreignRules, 'nat' => self::$nat];
+        return compact('live', 'reports') + ['hooks' => $hooks,
+            'complete' => !self::$foreign, 'removable' => $hooks && self::$foreign, 'foreign' => self::$foreignRules, 'nat' => self::$nat];
     }
 
     public static function load(array $records, $lock, ?bool &$executed = null, ?callable $stop = null): void

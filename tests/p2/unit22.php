@@ -1,6 +1,6 @@
 <?php
 namespace Clemon\ExternalNat;
-require __DIR__ . '/common.php';
+require __DIR__ . '/../support/common.php';
 classes(__DIR__ . '/../../net/external-nat/src/opnsense/mvc/app/library/Clemon/ExternalNat');
 
 $sample = ['index' => 7, 'link' => 'Up', 'now' => 10, 'observed' => 12, 'ipv6Enabled' => null,

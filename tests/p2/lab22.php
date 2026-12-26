@@ -1,6 +1,6 @@
 <?php
 namespace Clemon\ExternalNat;
-require __DIR__ . '/common.php';
+require __DIR__ . '/../support/common.php';
 $step = example('check-association')[0];
 [$store, $service] = guest();
 function interfaces(): array

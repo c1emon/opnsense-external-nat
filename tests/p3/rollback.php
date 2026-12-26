@@ -1,6 +1,6 @@
 <?php
 namespace Clemon\ExternalNat;
-require __DIR__ . '/../p2/simulation.php';
+require __DIR__ . '/../support/simulation.php';
 
 $prefix = '<171>1 2026-12-25T14:53:26+00:00 OPNsense.internal audit 29551 - [meta sequenceId="23"] ';
 $attempt = $prefix . "No valid config.xml found, attempting last known config restore.\n";

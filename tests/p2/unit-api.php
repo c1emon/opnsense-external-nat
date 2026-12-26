@@ -38,7 +38,7 @@ class ApiControllerBase
 namespace Clemon\ExternalNat;
 use OPNsense\Core\Backend;
 
-require __DIR__ . '/common.php';
+require __DIR__ . '/../support/common.php';
 $root = __DIR__ . '/../../net/external-nat/src/opnsense/mvc/app';
 $lib = "$root/library/Clemon/ExternalNat";
 classes($lib);

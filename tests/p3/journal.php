@@ -1,7 +1,7 @@
 <?php
 namespace Clemon\ExternalNat;
 
-require __DIR__ . '/../p2/common.php';
+require __DIR__ . '/../support/common.php';
 classes(__DIR__ . '/../../net/external-nat/src/opnsense/mvc/app/library/Clemon/ExternalNat');
 
 // Never open a supplied path. Use a private, disposable database even on a guest.

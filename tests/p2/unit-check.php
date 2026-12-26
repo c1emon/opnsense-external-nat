@@ -1,6 +1,6 @@
 <?php
 namespace Clemon\ExternalNat;
-require __DIR__ . '/simulation.php';
+require __DIR__ . '/../support/simulation.php';
 $body = example('check-association')[0]->request->body;
 $body->expectedRevision = $store->snapshot()['revision'];
 RuntimeReader::$readable = false;

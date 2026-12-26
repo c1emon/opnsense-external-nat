@@ -1,6 +1,6 @@
 <?php
 namespace Clemon\ExternalNat;
-require __DIR__ . '/common.php';
+require __DIR__ . '/../support/common.php';
 [$store, $service] = guest();
 $first = example('create-delete')[1]->request->body->upsert[0];
 $second = (object)['intent' => 'Create', 'mapping' => example('check-association')[0]->request->body->candidates[2]];

@@ -1,6 +1,6 @@
 <?php
 namespace Clemon\ExternalNat;
-require __DIR__ . '/../p2/common.php';
+require __DIR__ . '/../support/common.php';
 [$store, $service] = guest();
 verify(trim(shell_exec('/usr/bin/id -u')) === '0');
 $private = '/root/enat-accounts.php';
