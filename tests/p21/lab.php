@@ -7,7 +7,10 @@ if (PHP_SAPI !== 'cli' || getenv('ENAT_DISPOSABLE_LAB') !== '1'
     || !str_contains(shell_exec('ifconfig vtnet1'), '52:54:00:00:77:01')) {
     exit(2);
 }
-require_once '/usr/local/opnsense/mvc/app/library/Clemon/ExternalNat/autoload.php';
+foreach (['MappingRequest', 'MappingService', 'StateStore', 'StaticPolicy', 'StaticAnchor',
+          'InterfaceFacts', 'RuntimeReader', 'DnatConflict', 'PfObservation'] as $class) {
+    require_once "/usr/local/opnsense/mvc/app/library/Clemon/ExternalNat/$class.php";
+}
 
 function verify(bool $ok): void
 {

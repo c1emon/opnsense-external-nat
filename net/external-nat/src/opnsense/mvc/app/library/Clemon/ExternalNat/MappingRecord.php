@@ -40,9 +40,16 @@ final class MappingRecord
         if ($actual === $expected) {
             return true;
         }
+        // A JOIN appends the attempt fields. With no attempt, their nulls come from
+        // ATTEMPT in schema order. Ignore only the field order of each joined row.
         foreach ($expected['records'] as $key => $row) {
-            // JOIN appends the attempt to the declaration regardless of insertion order.
-            $expected['records'][$key] = array_diff_key($row, self::ATTEMPT) + array_intersect_key($row, self::ATTEMPT);
+            if (!isset($actual['records'][$key])) {
+                return false;
+            }
+            if ($actual['records'][$key] !== $row) {
+                ksort($actual['records'][$key], SORT_STRING);
+                ksort($expected['records'][$key], SORT_STRING);
+            }
         }
         return $actual === $expected;
     }
