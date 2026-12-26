@@ -18,7 +18,7 @@
 | POST `/api/external_nat/v1/apply` | 受管写入 | 显式增量变更 |
 | POST `/api/external_nat/v1/resume` | 受管写入 | 协调解除指定严重违规事件 |
 
-原生 ACL 分离 Read、Write 和 Settings，Controller 只获前两项。Controller 不得直接操作 configd、修改设置或调用管理员强制清理。读请求不携带修复命令。原生认证、ACL 和传输层可能提前终止而无 JSON，不能据此确定是否提交。兼容、错误、退避及重查均按[共同规则](../../external-nat-controller/docs/gateway-api.md#错误与退避)。
+原生 ACL 分离 Read、Write 和 Settings，P4 增加统一的 Maintenance。Controller 只获前两项。Controller 不得直接操作 configd、修改设置或调用管理员强制清理。读请求不携带修复命令。原生认证、ACL 和传输层可能提前终止而无 JSON，不能据此确定是否提交。兼容、错误、退避及重查均按[共同规则](../../external-nat-controller/docs/gateway-api.md#错误与退避)。
 
 ## 兼容等级与退避
 
@@ -60,6 +60,36 @@ P1 的 0.3.4 固定报告 Unsupported。P2 的 0.4.0–0.4.5 同样报告 Unsupp
 | 证据不足 | 按已知范围分别报告 commit、runtime、coverage 和 risks，保护完整性单列。无可靠结果的写入按[响应丢失](../../external-nat-controller/contracts/gateway/v1/examples/lost-response.json)重查身份与版本，不重发旧请求 |
 
 P3 仍报告 protection.complete=false。已证实的严重违规按共同契约在 status 和 observe 列出同一 incidents 事件，关联声明删除后仍保留。[事件登记失败](../../external-nat-controller/contracts/gateway/v1/examples/incident-save-failure.json)时立即禁开并安全撤销，phase 保持最后可信阶段，不能提前报告 Stopped。保留可确认的事件 ID 和偏差，status 报 Degraded，observe 报 Gateway 范围 SaveFailed。单纯 XML 自动回退的本地限制不冒充端口或隔离违规，按当前可核实的健康及风险范围报告。
+
+## P4 受管操作
+
+以下是目标行为，沿用 [apply 和 resume](../../external-nat-controller/docs/gateway-api.md#apply-和-resume)。在原 Write 路径清单加入 resume，apply 增加 Restore 意图。只有 apply、resume 均已授权且未受 user-config-readonly 限制时，capabilities 才可报告 Write。两条动作均须执行写入权限检查。两者均核对 expectedRevision，过期且整批未执行返回 409。原生 ACL、MVC、固定 configd 动作、MappingChannel 请求和回执校验须同时覆盖。resume 单独校验 eventId、outcome 和 protection，不能套用 apply 的 results。
+
+- **Restore** 只对已核清的 Stopped 接纳。网络参数改变报 IdMismatch，不存在报 NotFound，不能借 Restore 修改 metadata。版本校验通过后，对已恢复的相同声明返回 Unchanged 和已有逻辑版本，effects 为空，不重复开放。Deleting 不可恢复。紧急停用或退役期间也禁止 Update。混合批次中独立删除仍优先，不能因某项拒绝回滚已完成清理。
+- **回执** 按[版本规则](../../external-nat-controller/docs/gateway-api.md#apply-回执的逻辑版本)和[等待规则](requirements.md#p4-本地安全保护)区分持久接纳与开放。等待时返回 Accepted 及 CapacityExceeded、LinkDown 或 NoAddress，effects 仅列 MappingSaved 和 RevisionAdvanced。容量等待按地址列 waiting，断链或无地址用声明级原因。没有新尝试就不列新 endpoint。仅 Accepted 关联新逻辑版本，接纳不明返回 Unknown 和可确认旧版本或 null。
+- **resume** 请求为 `{expectedRevision,eventId}`。成功传输的业务结果在响应体共同字段 apiVersion、revision 之外返回 `{eventId,outcome,protection}`。200 必须回显请求事件 ID，revision 非空且不小于 expectedRevision。仅在独立回读确认版本严格推进、protection.complete=true 且 incidents 不含指定事件时才报 Resolved。未知 ID 或条件不符报 Rejected。提交不明或提交后并发停用使保护无法完整确认时报 Unknown。无法提供合法响应时按共同传输错误处理。响应丢失须重读完整保护，按原 ID 核清，不能把缺失的部分视图当作解除或重发旧请求。
+- **观察** status 与 observe 在同一版本和同一保护事实下返回一致的 `{complete,emergencyDisabled,retiring,incidents}`。事件 ID 唯一，每项只公开 eventId、reason、mappingIds。按区分大小写的原字符串去重，无法关联时返回空数组。设备仍逐项保留证据，删除声明后仍可查询事件。限制已经确认时 complete 可为 true。开关不可读返回 null 并置 complete=false。易失停用请求未接续或登记不明时不得报保护完整或 Ready，按实列 PendingOperation 或 SaveFailed。关联偏差归入对应声明，无 ID 的风险用 Gateway 和空 mappingIds。证据不全时分别降低相关 coverage，保留已知偏差、事件及最后可信阶段。
+
+## P4 管理员维护
+
+以下路径仅供设备管理员，均为原生 HTTPS POST，前缀 `/api/external_nat/maintenance/`，不进入 Gateway API v1。只设一个独立 Maintenance 权限，逐条列出固定路径。维护动作和受管写入分别检查实际路径授权及原生只读限制，后端仅接受对应固定动作的参数。Read、Write 和 Settings 均不包含它。本地管理员通过 admin.php 对应子命令使用相同输入字段和执行逻辑。参数放 JSON 请求体或 CLI 标准输入，不传命令片段。P7 页面复用这些动作。
+
+| 路径末段 | admin.php 子命令 | 必填 JSON 与含义 |
+| --- | --- | --- |
+| disable | emergency-disable | `{}`，明确全局停用，针对最新状态，不要求版本 |
+| enable | emergency-enable | `{expectedRevision}`，核清后仅解除紧急开关 |
+| cleanup | cleanup-orphan | `{expectedRevision,mappingVersion,mapping}`，一次一个，mapping 为原 ID 和全部不可变网络字段，拒绝通配和 metadata |
+| retire | retire | `{expectedRevision,confirmRetire:true}`，明确不可逆退役 |
+
+维护结果分列当前可确认的 revision、保护状态、是否持久接纳及未决风险。未确认字段用 null，不能把停用请求已发布、限制已保存、规则已撤净混成一次成功。输入错误、版本冲突和权限拒绝分别按 400、409、403 处理。锁忙或执行结果无法表达时报 503，停用标记仍可能生效，先查询再决定后续动作。CLI 失败或仍有风险用非零退出码。通过现有 status、observe 或管理员本地查询核实，不增加业务编辑接口。
+
+确认原生配置自动回退后，管理员 HTTPS 仍由当前原生认证和 ACL 判定，各动作继续核对自身前置。旧凭据风险由管理员隔离核实。解除回退仍只用本地 acknowledge-rollback。Controller 不得调用维护动作，维护接口不接受 Restore、Resume 或释放 VIP 指令。
+
+## P4 兼容资格
+
+Full 描述共同协议的可用范围，profiles 只列已实测且当前启用的精确组合。P4 仅考虑 IPv4、TCP、DNAT、Static、单入口。兼容结论按插件构建及已验证平台版本确定。运行时单项等待、紧急开关或事件由健康、保护和风险表达，不切换兼容等级。status 在已完成启动核清、保护可信且无网关级阻塞或已知共享故障时才报 Ready。确认故障或禁开报 Degraded，无法判断报 Unknown。P3 原生回退限制仍由设备强制，报告 Degraded，按实列未决风险，不伪造严重事件或开关。
+
+在隔离来宾逐项核实七条 v1 路由、真实 Read/Write 权限（含部分路径授权及原生只读覆盖）、启用组合、额度、健康、变化提示、完整保护、错误与版本关联，覆盖[分阶段验收](../ROADMAP.md#p4-本地安全保护)的恢复和异常反例。以同版共用样例核对，验证候选构建再复查最终 capabilities。未经验证或有阻塞则继续 Unsupported，不能仅凭新增路由、设置 complete 或 P4 结束授予 Full。不新增临时兼容等级。正式联写前仍须按 [M2](../../external-nat-controller/ROADMAP.md#联合验收节点)复核，P4 不代表联写、真实设备或发布资格。
 
 ## 联调范围
 
