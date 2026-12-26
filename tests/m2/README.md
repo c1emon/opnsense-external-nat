@@ -32,3 +32,11 @@ sh /mnt/backend.sh
 ```
 
 外层从 wan0 用 nc -vz -w 1 分别请求 10.40.0.2 的 8443、8444 和两个 VIP 的 443，检查路由正确且全部超时或被拒。检查 status 健康 Ready、零占用，mappings 覆盖完整、声明和风险为空。
+
+## M2.2 只读接入
+
+在新库 revision 1 上将 [wan.json](wan.json) 依次传入 admin.php preflight 和 commit 的标准输入。预检必须无受影响项，提交后 revision 2 且无风险。只启用一个入口，目标范围由实验控制器的两条 /32 和端口策略进一步限制。
+
+默认自签 WebGUI 证书为 CA:FALSE，不能直接用作 Controller 的 CA。仅在本实验来宾内签发一次性 CA 与含 DNS SAN OPNsense.internal 的 WebGUI 证书，安装后重启 WebGUI。只导出公开 CA，在串口核对其摘要和新服务证书指纹。不要把私钥传出 VM。使用临时无管理权的 API 账户，权限仅为 External NAT Read 与 Write。通过不记录输出的隔离串口直接将认证对写入外层私有 tmpfs，移除来宾临时文件，销毁签发私钥。
+
+本次验证预检、提交、证书链、主机名、版本、权限和静态组合成功。控制器只读确认前后设备保持 revision 2 且验空。

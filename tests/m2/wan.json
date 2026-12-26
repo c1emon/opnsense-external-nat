@@ -1,0 +1,9 @@
+{
+  "revision": "1", "interface": "wan", "maxMappings": 1, "maxEndpoints": 1,
+  "rules": [{
+    "name": "m2", "enabled": true,
+    "families": ["IPv4"], "modes": ["DNAT"], "protocols": ["TCP"],
+    "addressTypes": ["Static"], "addressCategories": ["Private"],
+    "externalCIDRs": ["10.40.0.2/32"], "externalPorts": ["8443"]
+  }]
+}
