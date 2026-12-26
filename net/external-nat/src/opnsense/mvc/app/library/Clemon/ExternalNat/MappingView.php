@@ -36,7 +36,7 @@ final class MappingView
                 $blocked = true;
             }
             $reasons = array_values(array_filter([$row['reason']]));
-            if (isset($pending[$key])) {
+            if (isset($pending[$key]) && MappingRecord::matchesMarker($row, $pending[$key])) {
                 $reasons = array_values(array_unique([$pending[$key]['reason'] ?? 'VerifyFailed', 'RecoveryBlocked']));
                 $row['deviations'] = $pending[$key]['deviations'];
             }

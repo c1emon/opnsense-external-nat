@@ -101,8 +101,7 @@ final class MappingRecovery
         unset($pending['incidents'], $pending['orphans']);
         foreach ($pending as $key => $change) {
             $row = $run->state['records'][$key] ?? null;
-            if (!$row || $row['mappingVersion'] !== $change['mappingVersion']
-                || $row['endpointVersion'] !== $change['endpointVersion']) {
+            if (!$row || !MappingRecord::matchesMarker($row, $change)) {
                 throw new RuntimeException('Unresolved stop marker');
             }
             if (!in_array($row['phase'], ['Stopped', 'Deleting'], true)) {

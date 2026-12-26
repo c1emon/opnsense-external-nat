@@ -27,15 +27,29 @@ verify(IncidentEvidence::validDeviation($orphan, null));
 verify(!IncidentEvidence::validDeviation(['withdrawal' => 'Pending'] + $orphan, null));
 verify(!IncidentEvidence::validDeviation($filter, null));
 
-// Pending stop evidence can temporarily override the stored deviations in a view.
-$readMarker = function ($item) use ($row) {
-    $marker = fopen('php://temp', 'w+');
-    $change = ['deviations' => [$item]] + MappingRecovery::restriction($row);
-    fwrite($marker, json_encode(['@m-a' => $change], JSON_THROW_ON_ERROR));
-    return StateStore::markers($marker);
-};
-verify($readMarker($filter)['@m-a']['deviations'] === [$filter]);
-rejects(fn() => $readMarker($partial));
+// A stop marker may override stored evidence only for the same mapping and attempt.
+$change = ['phase' => 'Stopped', 'reason' => 'PortViolation', 'deviations' => [$filter]] + MappingRecovery::restriction($row);
+$setMarker = fn($item) => file_put_contents("$dir.lock", json_encode(['@m-a' => $item], JSON_THROW_ON_ERROR));
+$setMarker(['deviations' => [$partial]] + $change);
+rejects(fn() => $service->execute('mappings', (object)[]));
+$setMarker($change);
+verify($service->execute('mappings', (object)[])['mappings'][0]['deviations'] === [$filter]);
+$writes = StaticAnchor::$writes;
+foreach (['mappingVersion', 'endpointVersion'] as $field) {
+    $other = $change;
+    $other[$field] = (string)((int)$row[$field] + 1);
+    $other['deviations'][0]['endpointVersion'] = $other['endpointVersion'];
+    $setMarker($other);
+    foreach (['mappings', 'observe'] as $action) {
+        $view = $service->execute($action, (object)[]);
+        verify($view['mappings'][0]['deviations'] === [$rdr, $filter]);
+        verify(!in_array('PortViolation', $view['mappings'][0]['reasons'], true));
+        verify(!$view['protection']['complete'] && !$view['coverage']['runtime'] && $view['risks']);
+    }
+    rejects(fn() => $service->execute('recover', (object)[]));
+    verify($store->mappings() === $saved && StaticAnchor::$writes === $writes);
+}
+file_put_contents("$dir.lock", '');
 
 // Inject a truncated deviation directly into the disposable SQLite database.
 $db = new \SQLite3("$dir/state.sqlite", SQLITE3_OPEN_READWRITE);

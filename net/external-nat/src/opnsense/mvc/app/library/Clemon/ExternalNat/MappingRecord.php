@@ -59,6 +59,13 @@ final class MappingRecord
         return is_string($value) && ctype_digit($value) && (string)(int)$value === $value;
     }
 
+    /** The caller has already looked up the row by mapping ID. */
+    public static function matchesMarker(array $row, array $marker): bool
+    {
+        return $row['mappingVersion'] === ($marker['mappingVersion'] ?? null)
+            && array_key_exists('endpointVersion', $marker) && $row['endpointVersion'] === $marker['endpointVersion'];
+    }
+
     /** Both a declaration and its pending stop marker can supply deviation evidence. */
     public static function validateDeviations(array $row): void
     {
