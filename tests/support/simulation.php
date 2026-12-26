@@ -58,7 +58,6 @@ class StaticAnchor
     public static bool $disableAfterLoad = false;
     public static bool $disabledOnce = false;
     public static $onRead;
-    public static array $liveRules = [];
     public static $beforeLoad;
     public static $afterLoad;
     public static bool $foreign = false;
@@ -70,6 +69,19 @@ class StaticAnchor
     public static int $modifyAt = 0;
     public static array $lateRules = [];
     public static bool $readable = true;
+
+    /** Freeze the simulated pfctl output on load, independently of later declarations. */
+    private static function pair(array $row): array
+    {
+        $item = $row['entry'];
+        $tag = 'sim_' . $row['endpointVersion'];
+        $match = "on {$row['device']} inet proto tcp from any to";
+        $rdr = "rdr $match {$item['externalAddress']} port = {$item['externalPort']} tag $tag"
+            . " -> {$item['targetAddress']} port {$item['targetPort']}";
+        $pass = "pass in quick $match {$item['targetAddress']} port = {$item['targetPort']}"
+            . " flags S/SA keep state label \"$tag\" tagged $tag";
+        return ['endpointVersion' => $row['endpointVersion'], 'rdrRules' => [$rdr], 'filterRules' => [$pass]];
+    }
 
     public static function read(array $records, bool $cleanup = false): array
     {
@@ -91,6 +103,7 @@ class StaticAnchor
             throw new PfUnavailable('Unverified hooks');
         }
         $live = $reports = [];
+        $complete = true;
         foreach ($records as $key => $row) {
             if ($row['endpointVersion'] === null) {
                 continue;
@@ -106,17 +119,25 @@ class StaticAnchor
                     'runtime' => ['result' => 'Different', 'checkedAt' => gmdate('c'), 'rules' => self::$modified[$key]]];
                 continue;
             }
-            $match = (self::$live[$key] ?? null) === $row['endpointVersion'];
-            if ($match) {
-                $live[$key] = $row;
+            $pair = self::$live[$key] ?? null;
+            if (($pair['endpointVersion'] ?? null) !== $row['endpointVersion']) {
+                $pair = ['rdrRules' => [], 'filterRules' => []];
             }
-            $reports[$key] = ['anchorRisk' => false, 'conflict' => DnatConflict::inspect(self::$nat, $row['device'],
-                $entry['externalAddress'], $entry['externalPort']), 'reasons' => [],
-                'runtime' => ['result' => $match ? 'Match' : 'Missing', 'checkedAt' => gmdate('c'),
-                    'rules' => $match ? (self::$liveRules[$key] ?? [['kind' => 'Filter']]) : []]];
+            // As in StaticAnchor::read, cleanup compares the child rules independently of missing hooks.
+            $reports[$key] = PfObservation::compare(
+                $pair + ['hooks' => true, 'children' => [], 'nat' => self::$nat],
+                $row['device'], $entry['externalAddress'], $entry['externalPort'],
+                $entry['targetAddress'], $entry['targetPort'], 'sim_' . $row['endpointVersion']
+            );
+            if ($reports[$key]['runtime']['result'] === 'Match') {
+                $live[$key] = $row;
+            } elseif ($reports[$key]['runtime']['result'] === 'Unknown') {
+                $complete = false;
+            }
         }
         return compact('live', 'reports') + ['hooks' => $hooks,
-            'complete' => !self::$foreign, 'removable' => $hooks && self::$foreign, 'foreign' => self::$foreignRules, 'nat' => self::$nat];
+            'complete' => $complete && !self::$foreign, 'removable' => $complete && $hooks && self::$foreign,
+            'foreign' => self::$foreignRules, 'nat' => self::$nat];
     }
 
     public static function load(array $records, $lock, ?bool &$executed = null, ?callable $stop = null): void
@@ -148,7 +169,7 @@ class StaticAnchor
             self::$nat = self::$natAfterLoad;
             self::$natAfterLoad = null;
         }
-        self::$live = array_map(fn($row) => $row['endpointVersion'], $records);
+        self::$live = array_map(self::pair(...), $records);
         if (self::$afterLoad) {
             (self::$afterLoad)();
             self::$afterLoad = null;

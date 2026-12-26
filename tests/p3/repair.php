@@ -12,7 +12,8 @@ $reply = applyBatch($store, $service, [], ['m-a']);
 verify($reply['results'][0]['outcome'] === 'Deleted' && !StaticAnchor::$live && $service->needsRebind());
 configure($store, $service, ['maxEndpoints' => 0]);
 $rebind();
-verify(StaticAnchor::$live === ['@m-c' => $before['endpointVersion']] && $store->mappings()['records']['@m-c'] === $before);
+verify(array_keys(StaticAnchor::$live) === ['@m-c'] && StaticAnchor::$live['@m-c']['endpointVersion'] === $before['endpointVersion']
+    && $store->mappings()['records']['@m-c'] === $before);
 StaticAnchor::$partial['@m-c'] = 'Rdr';
 $service->execute('inspect', (object)[]);
 verify($service->needsRebind() && !StaticAnchor::$live);

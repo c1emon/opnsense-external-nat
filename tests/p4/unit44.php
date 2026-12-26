@@ -71,7 +71,7 @@ $paused = $store->mappings()['records']['@m-a'];
 verify($paused['phase'] === 'Paused' && !$paused['deviations'] && $paused['endpointVersion'] === null);
 InterfaceFacts::$link = 'Up';
 (new MappingService($store))->inspectCycle();
-verify($submit()['outcome'] === 'Unchanged' && StaticAnchor::$live['@m-a'] > $original['endpointVersion']);
+verify($submit()['outcome'] === 'Unchanged' && StaticAnchor::$live['@m-a']['endpointVersion'] > $original['endpointVersion']);
 echo "Scoped resolution, unconfirmed readback, disable race, restore conflict and link recovery passed\n";
 $disable();
 $enable();
@@ -97,7 +97,7 @@ $state = $store->mappings();
 $state['records']['@m-a']['retry']['due'] = time();
 $store->locked(fn() => $store->saveMappings($state));
 (new MappingService($store))->inspectCycle();
-verify(StaticAnchor::$live['@m-a'] > $row['endpointVersion']);
+verify(StaticAnchor::$live['@m-a']['endpointVersion'] > $row['endpointVersion']);
 StaticAnchor::$modified['@m-a'] = [$bad];
 $events = $observe()['protection']['incidents'];
 applyBatch($store, $service, [], ['m-a']);
@@ -108,14 +108,15 @@ foreach ($events as $event) {
 verify(!$reply['protection']['incidents'] && !$store->mappings()['records']);
 echo "Quota allocation, delete priority, new-version retry and last deletion resolution passed\n";
 applyBatch($store, $service, [$op]);
+$originalRules = StaticAnchor::$live;
 $disable();
 $enable();
 configure($store, $service, ['maxEndpoints' => 0]);
 $old = $store->mappings()['records']['@m-a'];
 foreach ([1, 2, 3] as $at) {
-    StaticAnchor::$onRead = function () use (&$at, $old) {
+    StaticAnchor::$onRead = function () use (&$at, $originalRules) {
         if (--$at === 0) {
-            StaticAnchor::$live = ['@m-a' => $old['endpointVersion']];
+            StaticAnchor::$live = $originalRules;
             StaticAnchor::$onRead = null;
         }
     };
@@ -145,8 +146,8 @@ $restorePeer = (object)['mapping' => $peer->mapping, 'intent' => 'Restore'];
 verify(applyBatch($store, $service, [$restorePeer])['results'][0]['outcome'] === 'Accepted');
 StaticAnchor::$modified['@m-a'] = [array_replace($bad, ['destination' => '10.40.0.2', 'destinationPort' => 8445])];
 $event = $observe()['protection']['incidents'][0]['eventId'];
-StaticAnchor::$liveRules['@m-c'] = [['kind' => 'Rdr', 'destination' => '10.40.0.2', 'destinationPort' => 8445,
-    'translation' => ['address' => '10.50.0.10', 'port' => 445]]];
+$peerRules = StaticAnchor::read($store->mappings()['records'])['reports']['@m-c']['runtime']['rules'];
+verify($peerRules[0]['destinationPort'] === 8445 && $peerRules[0]['translation'] === ['address' => '10.50.0.10', 'port' => 445]);
 StaticAnchor::$failLoads = 2;
 $disable();
 verify(isset(StaticAnchor::$live['@m-c']) && $resolve($event)['outcome'] === 'Rejected');

@@ -29,6 +29,7 @@ $partial['reports']['@m-a']['runtime']['rules'] = [];
 verify($result($project($partial, $facts)) === 'Missing');
 
 $row = $state['records']['@m-a'];
+verifyAnchorDrift($row, StaticAnchor::read(...));
 $drift = [['kind' => 'Rdr', 'destination' => '10.40.0.3', 'destinationPort' => 9555,
     'device' => 'vtnet3', 'translation' => ['address' => '10.50.0.99', 'port' => 443]]];
 $classified = IncidentEvidence::associated($row, $drift);
@@ -36,3 +37,6 @@ verify($classified['reason'] === 'PortViolation');
 verify(array_column($classified['findings'], 0) === ['PortViolation', 'IsolationViolation']);
 verify(IncidentEvidence::deviations($row, $drift)[0]['targetAddress'] === '10.50.0.99');
 verify($store->mappings() === $state && StaticAnchor::$writes === $before);
+StaticAnchor::$live['@m-a']['filterRules'] = ['unparseable'];
+$unknown = StaticAnchor::read($state['records']);
+verify(!$unknown['complete'] && !$unknown['live'] && $unknown['reports']['@m-a']['runtime']['result'] === 'Unknown');

@@ -19,6 +19,22 @@ function rejects(callable $operation): void
     verify(false, 'Expected rejection');
 }
 
+// Run the same fixed-version checks against the simulator and the PF text reader.
+function verifyAnchorDrift(array $row, callable $read): void
+{
+    $rules = $read(['@m-a' => $row])['reports']['@m-a']['runtime']['rules'];
+    verify(array_column($rules, 'kind') === ['Rdr', 'Filter']);
+    $changed = [['device' => 'vtnet3'] + $row];
+    foreach (['externalPort' => 9555, 'targetAddress' => '10.50.0.99', 'targetPort' => 444] as $field => $value) {
+        $changed[] = ['entry' => [$field => $value] + $row['entry']] + $row;
+    }
+    foreach ($changed as $other) {
+        $pf = $read(['@m-a' => $other]);
+        $runtime = $pf['reports']['@m-a']['runtime'];
+        verify($pf['complete'] && !$pf['live'] && $runtime['result'] === 'Different' && $runtime['rules'] === $rules);
+    }
+}
+
 function example(string $scenario): array
 {
     $root = getenv('ENAT_EXAMPLES') ?: __DIR__ . '/../../../external-nat-controller/contracts/gateway/v1/examples';

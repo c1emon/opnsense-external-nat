@@ -31,7 +31,7 @@ foreach ([[2, 1], [3, 1], [3, 2]] as [$offset, $count]) {
     }
     $row = $store->mappings()['records']['@m-a'];
     verify($row['result'] === 'Succeeded' && !$row['confirming'] && $row['phase'] === 'Active');
-    verify(StaticAnchor::$live === ['@m-a' => $row['endpointVersion']]);
+    verify(array_keys(StaticAnchor::$live) === ['@m-a'] && StaticAnchor::$live['@m-a']['endpointVersion'] === $row['endpointVersion']);
     $service->execute('recover', (object)[]);
     verify($store->mappings()['records']['@m-a'] === $row);
     applyBatch($store, $service, [], ['m-a']);
