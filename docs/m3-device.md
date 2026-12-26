@@ -44,3 +44,19 @@ V1Controller 的 status 快照失败、MappingAction 的 observe 通道异常均
 - 在 27 验空后，用只具 Read 的临时账户通过原生回环 HTTPS 跑 [contention](../tests/m3/contention.php)。正常 status、observe 为 200。持有同一 StateStore 独占锁期间，两个独立 configd 请求分别返回 503、revision null、EvidenceIncomplete。释放后均恢复 200，整库逻辑状态不变，退出后独立确认用户已回收。未改锁策略，未增加写重试。
 - 状态快照和 observe 的后端操作会竞争同一个非阻塞锁。另有超时、通道异常等路径。此实验确认一种充分原因，未证明 M2 的每次 503 都由锁竞争引起。
 - [unit45](../tests/p4/unit45.php) 另用设备替身复核绑定读取短暂失败，得到 runtime 覆盖不完整、health Unknown、提示失效，下次完整观察恢复 Ready。Controller 同版探测会将这种证据判为 ProtectionUnknown。该判定不等于 HTTP 503，也不代表零占用。未复现 M2 首次探测的精确时序。联调要记录每次状态与观察版本、health、覆盖、保护和风险范围，保持责任，证据不足时禁止写入与释放。
+
+## 失联维护与偏差
+
+无 Controller 参与。使用外层 WAN 新 TCP 连接、独立串口 PF、直接读库与本地 v1 状态交叉核查。
+
+| 故障 | 注入及结果 |
+| --- | --- |
+| 缺少 pass | 30 仅剩 rdr，8443 不通。未触发 inspect，跨分钟后同版同标签规则对恢复，读到 A |
+| 目标 A 被改至 B | 在 30 替换专用 Anchor，串口确认两条规则到 B，8443 实读 B。通知 configctl inspect 后到 32，TargetMismatch、Stopped、原 A 及版本 28 不变，逻辑占用 1、实际用量 0。偏差明确 B:443 和原外部入口，withdrawal Verified，风险空、覆盖完整，无独立事件。PF 验空、WAN 关闭。未核清时的风险通过本地失败注入另验 |
+| 本地撤权 | 显式 Restore 到 35，撤权到 37，恢复授权和巡检到 38 仍为 LocalDenied、Stopped。首次再次 Restore 串口报诊断，未保留原因。重读 38 确认未提交及 PF 空后再发起，41 生效。未据此判定是锁冲突 |
+| 失址、断链 | 移除 WAN 地址后通知巡检，43 Paused、PF 空，恢复到 46 且到 A。QEMU set_link w off 后确认 no carrier，48 Paused、PF 空。on 后 51 且到 A。使用显式异步通知，不推断仅靠物理链路事件的时延 |
+| 孤立 pass | 51 刷除专用 rdr，串口仅见原 pass。通知巡检到 53，Stopped、Anchor 空。删除后 56 验空 |
+
+0.6.7 的授权损坏、紧急停用、退役及维护权限继续采用 P4.6 原生结果和本轮本地 unit42–46。指定孤儿的身份、旧版本、前置保护和失败拒绝见 unit43。没有扩展现场权限或重做旧库回灌。
+
+在 56 验空后复用 P3 lab35，外层测试进程持 worker 共享锁排除分钟任务干扰。实际 pfctl 加载后、Succeeded 仍需确认、确认已解除三个点依次中断执行子进程，分别核实 Failed 首次退避、Stopped 保留成功史、Active 原记录继续运行。三轮均通过，脚本清除实验授权。77 验空，声明、风险、事件为空，覆盖完整，专用 Anchor 空，WAN 关闭，pkg check -s 通过。
