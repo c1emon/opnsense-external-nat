@@ -1,9 +1,6 @@
 <?php
 namespace Clemon\ExternalNat;
 require __DIR__ . '/../support/simulation.php';
-$lib = __DIR__ . '/../../net/external-nat/src/opnsense/mvc/app/library/Clemon/ExternalNat';
-require "$lib/Snapshot.php";
-require "$lib/MappingChannel.php";
 
 function file_get_contents($path)
 {
@@ -25,7 +22,7 @@ function syslog($level, $message): bool
 
 $snapshot = Snapshot::local($store);
 verify(Snapshot::capabilities($snapshot)['compatibility'] === 'Full');
-foreach ([['platformVersion' => '26.7.1'], ['pluginVersion' => '0.6.4'], ['verifiedBuild' => false]] as $other) {
+foreach ([['platformVersion' => '26.7.1'], ['pluginVersion' => '0.6.4'], ['pluginVersion' => '0.6.7'], ['verifiedBuild' => false]] as $other) {
     verify(Snapshot::capabilities($other + $snapshot)['compatibility'] === 'Unsupported');
 }
 $status = fn() => Snapshot::status(Snapshot::local($store));

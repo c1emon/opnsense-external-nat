@@ -34,10 +34,7 @@ function rule(): array
 
 function classes(string $lib): void
 {
-    foreach (['MappingRequest', 'StaticPolicy', 'StateStore', 'MappingService', 'StaticAnchor',
-        'PfObservation', 'DnatConflict', 'RuntimeReader', 'InterfaceFacts', 'InterfaceQuery'] as $class) {
-        require_once "$lib/$class.php";
-    }
+    require_once "$lib/autoload.php";
 }
 
 function guest(): array

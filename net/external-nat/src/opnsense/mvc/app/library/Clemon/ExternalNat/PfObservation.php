@@ -2,8 +2,6 @@
 
 namespace Clemon\ExternalNat;
 
-require_once __DIR__ . '/PfUnavailable.php';
-
 /** Single static IPv4/TCP candidate. Comparison never establishes ownership on its own. */
 final class PfObservation
 {

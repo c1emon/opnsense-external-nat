@@ -1,9 +1,7 @@
 <?php
 namespace Clemon\ExternalNat;
 
-foreach (['StateStore', 'StaticPolicy', 'MappingService', 'MappingRequest'] as $class) {
-    require_once __DIR__ . "/../../net/external-nat/src/opnsense/mvc/app/library/Clemon/ExternalNat/$class.php";
-}
+require_once __DIR__ . '/../../net/external-nat/src/opnsense/mvc/app/library/Clemon/ExternalNat/autoload.php';
 
 function check(bool $ok): void
 {

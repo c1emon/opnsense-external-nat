@@ -12,8 +12,7 @@ final class RetryDelay
     public static function failed(array &$row): void
     {
         $failures = ($row['retry']['failures'] ?? 0) + 1;
-        // Keep declaration fields before the separately stored attempt for strict readback.
-        $row = ['retry' => ['failures' => $failures, 'due' => time() + self::seconds($failures)]] + $row;
+        $row['retry'] = ['failures' => $failures, 'due' => time() + self::seconds($failures)];
     }
 
     public static function due(array $row): bool

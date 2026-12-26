@@ -12,10 +12,7 @@ if (PHP_SAPI !== 'cli' || trim((string)shell_exec('/usr/bin/id -u')) !== '0') {
     exit(1);
 }
 
-foreach (['Snapshot', 'MappingRequest', 'MappingService', 'StateStore', 'StaticPolicy', 'StaticAnchor',
-          'InterfaceFacts', 'RuntimeReader', 'DnatConflict', 'PfObservation'] as $class) {
-    require_once "/usr/local/opnsense/mvc/app/library/Clemon/ExternalNat/$class.php";
-}
+require_once '/usr/local/opnsense/mvc/app/library/Clemon/ExternalNat/autoload.php';
 try {
     $store = new StateStore();
     if ($argc === 2 && $argv[1] === 'initialize-new') {

@@ -5,9 +5,6 @@ namespace Clemon\ExternalNat;
 use RuntimeException;
 use SQLite3;
 
-require_once __DIR__ . '/RestoreAudit.php';
-require_once __DIR__ . '/RuntimeHint.php';
-
 /** Local authority. No fallback to XML or to an empty database. */
 final class StateStore
 {
@@ -36,8 +33,6 @@ final class StateStore
             FOREIGN KEY(mapping_id, mapping_version) REFERENCES declarations(mapping_id, mapping_version)
         ) STRICT',
     ];
-
-    private const ATTEMPT = ['endpointVersion' => null, 'device' => null, 'result' => null, 'appliedAt' => null];
 
     public function __construct(
         private readonly string $directory = '/usr/local/var/external-nat',
@@ -252,7 +247,7 @@ final class StateStore
                     : (is_string($expected['device'] ?? null) && count($expected) === 1
                         && $expected['device'] !== ($actual['device'] ?? null));
                 $associated = MappingRequest::id($item['mappingId'] ?? null)
-                    && self::version($item['mappingVersion'] ?? null) && self::version($item['endpointVersion'] ?? null)
+                    && MappingRecord::version($item['mappingVersion'] ?? null) && MappingRecord::version($item['endpointVersion'] ?? null)
                     && is_string($expected['device'] ?? null)
                     && self::endpoint($expected['address'] ?? null, $expected['port'] ?? null)
                     && self::endpoint($expected['target'] ?? null, $expected['targetPort'] ?? null);
@@ -320,55 +315,6 @@ final class StateStore
         }
     }
 
-    private static function version(mixed $value): bool
-    {
-        return is_string($value) && ctype_digit($value) && (string)(int)$value === $value;
-    }
-
-    /** Validate identity and history independently of present authorization and limits. */
-    private static function validate(string $key, array $row, array $state): void
-    {
-        $entry = $row['entry'] ?? [];
-        if (!MappingRequest::id($entry['mappingId'] ?? null) || $key !== '@' . $entry['mappingId']
-            || count($entry) !== 10 + (int)isset($entry['metadata'])
-            || (isset($entry['metadata']) && (!$entry['metadata'] || MappingRequest::metadata($entry['metadata']) !== $entry['metadata']))
-            || !is_int($entry['externalPort'] ?? null) || !is_int($entry['targetPort'] ?? null)
-            || ($entry['interface'] ?? null) !== $state['interface'] || StaticPolicy::invalid((object)$entry)
-            || !self::version($row['mappingVersion'] ?? null) || !self::version($row['baseRevision'] ?? null)
-            || $row['baseRevision'] >= $row['mappingVersion'] || $row['mappingVersion'] > $state['revision']
-            || !in_array($row['phase'] ?? null, ['Active', 'Paused', 'Stopped', 'Deleting'], true)
-            || !array_key_exists('reason', $row) || ($row['reason'] !== null && !is_string($row['reason']))
-            || ($row['phase'] === 'Stopped' && !$row['reason'])
-            || !is_bool($row['confirming'] ?? null)
-            || (array_key_exists('retry', $row) && (!is_int($row['retry']['failures'] ?? null)
-                || $row['retry']['failures'] < 1 || !is_int($row['retry']['due'] ?? null) || $row['retry']['due'] < 1))
-            || ($row['confirming'] && $row['result'] !== 'Succeeded')
-            || !is_bool($row['withdraw'] ?? null) || !is_array($row['deviations'] ?? null)
-            || !array_is_list($row['deviations']) || array_diff_key(self::ATTEMPT, $row)) {
-            throw new RuntimeException('Invalid declaration');
-        }
-        foreach ($row['deviations'] as $deviation) {
-            if (!is_array($deviation) || ($deviation['endpointVersion'] ?? null) !== $row['endpointVersion']
-                || !in_array($deviation['withdrawal'] ?? null, ['Pending', 'Verified', 'Unknown'], true)) {
-                throw new RuntimeException('Invalid deviation');
-            }
-        }
-        if ($row['endpointVersion'] === null) {
-            if (array_filter(array_intersect_key($row, self::ATTEMPT), static fn($v) => $v !== null)
-                || $row['deviations']) {
-                throw new RuntimeException('Unexpected attempt evidence');
-            }
-            return;
-        }
-        if (!self::version($row['endpointVersion']) || $row['endpointVersion'] < $row['mappingVersion']
-            || $row['endpointVersion'] > $state['revision']
-            || !is_string($row['device']) || !preg_match('/^[a-zA-Z][a-zA-Z0-9_.-]{0,14}$/D', $row['device'])
-            || !in_array($row['result'], ['Pending', 'Failed', 'Succeeded'], true)
-            || ($row['result'] === 'Succeeded' ? !is_string($row['appliedAt']) : $row['appliedAt'] !== null)) {
-            throw new RuntimeException('Invalid attempt');
-        }
-    }
-
     /** Called under the operation lock. A policy repair can restore the same revision. */
     public function operationState(): array
     {
@@ -396,17 +342,7 @@ final class StateStore
                 LEFT JOIN attempts a USING(mapping_id, mapping_version) ORDER BY d.rowid');
             while ($data = $rows->fetchArray(SQLITE3_ASSOC)) {
                 $key = '@' . $data['mapping_id'];
-                $row = json_decode($data['payload'], true, 12, JSON_THROW_ON_ERROR);
-                $attempt = $data['attempt'] === null ? self::ATTEMPT : json_decode($data['attempt'], true, 12, JSON_THROW_ON_ERROR);
-                if ($data['endpoint_version'] !== (isset($attempt['endpointVersion']) ? (int)$attempt['endpointVersion'] : null)
-                    || ($row['mappingVersion'] ?? null) !== (string)$data['mapping_version']
-                    || array_intersect_key($row, self::ATTEMPT) || array_diff_key($attempt, self::ATTEMPT)
-                    || ($data['attempt'] !== null) !== isset($attempt['endpointVersion'])) {
-                    throw new RuntimeException('Invalid mapping identity');
-                }
-                $row += $attempt;
-                self::validate($key, $row, $state);
-                $state['records'][$key] = $row;
+                $state['records'][$key] = MappingRecord::decode($key, $data, $state);
             }
             return $state;
         } finally {
@@ -463,11 +399,7 @@ final class StateStore
             $logical = $db->prepare('INSERT INTO declarations (mapping_id, mapping_version, payload, endpoint_version) VALUES(?, ?, ?, ?)');
             $actual = $db->prepare('INSERT INTO attempts VALUES(?, ?, ?)');
             foreach ($state['records'] as $key => $row) {
-                self::validate($key, $row, $state);
-                $pieces = [array_diff_key($row, self::ATTEMPT)];
-                if ($row['endpointVersion'] !== null) {
-                    $pieces[] = array_intersect_key($row, self::ATTEMPT);
-                }
+                $pieces = MappingRecord::encode($key, $row, $state);
                 foreach ($pieces as $index => $payload) {
                     $stmt = $index ? $actual : $logical;
                     $stmt->reset();
@@ -484,10 +416,11 @@ final class StateStore
         } finally {
             $db->close();
         }
-        if ($this->mappings($cleanup) !== $state) {
+        $confirmed = $this->mappings($cleanup);
+        if (!MappingRecord::confirms($confirmed, $state)) {
             throw new RuntimeException('Unconfirmed mappings');
         }
-        return $state;
+        return $confirmed;
     }
 
     public function enableAnchors(string $revision): array

@@ -3,9 +3,7 @@ namespace Clemon\ExternalNat;
 
 // In-memory device boundary. Exercise real request, policy, SQLite and service code.
 require __DIR__ . '/common.php';
-foreach (['MappingRequest', 'StaticPolicy', 'StateStore', 'MappingService', 'DnatConflict'] as $class) {
-    require_once __DIR__ . "/../../net/external-nat/src/opnsense/mvc/app/library/Clemon/ExternalNat/$class.php";
-}
+require_once __DIR__ . '/../../net/external-nat/src/opnsense/mvc/app/library/Clemon/ExternalNat/autoload.php';
 
 class InterfaceFacts
 {

@@ -17,10 +17,7 @@ if (!$worker || !touch($pending)) {
 if (!flock($worker, LOCK_EX | LOCK_NB)) {
     exit;
 }
-foreach (['MappingRequest', 'MappingService', 'StateStore', 'StaticPolicy', 'StaticAnchor',
-          'InterfaceFacts', 'RuntimeReader', 'DnatConflict', 'PfObservation'] as $class) {
-    require_once "/usr/local/opnsense/mvc/app/library/Clemon/ExternalNat/$class.php";
-}
+require_once '/usr/local/opnsense/mvc/app/library/Clemon/ExternalNat/autoload.php';
 $store = new StateStore();
 $service = new MappingService($store);
 for ($round = 0; $round < 2; ++$round) {

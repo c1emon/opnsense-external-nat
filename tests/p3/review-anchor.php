@@ -1,9 +1,7 @@
 <?php
 namespace Clemon\ExternalNat;
 require __DIR__ . '/../support/common.php';
-$lib = __DIR__ . '/../../net/external-nat/src/opnsense/mvc/app/library/Clemon/ExternalNat';
-require "$lib/PfObservation.php";
-require "$lib/StaticAnchor.php";
+require_once __DIR__ . '/../../net/external-nat/src/opnsense/mvc/app/library/Clemon/ExternalNat/autoload.php';
 class RuntimeReader
 {
     public static function pf(): array

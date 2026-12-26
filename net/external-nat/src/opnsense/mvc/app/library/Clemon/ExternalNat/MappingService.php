@@ -5,11 +5,6 @@ namespace Clemon\ExternalNat;
 use RuntimeException;
 use Throwable;
 
-require_once __DIR__ . '/StaticAllocation.php';
-require_once __DIR__ . '/InterfaceQuery.php';
-require_once __DIR__ . '/RetryDelay.php';
-require_once __DIR__ . '/PfUnavailable.php';
-
 /** One exact IPv4 TCP endpoint per mapping in the static lab. */
 final class MappingService
 {
@@ -835,7 +830,7 @@ final class MappingService
                 }
                 throw $unconfirmed;
             }
-            if ($this->state !== $expected) {
+            if (!MappingRecord::confirms($this->state, $expected)) {
                 throw $error;
             }
         }
@@ -1647,7 +1642,7 @@ final class MappingService
                     $effects[] = 'CommitSaved';
                     return false;
                 }
-                if ($this->state !== $released) {
+                if (!MappingRecord::confirms($this->state, $released)) {
                     throw new RuntimeException('Release unconfirmed');
                 }
             }

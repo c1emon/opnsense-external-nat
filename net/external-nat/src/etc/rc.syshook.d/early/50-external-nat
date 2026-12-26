@@ -4,9 +4,7 @@
 use Clemon\ExternalNat\StateStore;
 
 try {
-    foreach (['MappingRequest', 'StaticPolicy', 'StateStore'] as $class) {
-        require_once "/usr/local/opnsense/mvc/app/library/Clemon/ExternalNat/$class.php";
-    }
+    require_once '/usr/local/opnsense/mvc/app/library/Clemon/ExternalNat/autoload.php';
     $store = new StateStore();
     $store->locked(function () use ($store) {
         $store->hint->reset();

@@ -1,8 +1,6 @@
 <?php
 namespace Clemon\ExternalNat;
 
-require_once __DIR__ . '/RetryDelay.php';
-
 /** One exact IPv4/TCP endpoint per declaration. All keys include the StateStore '@' prefix. */
 final class StaticAllocation
 {

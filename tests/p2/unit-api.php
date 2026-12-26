@@ -42,9 +42,6 @@ require __DIR__ . '/../support/common.php';
 $root = __DIR__ . '/../../net/external-nat/src/opnsense/mvc/app';
 $lib = "$root/library/Clemon/ExternalNat";
 classes($lib);
-require "$lib/Snapshot.php";
-require "$lib/CanonicalRoute.php";
-require "$lib/MappingAction.php";
 require "$root/controllers/Clemon/ExternalNat/Api/V1Controller.php";
 $api = new Api\V1Controller();
 $snapshot = ['emergencyDisabled' => false, 'retiring' => false, 'disabling' => false, 'saveFailed' => false,

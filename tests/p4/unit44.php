@@ -1,7 +1,6 @@
 <?php
 namespace Clemon\ExternalNat;
 require __DIR__ . '/../support/simulation.php';
-require_once __DIR__ . '/../../net/external-nat/src/opnsense/mvc/app/library/Clemon/ExternalNat/MappingChannel.php';
 
 function fileperms(string $path): int|false
 {

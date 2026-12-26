@@ -9,10 +9,7 @@ if (PHP_SAPI !== 'cli' || $argc !== 3 || !in_array($argv[1], ['observe', 'check'
     exit(1);
 }
 
-foreach (['MappingRequest', 'MappingService', 'StateStore', 'StaticPolicy', 'StaticAnchor',
-          'InterfaceFacts', 'RuntimeReader', 'DnatConflict', 'PfObservation'] as $class) {
-    require_once "/usr/local/opnsense/mvc/app/library/Clemon/ExternalNat/$class.php";
-}
+require_once '/usr/local/opnsense/mvc/app/library/Clemon/ExternalNat/autoload.php';
 
 [, $action, $nonce] = $argv;
 try {
