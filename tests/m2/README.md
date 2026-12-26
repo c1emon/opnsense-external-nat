@@ -40,3 +40,9 @@ sh /mnt/backend.sh
 默认自签 WebGUI 证书为 CA:FALSE，不能直接用作 Controller 的 CA。仅在本实验来宾内签发一次性 CA 与含 DNS SAN OPNsense.internal 的 WebGUI 证书，安装后重启 WebGUI。只导出公开 CA，在串口核对其摘要和新服务证书指纹。不要把私钥传出 VM。使用临时无管理权的 API 账户，权限仅为 External NAT Read 与 Write。通过不记录输出的隔离串口直接将认证对写入外层私有 tmpfs，移除来宾临时文件，销毁签发私钥。
 
 本次验证预检、提交、证书链、主机名、版本、权限和静态组合成功。控制器只读确认前后设备保持 revision 2 且验空。
+
+## M2.3 数据面核对
+
+将 [pf-console](pf-console) 复制为外层容器的 /lab/pf-console 并保留执行权限。仅连接本轮来宾的 Unix 串口 /lab/console，控制台已由实验管理员进入 sh。将串口列数设为 1500，并保证运行期间独占串口。脚本只接受 rules 和 empty 两个参数，分别读取原生数字端口的专用规则对和调用本地 inspect-anchors。串口异常、未知输出或工具失败均停止。
+
+联调通过 WAN 8443 到 A 的新连接，直接读取 vtnet1 的 rdr 和带标签 pass，目标为 10.50.0.10 的 443。8444 始终关闭。撤销后复测 8443 关闭，Anchor 空。两次分别在 revision 8 和 14 收尾。

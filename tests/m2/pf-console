@@ -1,0 +1,28 @@
+#!/usr/bin/perl
+# Attach only to the dedicated, already authenticated disposable VM console.
+use strict;
+use warnings;
+use IO::Socket::UNIX;
+my %checks = (
+    rules => 'pfctl -a external-nat -Psn && pfctl -a external-nat -Psr',
+    empty => 'php /usr/local/opnsense/scripts/external-nat/admin.php inspect-anchors',
+);
+die "choose rules or empty\n" unless @ARGV == 1 && exists $checks{$ARGV[0]};
+alarm 15;
+my $fd = IO::Socket::UNIX->new(Peer => '/lab/console') or die "console unavailable\n";
+my $end = "__m2_done_$$";
+my $begin = "__m2_begin_$$";
+print $fd "echo $begin; ( $checks{$ARGV[0]} ); echo $end\_\$?\r";
+my $capture = 0;
+while (<$fd>) {
+    s/\r//g;
+    if (/^\Q$begin\E$/) {
+        $capture = 1;
+        next;
+    }
+    next unless $capture;
+    exit $1 if /^\Q$end\E_(\d+)$/;
+    die "unexpected console response\n" unless /^(rdr |pass |\{"emptyVerified":)/;
+    print;
+}
+exit 2;
