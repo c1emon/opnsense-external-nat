@@ -9,7 +9,7 @@ function file_get_contents($path)
 {
     return match ($path) {
         '/usr/local/opnsense/version/core' => '{"product_id":"opnsense","product_arch":"amd64","product_version":"26.7"}',
-        '/usr/local/opnsense/version/external-nat' => '{"product_id":"os-external-nat","product_arch":"amd64","product_version":"0.6.5"}',
+        '/usr/local/opnsense/version/external-nat' => '{"product_id":"os-external-nat","product_arch":"amd64","product_version":"0.6.6"}',
         default => \file_get_contents($path),
     };
 }
@@ -34,6 +34,12 @@ $op = example('create-delete')[1]->request->body->upsert[0];
 applyBatch($store, $service, [$op]);
 $view = $observe();
 verify($status()['health'] === 'Ready' && $status()['changeToken'] === $view['changeToken']);
+StaticAnchor::$disabled = true;
+$observe();
+verify($status()['health'] === 'Degraded' && $status()['changeToken'] === null);
+StaticAnchor::$disabled = false;
+$observe();
+verify($status()['health'] === 'Ready');
 InterfaceFacts::$failBinding = true;
 $view = $observe();
 verify(!$view['coverage']['runtime'] && $status()['health'] === 'Unknown' && $status()['changeToken'] === null);
@@ -41,6 +47,13 @@ $observe();
 verify($status()['health'] === 'Ready');
 $db = new \SQLite3("$dir/state.sqlite");
 $rules = $db->querySingle('SELECT rules FROM authorization');
+$token = $status()['changeToken'];
+$db->exec("UPDATE authorization SET rules='broken'");
+verify($status()['changeToken'] === null);
+$db->exec("UPDATE authorization SET rules='" . \SQLite3::escapeString($rules) . "'");
+verify($status()['changeToken'] === null);
+$next = $observe()['changeToken'];
+verify(is_string($next) && $next !== $token);
 $db->exec("UPDATE authorization SET rules='broken'");
 $rev = $store->mappings(true)['revision'];
 $body = (object)['candidates' => [$op->mapping], 'expectedRevision' => '0'];
@@ -48,8 +61,9 @@ verify($service->execute('check', $body)['error']['code'] === 'RevisionConflict'
 $body->expectedRevision = $rev;
 $reply = $service->execute('check', $body);
 verify($reply['revision'] === $rev && $reply['results'][0]['decision'] === 'Unknown'
-    && $reply['results'][0]['reason'] === 'PolicyUnreadable' && $status()['health'] === 'Degraded');
+    && $reply['results'][0]['reason'] === 'PolicyUnreadable');
 $db->exec("UPDATE authorization SET rules='" . \SQLite3::escapeString($rules) . "'");
+verify($status()['changeToken'] === null && $observe()['changeToken'] !== $next);
 $db->close();
 echo "Readiness invalidation and versioned check under unreadable policy passed\n";
 StaticAnchor::$foreign = true;

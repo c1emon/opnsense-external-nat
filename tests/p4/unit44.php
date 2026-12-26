@@ -12,7 +12,7 @@ function fileperms(string $path): int|false
         $db->close();
         if ($version === $fault[0]) {
             $action = $fault[1];
-            $fault = null;
+            $fault = $action === 'both' ? [$version, 'readback'] : null;
             if ($action === 'disable') {
                 $store->requestDisable();
             } else {
@@ -152,6 +152,17 @@ StaticAnchor::$failLoads = 2;
 $disable();
 verify(isset(StaticAnchor::$live['@m-c']) && $resolve($event)['outcome'] === 'Rejected');
 StaticAnchor::$failLoads = 0;
+StaticAnchor::$live = [];
+verify($store->mappings()['records']['@m-c']['withdraw'] && $resolve($event)['outcome'] === 'Rejected');
 (new MappingService($store))->inspectCycle();
 verify($resolve($event)['outcome'] === 'Resolved');
 echo "Stopped residuals blocked at three boundaries, independent incident resolved under peer failure\n";
+$enable();
+verify($submit()['reason'] === null && StaticAnchor::$live);
+$rev = $store->mappings()['revision'];
+$fault = [(int)$rev + 1, 'both'];
+rejects(fn() => $service->maintenance('retire', json_encode(['expectedRevision' => $rev, 'confirmRetire' => true])));
+verify($fault === null && $store->mappings()['retiring'] && !StaticAnchor::$live);
+(new MappingService($store))->inspectCycle();
+verify($store->mappings()['retiring'] && !StaticAnchor::$live);
+echo "Unconfirmed retirement shrank the anchor before the next inspection\n";

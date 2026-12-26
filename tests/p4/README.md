@@ -7,6 +7,7 @@ set -e
 for t in tests/p21/policy.php tests/p2/unit*.php tests/p3/con*.php tests/p3/[ijr]*.php tests/p4/unit*.php; do
     php "$t"
 done
+php tests/p4/unit46.php --partial
 ```
 
 各阶段从独立、未安装过插件的 OPNsense 26.7 CE Nano amd64 实例开始。P4.5 允许在零声明、事件已清、未退役且已验空的同一来宾上按 lab45、lab44、lab43 顺序复验，历史恢复放在最后。按 [P2](../p2/README.md) 构建安装对应阶段包，全新 SQLite v7，明确启用挂载并手工重载验空，先运行一次 inspect.php。vtnet1 使用 52:54:00:00:77:01，添加 10.40.0.2/24、10.40.0.3/32 两个实验别名。设置 ENAT_DISPOSABLE_LAB=1。脚本会主动改写来宾规则、写入保护记录和清除实验声明，结束后用 admin.php inspect-anchors 验空并销毁实例。
@@ -32,3 +33,9 @@ done
 按 P4.3 的 HTTPS 准备增加 discover（仅 capabilities）和 partial（完整 Read，加仅 apply）。只在来宾的独立测试 ACL 中增加上述两个路径授权，不能修改随包的 ACL。使用原生 ACL 核对这两个账户和 limited 的实际授权，确认 partial 能访问 apply 且无 resume 权限。运行 php tests/p4/lab45.php。候选阶段保留 Unsupported，仅调整脚本中对应的等级断言。在七条路径及故障反例核对完成后，再使用正式的 Full 断言复验确切实验构建。
 
 安装包可在 net/external-nat/work/pkg 下取得。核对来宾 sha256 与导出文件。相同版本的不同构建需独立核实，不能用候选包替代终验包。测试限于隔离网络，临时账户和测试 ACL 随实例销毁。
+
+## 0.6.6 复审回归
+
+unit46 默认在 SQLite 拒写时连续注入两次零字节写入。--partial 在撤销后的最后一次采样注入违规，同时让两次锁文件写入各写 11 字节。两种路径均验证当前事件和偏差、未核清禁开以及重新打开锁文件后拒绝解除。
+
+按 P4.5 准备来宾，使用 0.6.6。依次执行 lab45、lab44、lab46，每组前后验空。lab45 在再次注入前验证立即 Restore 已完成持久确认且匹配 PF。lab44 增加规则已空但重叠任务尚未核清的反例。lab46 会短暂写入无效授权、恢复原值，最后不可逆退役并模拟提交后连续两次回读失败。只能在隔离来宾最后执行，结束后销毁该实例。

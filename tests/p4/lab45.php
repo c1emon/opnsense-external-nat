@@ -5,7 +5,7 @@ require __DIR__ . '/https.php';
 $worker = fopen('/var/run/external-nat.worker', 'c+');
 verify($worker && flock($worker, LOCK_SH));
 $empty = callApi('write', 'v1/capabilities');
-verify($empty['compatibility'] === 'Full' && $empty['profiles'] === [] && $empty['pluginVersion'] === '0.6.5' && $empty['platformVersion'] === '26.7');
+verify($empty['compatibility'] === 'Full' && $empty['profiles'] === [] && $empty['pluginVersion'] === '0.6.6' && $empty['platformVersion'] === '26.7');
 configure($store, $service, ['rules' => [rule()], 'maxMappings' => 3, 'maxEndpoints' => 2]);
 $cap = callApi('write', 'v1/capabilities');
 verify($cap['compatibility'] === 'Full' && $cap['permissions'] === ['Read', 'Write'] && $cap['apiVersion'] === 'v1'
@@ -53,10 +53,17 @@ $view = callApi('read', 'v1/observe');
 verify($view['mappings'][0]['phase'] === 'Stopped' && $view['mappings'][0]['deviations'][0]['targetAddress'] === '10.50.0.11'
     && $view['mappings'][0]['deviations'][0]['withdrawal'] === 'Verified' && !$view['protection']['incidents']);
 $body = example('stopped-restore')[3]->request->body;
+$previous = $rows['@m-a']['endpointVersion'];
 $body->expectedRevision = $view['revision'];
 $reply = callApi('write', 'v1/apply', $body);
-verify($reply['results'][0]['outcome'] === 'Accepted' && validVersions($body->expectedRevision, $reply['revision'], $reply['results']));
+$result = $reply['results'][0];
+verify($result['outcome'] === 'Accepted' && $result['reason'] === null && in_array('CommitSaved', $result['effects'], true)
+    && validVersions($body->expectedRevision, $reply['revision'], $reply['results']));
 $rows = $store->mappings()['records'];
+$row = $rows['@m-a'];
+verify($row['endpointVersion'] > $previous && $row['result'] === 'Succeeded' && !$row['confirming']);
+verify(StaticAnchor::read($rows)['live'] === $rows);
+echo "Immediate Restore committed a new endpoint and matched the kernel rules\n";
 $rows['@m-a']['entry']['externalPort'] = 9443;
 $store->locked(function ($lock) use ($rows) {
     StaticAnchor::load($rows, $lock);

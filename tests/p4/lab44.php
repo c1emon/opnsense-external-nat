@@ -88,6 +88,8 @@ $store->locked(function () use ($store) {
     return $store->saveMappings($state);
 });
 verify($tryResume()['outcome'] === 'Rejected');
+$load([]);
+verify(PfObservation::emptyAnchor(RuntimeReader::pf(...)) && $tryResume()['outcome'] === 'Rejected');
 $service->retryWithdrawals();
 verify($tryResume()['outcome'] === 'Resolved');
 $service->maintenance('enable', json_encode(['expectedRevision' => $store->mappings()['revision']]));

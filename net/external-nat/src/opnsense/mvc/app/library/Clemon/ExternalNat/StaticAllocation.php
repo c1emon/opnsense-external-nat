@@ -37,6 +37,9 @@ final class StaticAllocation
 
     public static function eligibility(array $state, array $entry, ?array $facts): ?string
     {
+        if (!empty($state['policyUnreadable'])) {
+            return 'EvidenceIncomplete';
+        }
         if ($reason = StaticPolicy::denial((object)$entry, $state)) {
             return $reason;
         }

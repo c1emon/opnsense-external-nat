@@ -56,7 +56,7 @@ final class RuntimeHint
         return ($hint['revision'] ?? null) === $revision ? ($hint['token'] ?? null) : null;
     }
 
-    public function sample(string $revision, string $part, ?array $data): ?string
+    public function sample(string $revision, string $part, ?array $data, bool $outage = false): ?string
     {
         $hint = $this->get();
         $digest = $data === null ? null : hash('sha256', json_encode($data, JSON_THROW_ON_ERROR));
@@ -64,7 +64,11 @@ final class RuntimeHint
             $hint['token'] = null;
         }
         $hint[$part] = $digest;
+        if ($part === 'pf' && $outage) {
+            $hint['pfUnavailable'] = true;
+        }
         if ($part === 'runtime' && $digest) {
+            unset($hint['pfUnavailable']);
             $hint['revision'] = $revision;
             $hint['token'] ??= bin2hex(random_bytes(16));
         }

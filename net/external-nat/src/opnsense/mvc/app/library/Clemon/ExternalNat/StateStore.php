@@ -279,6 +279,10 @@ final class StateStore
     public static function markers($lock): array
     {
         $raw = stream_get_contents($lock, -1, 0);
+        // A failed handoff is not an empty one. Never recover from a truncated payload.
+        if (is_string($raw) && str_ends_with($raw, "\0")) {
+            return ['incomplete' => true];
+        }
         $markers = $raw === '' ? [] : json_decode($raw, true, 16, JSON_THROW_ON_ERROR);
         self::validateOrphans($markers['orphans'] ?? []);
         self::publicIncidents($markers['incidents'] ?? []);
@@ -363,6 +367,20 @@ final class StateStore
             || ($row['result'] === 'Succeeded' ? !is_string($row['appliedAt']) : $row['appliedAt'] !== null)) {
             throw new RuntimeException('Invalid attempt');
         }
+    }
+
+    /** Called under the operation lock. A policy repair can restore the same revision. */
+    public function operationState(): array
+    {
+        $state = $this->mappings(true);
+        if (!empty($state['policyUnreadable'])) {
+            try {
+                $this->hint->sample($state['revision'], 'runtime', null);
+            } catch (\Throwable) {
+                syslog(LOG_ERR, 'External NAT observation hint unavailable');
+            }
+        }
+        return $state;
     }
 
     public function mappings(bool $cleanup = false): array

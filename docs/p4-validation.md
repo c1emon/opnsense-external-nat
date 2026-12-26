@@ -36,7 +36,40 @@
 | --- | --- |
 | 资格前置 | 0.6.5 候选包仍为 Unsupported。原生 TLS、ACL、configd、SQLite 和内核 PF 贯通七条 v1 路由。授权前无组合，启用后仅 IPv4、TCP、DNAT、Static，multipleExternalEntries 为空 |
 | 权限 | 原生 ACL 直接核对仅 capabilities、Read 加仅 apply、Read 加 Write 但受 user-config-readonly 限制三类临时账户。分别不声明 Read、不声明 Write、禁止写入。单独 Read 禁写，完整读写权限通过 |
-| 运行 | 核对 limits、usage、接口地址、check、覆盖状态、保护一致性、Ready 和 Degraded、变化提示、400 和 409。确认错误目标撤净并保留，Restore 生效，错误外端口产生事件，删除末项后仍可按 ID 解除，过期请求拒绝 |
+| 运行 | 核对 limits、usage、接口地址、check、覆盖状态、保护一致性、Ready 和 Degraded、变化提示、400 和 409。确认错误目标撤净并保留，Restore 已接纳且版本关联有效，错误外端口产生事件，删除末项后仍可按 ID 解除，过期请求拒绝 |
 | 最终包 | 原生 HTTPS 在启用授权前后及实验结束复查 Full。重新执行七条路由与正反例后，在同一来宾以零声明、专用 Anchor 已验空为前提，依次重跑 lab44 和 lab43，最终再次验空通过。只接受产品 opnsense 26.7 和 os-external-nat 0.6.5，架构均为 amd64 |
 
 实验包 `net/external-nat/work/pkg/os-external-nat-0.6.5.pkg` 已核对来宾和本地导出摘要，抽查核心服务、状态投影、维护控制器、ACL 及 configd 动作与源码一致。SHA256 `dd16f37399f7b590832586d1a76d13fcfc5fa51f008dab55194f1d8be410b8e5`。仅限实验，未复验端到端业务 TCP 转发、正式 M2/M3、真实网关、升级、卸载或发布资格。
+
+## P4 复审修正 0.6.6
+
+基于 42525c7 修正八项问题。Controller 仍为 f002dc2，共同协议与样例对照 57be50b 无变化。沿用 SQLite v7 和原 API。0.6.5 的 lab45 仅断言立即 Restore 接纳和版本关联，无法排除 Accepted 携带 VerifyFailed。该路径的成功提交与实际生效证据从本版补齐。
+
+### 自动化与故障注入
+
+无网络容器内 94 个 PHP 文件语法检查、28 个测试脚本及 unit46 的 --partial 变体通过。使用实际 PHP 和临时 SQLite，设备事实与 PF 为模拟边界。
+
+| 项目 | 验证结果 |
+| --- | --- |
+| H1 退役提交不明 | 退役已提交后两次回读失败，调用不报成功，首次返回前已撤空。后续巡检仍维持退役 |
+| H2 撤销后再现 | 最后一次采样才出现 9443 非申请端口及另一项管理员冲突。规则消失仍须按事件 Resume，冲突项保持停止 |
+| H3 保护保存失败 | SQLite 拒写叠加锁文件零字节写入或写入 11 字节即中断。一次短写重试保留事件 ID。两次失败仍报告 SaveFailed、保护不完整、原阶段和 9443 待核清偏差。末次采样叠加连续截断仍同步尝试撤销并验空模拟规则 |
+| H4 授权损坏 | CapacityExceeded 与 Restore 后 Paused / NoAddress 均保留原记录，报告证据不足。授权及条件恢复后独立开放 |
+| M1 重叠责任 | 即使实际 PF 已空，重叠的 withdraw 未核清也拒绝 Resume。核清后通过，独立事件不互相阻断 |
+| M2 变化提示 | status 或 check 发现授权不可读，同 revision 恢复原内容后旧标记仍失效，完整观察后生成新标记 |
+| M3 健康 | observe 明确发现 PF 不可用后立即 Degraded。完整核实正常后恢复 Ready，普通绑定采样失败仍为 Unknown |
+| M4 立即恢复 | lab45 在下一次主动改写前核查提交效果、实际版本和内核规则，详见下节 |
+
+另在临时容器保留两种连续写失败后的模拟库和锁文件，由独立 PHP 进程重新读取。巡检、解除停用和 Restore 均受阻，观察报告保护不完整及 SaveFailed，未写模拟 PF。完整证据只在故障当次操作内可用。后续进程依赖同次启动内的锁文件未核清标记，不能从标记还原事件。管理员须立即隔离并核实，尤其不能把重启当作解除。未验证存储和全部易失标记均不可写时的保护连续性。
+
+### 隔离 QEMU
+
+从未安装插件的 26.7 CE Nano amd64 来宾快照开始，使用只读介质、临时账户和回环 HTTPS。最终构建执行 make check、make package、pkg add、pkg check -s，初始化空库、挂载并验空，按顺序通过以下检查。
+
+- **lab45** 核实七条 v1 路由、权限正反例、静态组合、版本和 Full。立即 Restore 的 reason 为 null，包含 CommitSaved，SQLite 已为 Succeeded 且不再待确认，新实际版本大于旧版本。改写前原生 PF 读回匹配。
+- **lab44** 核实 HTTPS 协调解除、过期重放、失址后独立换版恢复。8445 重叠入口仍在和已撤空但未持久核清两种情形均拒绝解除，核清后通过。
+- **lab46** 在来宾 SQLite 中临时损坏授权内容，恢复后提高额度，独立巡检开放并匹配内核 PF。退役真实提交后仅在调用进程内注入两次文件权限回读失败，下一次巡检前已核实专用 Anchor 为空。删除最后声明后仍退役。
+
+三组均以独立验空结束。另在来宾执行 unit46 --partial，仍使用模拟设备。三位子 agent 独立静态复审，修正连续短写、末次采样交接及当次响应偏差后终审通过。未重跑旧库恢复、重启和业务 TCP 转发，未执行正式 M2/M3 联写或真实设备验证。
+
+本地实验包 `net/external-nat/work/pkg/os-external-nat-0.6.6.pkg` 与来宾 SHA256 均为 `814ce1a1c34aea4b35c9073608858dddc734449894df582415b61b7655ce1055`。抽查 MappingService、StateStore、StaticAllocation、RuntimeHint、Snapshot、ACL 及 configd 动作与源码一致。仅限上述静态实验范围。

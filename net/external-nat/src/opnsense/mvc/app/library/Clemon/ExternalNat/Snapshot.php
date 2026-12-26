@@ -9,7 +9,7 @@ final class Snapshot
     public static function local(StateStore $store, bool $console = false): array
     {
         [$state, $pending, $hint, $disabling] = $store->locked(static fn($lock) => [
-            $store->mappings(true), StateStore::markers($lock), $store->hint->get(), $store->disabling(),
+            $store->operationState(), StateStore::markers($lock), $store->hint->get(), $store->disabling(),
         ]);
         $data = [
             'revision' => $state['revision'], 'maxMappings' => $state['maxMappings'],
@@ -25,7 +25,7 @@ final class Snapshot
             'emergencyDisabled' => $state['emergencyDisabled'], 'retiring' => $state['retiring'],
             'changeToken' => !$pending && !$disabling && empty($state['policyUnreadable'])
                 && ($hint['revision'] ?? null) === $state['revision'] ? ($hint['token'] ?? null) : null,
-            'inspection' => array_intersect_key($hint, array_flip(['ready', 'checkedAt', 'failure'])),
+            'inspection' => array_intersect_key($hint, array_flip(['ready', 'checkedAt', 'failure', 'pfUnavailable'])),
             'rollbackId' => $pending['rollback']['rollbackId'] ?? $state['rollbackId'],
         ];
         if ($console) {
@@ -60,7 +60,7 @@ final class Snapshot
         return [
             'pluginVersion' => $data['pluginVersion'], 'platformVersion' => $data['platformVersion'],
             'compatibility' => ($data['verifiedBuild'] ?? false) === true && $data['platformVersion'] === '26.7'
-                && $data['pluginVersion'] === '0.6.5' ? 'Full' : 'Unsupported',
+                && $data['pluginVersion'] === '0.6.6' ? 'Full' : 'Unsupported',
             'profiles' => !$data['authorized'] || !$data['registerAnchors'] ? [] : [[
                 'family' => 'IPv4', 'mode' => 'DNAT', 'protocol' => 'TCP',
                 'addressType' => 'Static', 'multipleExternalEntries' => [],
@@ -74,7 +74,8 @@ final class Snapshot
             && empty($data['saveFailed']) && empty($data['disabling']);
         $degraded = !empty($data['policyUnreadable']) || !empty($data['saveFailed']) || !empty($data['incidents'])
             || !empty($data['rollbackId']) || !empty($data['disabling']) || !empty($data['retiring'])
-            || !empty($data['emergencyDisabled']) || !empty($data['pending']) || !empty($data['inspection']['failure']);
+            || !empty($data['emergencyDisabled']) || !empty($data['pending']) || !empty($data['inspection']['failure'])
+            || !empty($data['inspection']['pfUnavailable']);
         $ready = !empty($data['changeToken']) && $complete && !empty($data['inspection']['ready']) && !empty($data['runtimeKnown'])
             && !empty($data['registerAnchors']);
         return [

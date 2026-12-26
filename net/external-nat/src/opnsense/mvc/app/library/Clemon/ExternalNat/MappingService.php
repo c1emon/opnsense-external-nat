@@ -23,11 +23,19 @@ final class MappingService
     private array $early = [];
     private bool $outage = false;
     private bool $saveFailed = false;
+    private array $unshared = [];
     private array $residual = [];
     private bool $handlingDrift = false;
 
     public function __construct(private StateStore $store)
     {
+    }
+
+    private function beginOperation($lock): void
+    {
+        $this->lock = $lock;
+        $this->unshared = [];
+        $this->saveFailed = $this->outage = false;
     }
 
     private function protectedGateway(): bool
@@ -57,7 +65,7 @@ final class MappingService
         unset($row);
         $plan = $this->state;
         try {
-            $this->saveDeclaration();
+            $this->saveDeclaration(revoking: $flag === 'retiring');
         } catch (Throwable $error) {
             $this->saveFailed = true;
             syslog(LOG_CRIT, 'External NAT stop not confirmed. Isolate immediately.');
@@ -104,10 +112,10 @@ final class MappingService
         $body = MappingRequest::parse($action, $raw);
         $force = $action === 'disable' && !$this->store->requestDisable();
         return $this->store->locked(function ($lock) use ($action, $body, $force) {
-            $this->lock = $lock;
-            $this->saveFailed = $this->followUp = $this->halt = $this->blocked = false;
+            $this->beginOperation($lock);
+            $this->followUp = $this->halt = $this->blocked = false;
             try {
-                $this->state = $this->store->mappings(true);
+                $this->state = $this->store->operationState();
             } catch (Throwable $error) {
                 if ($action === 'disable' || $this->store->disabling()) {
                     syslog(LOG_CRIT, 'External NAT disable cannot confirm storage. Isolate before reboot.');
@@ -220,9 +228,9 @@ final class MappingService
 
     private function protection(): array
     {
-        $markers = StateStore::markers($this->lock);
+        $markers = $this->unshared + StateStore::markers($this->lock);
         $known = $this->state['revision'] !== null;
-        return ['complete' => $known && !$markers && !$this->store->disabling(),
+        return ['complete' => $known && !$this->saveFailed && !$markers && !$this->store->disabling(),
             'emergencyDisabled' => $known ? $this->state['emergencyDisabled'] : null,
             'retiring' => $known ? $this->state['retiring'] : null,
             'incidents' => StateStore::publicIncidents($this->state['incidents'] + ($markers['incidents'] ?? []))];
@@ -289,6 +297,27 @@ final class MappingService
         $expected = $item['expected'];
         $observed = $item['observed'];
         $target = $observed['translation'] ?? ['address' => $observed['destination'], 'port' => $observed['destinationPort']];
+        $entrances = [[$observed['destination'], $observed['destinationPort']]];
+        $targets = [[$target['address'], $target['port']]];
+        if (isset($expected['address'])) {
+            $entrances[] = [$expected['address'], $expected['port']];
+            $targets[] = [$expected['target'], $expected['targetPort']];
+        }
+        // A PF shrink can finish before its verification is committed.
+        foreach ($this->state['records'] as $row) {
+            $entry = $row['entry'];
+            if (($row['withdraw'] || $row['confirming'] || $row['result'] === 'Pending')
+                && (in_array([$entry['externalAddress'], $entry['externalPort']], $entrances, true)
+                    || in_array([$entry['targetAddress'], $entry['targetPort']], $targets, true))) {
+                return true;
+            }
+            foreach ($row['deviations'] as $d) {
+                if ($d['withdrawal'] !== 'Verified' && (in_array([$d['address'], $d['externalPort']], $entrances, true)
+                    || in_array([$d['targetAddress'], $d['targetPort']], $targets, true))) {
+                    return true;
+                }
+            }
+        }
         foreach ($pf['reports'] as $key => $report) {
             $row = $this->state['records'][$key];
             if (isset($pf['live'][$key]) && $row['phase'] === 'Active' && $row['result'] === 'Succeeded'
@@ -301,14 +330,12 @@ final class MappingService
                 }
                 $actual = [$rule['destination'], $rule['destinationPort']];
                 if ($rule['kind'] === 'Rdr') {
-                    if ($actual === [$expected['address'] ?? null, $expected['port'] ?? null]
-                        || $actual === [$observed['destination'], $observed['destinationPort']]) {
+                    if (in_array($actual, $entrances, true)) {
                         return true;
                     }
                     $actual = [$rule['translation']['address'], $rule['translation']['port']];
                 }
-                if ($actual === [$expected['target'] ?? null, $expected['targetPort'] ?? null]
-                    || $actual === [$target['address'], $target['port']]) {
+                if (in_array($actual, $targets, true)) {
                     return true;
                 }
             }
@@ -321,7 +348,7 @@ final class MappingService
         $incident = false;
         try {
             return $this->store->locked(function ($lock) use ($revision, $event, &$incident) {
-                $this->lock = $lock;
+                $this->beginOperation($lock);
                 $this->state = $this->store->mappings();
                 $this->recoverStop(true);
                 if ($revision !== $this->state['revision'] || $event !== $this->state['rollbackId']
@@ -376,8 +403,7 @@ final class MappingService
     public function execute(string $action, object $body): array
     {
         return $this->store->locked(function ($lock) use ($action, $body) {
-            $this->lock = $lock;
-            $this->saveFailed = $this->outage = false;
+            $this->beginOperation($lock);
             $this->residual = [];
             if ($action !== 'rebind') {
                 $this->early = [];
@@ -385,7 +411,7 @@ final class MappingService
             $this->followUp = in_array($action, ['observe', 'inspect'], true);
             $this->missing = $this->halt = $this->blocked = false;
             try {
-                $this->state = $this->store->mappings(true);
+                $this->state = $this->store->operationState();
             } catch (Throwable $error) {
                 if ($action !== 'check') {
                     throw $error;
@@ -455,7 +481,7 @@ final class MappingService
     public function configure(array $config, bool $preview): array
     {
         return $this->store->locked(function ($lock) use ($config, $preview) {
-            $this->lock = $lock;
+            $this->beginOperation($lock);
             $this->missing = $this->followUp = $this->halt = $this->blocked = false;
             $this->state = $this->store->mappings();
             if (!$preview) {
@@ -498,9 +524,9 @@ final class MappingService
     public function retryWithdrawals(): array
     {
         return $this->store->locked(function ($lock) {
-            $this->lock = $lock;
+            $this->beginOperation($lock);
             $this->followUp = $this->halt = $this->blocked = false;
-            $this->state = $this->store->mappings(true);
+            $this->state = $this->store->operationState();
             $this->recoverStop(true, retry: true);
             return $this->finishWithdrawals(true);
         });
@@ -531,7 +557,7 @@ final class MappingService
     {
         syslog(LOG_CRIT, 'External NAT stop unconfirmed. Isolate gateway before reboot.');
         try {
-            $pending = StateStore::markers($this->lock);
+            $pending = $this->unshared + StateStore::markers($this->lock);
             if ($this->state['rollbackId']) {
                 $pending['rollback'] = ['audit' => $this->state['audit'], 'rollbackId' => $this->state['rollbackId']];
             }
@@ -555,19 +581,39 @@ final class MappingService
                     }
                 }
             }
+            if (isset($pending['incomplete'])) {
+                $this->unshared = $pending;
+                $this->saveFailed = $this->blocked = $this->halt = true;
+                return;
+            }
             $marker = json_encode($pending, JSON_THROW_ON_ERROR);
-            if (!rewind($this->lock) || fwrite($this->lock, $marker) !== strlen($marker)
-                || !ftruncate($this->lock, strlen($marker)) || !fflush($this->lock)) {
-                throw new RuntimeException('Stop marker write failed');
+            // Retry a short write once on the same locked inode, with the full evidence.
+            for ($attempt = 0; $attempt < 2; ++$attempt) {
+                if (rewind($this->lock) && fwrite($this->lock, $marker) === strlen($marker)
+                    && ftruncate($this->lock, strlen($marker)) && fflush($this->lock)) {
+                    return;
+                }
             }
         } catch (Throwable) {
-            syslog(LOG_CRIT, 'Cannot share stop marker. Isolate gateway immediately.');
+            // No reliable per-mapping handoff remains.
+        }
+        $this->saveFailed = $this->blocked = $this->halt = true;
+        syslog(LOG_CRIT, 'Cannot share stop marker. Isolate gateway immediately.');
+        $this->unshared = $pending ?? $this->unshared;
+        // Preserve an explicit unresolved boundary even on a zero-byte write. This
+        // cannot be cleared by enable or by a later inspection of an empty anchor.
+        $stat = fstat($this->lock);
+        if (!$stat || !ftruncate($this->lock, $stat['size'] + 1)) {
+            $this->store->requestDisable();
         }
     }
 
     private function recoverStop(bool $manual = false, ?string $signal = null, bool $retry = false): void
     {
         $pending = StateStore::markers($this->lock);
+        if (isset($pending['incomplete'])) {
+            throw new RuntimeException('Stop marker incomplete. Isolate gateway.');
+        }
         $hadMarker = (bool)$pending;
         $before = $this->state;
         if (isset($pending['rollback'])) {
@@ -714,7 +760,7 @@ final class MappingService
             $risks[] = ['scope' => 'Gateway', 'mappingIds' => [], 'reason' => 'EvidenceIncomplete', 'deviations' => []];
         }
         $orphans = $this->state['orphans'];
-        foreach (StateStore::markers($this->lock)['orphans'] ?? [] as $orphan) {
+        foreach ($this->unshared['orphans'] ?? StateStore::markers($this->lock)['orphans'] ?? [] as $orphan) {
             if (!in_array($orphan, $orphans, true)) {
                 $orphans[] = $orphan;
             }
@@ -834,7 +880,7 @@ final class MappingService
     private function track(string $part, ?array $data): void
     {
         try {
-            $this->store->hint->sample($this->state['revision'], $part, $data);
+            $this->store->hint->sample($this->state['revision'], $part, $data, $this->outage);
         } catch (Throwable) {
             syslog(LOG_ERR, 'External NAT observation hint unavailable');
             $this->blocked = true;
@@ -879,7 +925,7 @@ final class MappingService
 
     /** Store a positive finding before a later sample can lose it. */
     private function captureIncident(array $pf, bool $save = true, ?array $tasks = null, bool $allowKnown = false,
-        bool $detectResidual = true): void
+        bool $detectResidual = true, bool $observation = false): void
     {
         $before = $this->state;
         $changes = $batch = [];
@@ -887,7 +933,19 @@ final class MappingService
         foreach ($pf['reports'] as $key => $report) {
             $row = $this->state['records'][$key];
             $rules = $report['runtime']['rules'];
-            if (($tasks !== null && !isset($tasks[$key])) || !$rules || $report['runtime']['result'] === 'Unknown') {
+            if ($tasks !== null && !isset($tasks[$key])) {
+                continue;
+            }
+            // The shrink loop handles conflicts itself, including its own verification samples.
+            if ($observation && $report['conflict'] === 'AdminConflict' && $row['phase'] === 'Active'
+                && $row['result'] === 'Succeeded') {
+                $row['phase'] = 'Stopped';
+                $row['reason'] = 'AdminConflict';
+                $row['withdraw'] = true;
+                $changes[$key] = self::restriction($row);
+                $this->state['records'][$key] = $row;
+            }
+            if (!$rules || $report['runtime']['result'] === 'Unknown') {
                 continue;
             }
             if (isset($pf['live'][$key]) || self::ordinaryMissing($report)) {
@@ -1160,7 +1218,7 @@ final class MappingService
                 if (in_array($row['entry']['targetAddress'], $local, true)) {
                     $row['phase'] = 'Stopped';
                     $row['reason'] = 'LocalDenied';
-                } elseif ($current) {
+                } elseif ($current && empty($this->state['policyUnreadable'])) {
                     $reason = StaticAllocation::eligibility($this->state, $row['entry'], $current);
                     if (in_array($reason, ['NoAddress', 'LinkDown'], true)) {
                         $row['phase'] = 'Paused';
@@ -1405,11 +1463,23 @@ final class MappingService
             $pf = $this->samplePf();
             if (!$readOnly || $inspection) {
                 try {
-                    $this->captureIncident($pf);
+                    $this->captureIncident($pf, observation: true);
                 } catch (Throwable) {
                     $this->withdraw(null, !StateStore::markers($this->lock));
                     $this->state = $this->store->mappings(true);
                     $pf = $this->samplePf();
+                    // Do not loop on a changing anchor. Hand new findings to the next worker.
+                    try {
+                        $this->captureIncident($pf, !StateStore::markers($this->lock), allowKnown: true, observation: true);
+                    } catch (Throwable $error) {
+                        if ($this->saveFailed) {
+                            // No worker can reconstruct an incomplete handoff. Shrink while the plan is still known.
+                            $this->withdraw(null, false);
+                        } else {
+                            $this->store->promptInspection();
+                        }
+                        throw $error;
+                    }
                 }
             }
         } catch (Throwable) {
@@ -1424,7 +1494,7 @@ final class MappingService
         if ($pf) {
             $this->rememberOrphans($pf);
         }
-        $pending = StateStore::markers($this->lock);
+        $pending = $this->unshared + StateStore::markers($this->lock);
         $runtimeKnown = !$pending && !$this->store->disabling();
         $mappings = [];
         foreach ($this->state['records'] as $key => $row) {
