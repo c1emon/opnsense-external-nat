@@ -7,7 +7,8 @@ function lab45ExpectedBuild(array $args): array
     return ['platformVersion' => '26.7'] + match ($args) {
         [] => ['pluginVersion' => '0.6.6', 'compatibility' => 'Full'],
         ['--candidate=0.6.7'] => ['pluginVersion' => '0.6.7', 'compatibility' => 'Unsupported'],
-        default => throw new \InvalidArgumentException('Usage: php tests/p4/lab45.php [--candidate=0.6.7]'),
+        ['--full=0.6.7'] => ['pluginVersion' => '0.6.7', 'compatibility' => 'Full'],
+        default => throw new \InvalidArgumentException('Usage: php tests/p4/lab45.php [--candidate=0.6.7 | --full=0.6.7]'),
     };
 }
 

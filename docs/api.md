@@ -63,7 +63,7 @@ P3 仍报告 protection.complete=false。已证实的严重违规按共同契约
 
 ## P4 受管操作
 
-0.6.6 的[验证记录](p4-validation.md)区分来宾和模拟测试。受管操作沿用 [apply 和 resume](../../external-nat-controller/docs/gateway-api.md#apply-和-resume)。仅在五条读取路径均已授权时报告 Read。Write 路径清单包括 apply、resume，apply 支持 Restore。只有 apply、resume 均已授权且未受 user-config-readonly 限制时，capabilities 才可报告 Write。两条动作均须执行写入权限检查。两者均核对 expectedRevision，过期且整批未执行返回 409。原生 ACL、MVC、固定 configd 动作、MappingChannel 请求和回执校验须同时覆盖。resume 单独校验 eventId、outcome 和 protection，不能套用 apply 的 results。
+0.6.7 的[验证记录](p4-validation.md#p46-隔离复验)区分来宾和模拟测试。受管操作沿用 [apply 和 resume](../../external-nat-controller/docs/gateway-api.md#apply-和-resume)。仅在五条读取路径均已授权时报告 Read。Write 路径清单包括 apply、resume，apply 支持 Restore。只有 apply、resume 均已授权且未受 user-config-readonly 限制时，capabilities 才可报告 Write。两条动作均须执行写入权限检查。两者均核对 expectedRevision，过期且整批未执行返回 409。原生 ACL、MVC、固定 configd 动作、MappingChannel 请求和回执校验须同时覆盖。resume 单独校验 eventId、outcome 和 protection，不能套用 apply 的 results。
 
 - **Restore** 只对已核清的 Stopped 接纳。网络参数改变报 IdMismatch，不存在报 NotFound，不能借 Restore 修改 metadata。版本校验通过后，对已恢复的相同声明返回 Unchanged 和已有逻辑版本，effects 为空，不重复开放。Deleting 不可恢复。紧急停用或退役期间也禁止 Update。混合批次中独立删除仍优先，不能因某项拒绝回滚已完成清理。
 - **回执** 按[版本规则](../../external-nat-controller/docs/gateway-api.md#apply-回执的逻辑版本)和[等待规则](requirements.md#p4-本地安全保护)区分持久接纳与开放。等待时返回 Accepted 及 CapacityExceeded、LinkDown 或 NoAddress，effects 仅列 MappingSaved 和 RevisionAdvanced。容量等待按地址列 waiting，断链或无地址用声明级原因。没有新尝试就不列新 endpoint。仅 Accepted 关联新逻辑版本，接纳不明返回 Unknown 和可确认旧版本或 null。
@@ -87,7 +87,7 @@ P3 仍报告 protection.complete=false。已证实的严重违规按共同契约
 
 ## P4 兼容资格
 
-[0.6.6 实验结果](p4-validation.md)限定为核心产品 `opnsense` 26.7 和 `os-external-nat` 0.6.6，均为 amd64。产品、版本或架构不匹配时为 Unsupported。版本来源无法核实时读取失败，客户端不得沿用旧资格。仅当已登记 Anchor 且有启用的本地授权规则时列出静态组合。Ready 要求启动核清就绪、当前版本的完整运行提示有效且无已知网关阻塞。未取得有效提示时先按 Unknown 处理，已知故障或禁开时 Degraded。变更后可通过 observe 或独立巡检重新核实。轻量 status 本身不采集 PF。
+[0.6.7 最终实验包](p4-validation.md#p46-隔离复验)的 Full 资格限定为核心产品 `opnsense` 26.7 和 `os-external-nat` 0.6.7，均为 amd64。同版本候选包保留 Unsupported。产品、版本或架构不匹配时为 Unsupported。版本来源无法核实时读取失败，客户端不得沿用旧资格。仅当已登记 Anchor 且有启用的本地授权规则时列出静态组合。Ready 要求启动核清就绪、当前版本的完整运行提示有效且无已知网关阻塞。未取得有效提示时先按 Unknown 处理，已知故障或禁开时 Degraded。变更后可通过 observe 或独立巡检重新核实。轻量 status 本身不采集 PF。
 
 Full 描述共同协议的可用范围，profiles 只列已实测且当前启用的精确组合。P4 仅考虑 IPv4、TCP、DNAT、Static、单入口。兼容结论按插件构建及已验证平台版本确定。运行时单项等待、紧急开关或事件由健康、保护和风险表达，不切换兼容等级。status 在已完成启动核清、保护可信且无网关级阻塞或已知共享故障时才报 Ready。确认故障或禁开报 Degraded，无法判断报 Unknown。P3 原生回退限制仍由设备强制，报告 Degraded，按实列未决风险，不伪造严重事件或开关。
 

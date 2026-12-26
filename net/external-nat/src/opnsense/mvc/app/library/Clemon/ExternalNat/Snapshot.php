@@ -60,7 +60,7 @@ final class Snapshot
         return [
             'pluginVersion' => $data['pluginVersion'], 'platformVersion' => $data['platformVersion'],
             'compatibility' => ($data['verifiedBuild'] ?? false) === true && $data['platformVersion'] === '26.7'
-                && $data['pluginVersion'] === '0.6.6' ? 'Full' : 'Unsupported',
+                && $data['pluginVersion'] === '0.6.7' ? 'Full' : 'Unsupported',
             'profiles' => !$data['authorized'] || !$data['registerAnchors'] ? []
                 : [StaticProfile::CAPABILITY + ['multipleExternalEntries' => []]],
         ];

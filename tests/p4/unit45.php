@@ -7,7 +7,7 @@ function file_get_contents($path)
 {
     return match ($path) {
         '/usr/local/opnsense/version/core' => '{"product_id":"opnsense","product_arch":"amd64","product_version":"26.7"}',
-        '/usr/local/opnsense/version/external-nat' => '{"product_id":"os-external-nat","product_arch":"amd64","product_version":"0.6.6"}',
+        '/usr/local/opnsense/version/external-nat' => '{"product_id":"os-external-nat","product_arch":"amd64","product_version":"0.6.7"}',
         default => \file_get_contents($path),
     };
 }
@@ -22,20 +22,29 @@ function syslog($level, $message): bool
 }
 
 $snapshot = Snapshot::local($store);
-$historical = Snapshot::capabilities($snapshot);
-$candidate = Snapshot::capabilities(['pluginVersion' => '0.6.7'] + $snapshot);
-verify($historical['compatibility'] === 'Full');
+$qualified = Snapshot::capabilities($snapshot);
+verify($qualified['compatibility'] === 'Full');
+$full = lab45ExpectedBuild(['--full=0.6.7']);
+verifyLab45Build($qualified, $full);
+// The historical package and the pre-qualification candidate carry their own Snapshot code.
+$historical = ['pluginVersion' => '0.6.6'] + $qualified;
+$candidate = ['compatibility' => 'Unsupported'] + $qualified;
 verifyLab45Build($historical, lab45ExpectedBuild([]));
 $expected = lab45ExpectedBuild(['--candidate=0.6.7']);
 verifyLab45Build($candidate, $expected);
+rejects(fn() => verifyLab45Build($candidate, $full));
+rejects(fn() => verifyLab45Build($historical, $full));
+rejects(fn() => verifyLab45Build($qualified, lab45ExpectedBuild([])));
 rejects(fn() => verifyLab45Build($candidate, lab45ExpectedBuild([])));
-foreach ([$historical, ['compatibility' => 'Full'] + $candidate, ['pluginVersion' => '0.6.8'] + $candidate,
+foreach ([$historical, $qualified, ['pluginVersion' => '0.6.8'] + $candidate,
     ['platformVersion' => '26.7.1'] + $candidate] as $wrong) {
     rejects(fn() => verifyLab45Build($wrong, $expected));
 }
 rejects(fn() => lab45ExpectedBuild(['--candidate=0.6.8']));
 rejects(fn() => lab45ExpectedBuild(['--candidate=0.6.7', 'extra']));
-foreach ([['platformVersion' => '26.7.1'], ['pluginVersion' => '0.6.4'], ['pluginVersion' => '0.6.7'], ['verifiedBuild' => false]] as $other) {
+rejects(fn() => lab45ExpectedBuild(['--full=0.6.8']));
+rejects(fn() => lab45ExpectedBuild(['--candidate=0.6.7', '--full=0.6.7']));
+foreach ([['platformVersion' => '26.7.1'], ['pluginVersion' => '0.6.6'], ['pluginVersion' => '0.6.8'], ['verifiedBuild' => false]] as $other) {
     verify(Snapshot::capabilities($other + $snapshot)['compatibility'] === 'Unsupported');
 }
 $status = fn() => Snapshot::status(Snapshot::local($store));

@@ -1,6 +1,6 @@
 # P4 本地安全保护验证
 
-对照 Controller f002dc2，与 57be50b 的 Gateway API v1-d2 和样例一致。仅使用本地模拟客户端。每阶段在无网络 Linux 容器执行 PHP 语法、SQLite 及模拟设备测试，另在 QEMU TCG 隔离的 OPNsense 26.7 CE Nano amd64 中通过只读介质传入源码和对应的 plugins Mk、Templates，运行 make check、package、pkg 安装和校验。每次从未安装插件的实验环境开始。见[复验方法](../tests/p4/README.md)。各节包括修正后的独立静态复审结果。未进行正式 Controller 联写、真实网关验证或发布验收。
+截至 0.6.6 对照 Controller f002dc2，0.6.7 对照 426df91，两者与 57be50b 的 Gateway API v1-d2 和样例一致。仅使用本地模拟客户端。每阶段在无网络 Linux 容器执行 PHP 语法、SQLite 及模拟设备测试，另在 QEMU TCG 隔离的 OPNsense 26.7 CE Nano amd64 中通过只读介质传入源码和对应的 plugins Mk、Templates，运行 make check、package、pkg 安装和校验。每次从未安装插件的实验环境开始。见[复验方法](../tests/p4/README.md)。未进行正式 Controller 联写、真实网关验证或发布验收。
 
 ## P4.1 · 0.6.1
 
@@ -73,3 +73,24 @@
 三组均以独立验空结束。另在来宾执行 unit46 --partial，仍使用模拟设备。三位子 agent 独立静态复审，修正连续短写、末次采样交接及当次响应偏差后终审通过。未重跑旧库恢复、重启和业务 TCP 转发，未执行正式 M2/M3 联写或真实设备验证。
 
 本地实验包 `net/external-nat/work/pkg/os-external-nat-0.6.6.pkg` 与来宾 SHA256 均为 `814ce1a1c34aea4b35c9073608858dddc734449894df582415b61b7655ce1055`。抽查 MappingService、StateStore、StaticAllocation、RuntimeHint、Snapshot、ACL 及 configd 动作与源码一致。仅限上述静态实验范围。
+
+## P4.6 隔离复验
+
+2026-12-26 使用两台独立的 OPNsense 26.7 CE Nano amd64 实验来宾。原始压缩镜像 SHA-256 与官方清单一致。QEMU TCG 外层容器仅有回环接口，无宿主目录挂载和端口映射。每次核对来宾主机名、实验网卡、Web GUI 证书和空库前提，使用只读光盘传入源码、`stable/26.7` 构建文件和 Controller `57be50b` 样例。
+
+两次均执行 `make check`、`make package`、`pkg add` 和 `pkg check -s`。最终包首次解压时 FreeBSD 无法恢复 macOS 扩展属性，构建尚未开始。核对归档摘要后，在新目录使用 `--no-xattrs` 解压并确认文件内容一致。分别对照来宾和本地导出包 SHA-256，抽查 MappingService、Snapshot、StaticAnchorRules、MappingRecord、ACL 和 mapping.php 与源码一致。
+
+| 0.6.7 构建 | lab45 参数 | 原生 HTTPS 结果 | 包 SHA-256 |
+| --- | --- | --- | --- |
+| 候选包 `c28c154` | `--candidate=0.6.7` | Unsupported | `98fa87ba3ff7059911b462702db1fe169f61cef854b8061d70b500d5f15dc1c9` |
+| 最终包 | `--full=0.6.7` | Full | `1582600436058e8d3a0f05ffd10c5cf48caa3a6d86be0119e82f08f99c81fa4b` |
+
+候选包完成三组回归后，插件源码只变更 Snapshot 的版本判断。最终包在新来宾安装、建库和启用挂载后，正常关机并使用原实验磁盘冷启动。串口记录确认 early、start 两个钩子执行。手工巡检前读取 status，确认核清就绪、巡检无失败、健康为 Ready，revision 保持 1，声明及端点占用均为零，PF 验空。冷启动验证限于空库。
+
+两台来宾均按[复验顺序](../tests/p4/README.md#p45)通过以下测试，每组前后独立验空。
+
+- **lab45** 经原生回环 HTTPS 核实七条 v1 路由、Read 和 Write 权限、部分授权、只读限制、版本冲突、静态组合、额度、变化提示及健康。立即 Restore 在下一次故障注入前已提交新端点，内核 PF 读回匹配。
+- **lab44** 核实指定事件解除、权限拒绝、过期重放和停止状态保留。恢复实验地址后独立重算成功，实际版本更新，PF 读回匹配。存在重叠未核清责任时拒绝解除，撤净并核清后允许解除。
+- **lab46** 授权内容损坏时保留等待声明，恢复授权后独立分配并匹配 PF。退役已提交，调用进程模拟连续两次读回失败，仍立即撤净 PF。最后确认退役标记保留，声明、端点及事件均为零。
+
+每次 HTTPS 测试结束均核实七个临时账户已删除。两台来宾均已关机并销毁。两版均通过 36 次本地回归。另在各自来宾执行 `unit46 --partial`，该用例使用设备替身。最终包保存在本地 `net/external-nat/work/pkg/os-external-nat-0.6.7.pkg`。Full 限于本次验证的 IPv4、TCP、DNAT、Static 单入口组合。未做业务 TCP 转发、升级、历史库恢复、正式 Controller 联写或真实网关验收。
