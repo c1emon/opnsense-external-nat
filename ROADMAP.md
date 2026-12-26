@@ -1,6 +1,6 @@
 # External NAT 插件开发路线图
 
-**2026-12-26 · [P4.6 核心结构整理](#p46-核心结构整理)已完成。** [0.6.7 最终实验包](docs/p4-validation.md#p46-隔离复验)在 OPNsense 26.7 CE amd64 隔离来宾通过静态单入口 Full 资格验证。历史 [M1 静态契约一致性](docs/m1-validation.md)使用 0.4.5 分测，不外推到新包。[M2 静态 IPv4 隔离联验](tests/m2/README.md)已通过，[M3 设备预验证](docs/m3-device.md)进行中，联合验收待开展。
+**2026-12-26 · [P4.6 核心结构整理](#p46-核心结构整理)已完成。** [0.6.7 最终实验包](docs/p4-validation.md#p46-隔离复验)在 OPNsense 26.7 CE amd64 隔离来宾通过静态单入口 Full 资格验证。历史 [M1 静态契约一致性](docs/m1-validation.md)使用 0.4.5 分测，不外推到新包。[M2 静态 IPv4 隔离联验](tests/m2/README.md)已通过，[M3 设备预验证](docs/m3-device.md)已完成本轮单侧复验，联合验收待开展。
 
 ## 开发与验收分工
 
