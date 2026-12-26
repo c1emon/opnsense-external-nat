@@ -44,6 +44,7 @@ $lib = "$root/library/Clemon/ExternalNat";
 classes($lib);
 require "$lib/Snapshot.php";
 require "$lib/CanonicalRoute.php";
+require "$lib/MappingAction.php";
 require "$root/controllers/Clemon/ExternalNat/Api/V1Controller.php";
 $api = new Api\V1Controller();
 $snapshot = ['revision' => '3', 'interface' => 'lan', 'authorized' => true, 'registerAnchors' => true,

@@ -97,7 +97,7 @@ final class MappingService
 
     public function maintenance(string $action, string $raw): array
     {
-        if (!in_array($action, ['disable', 'enable', 'retire'], true)) {
+        if (!in_array($action, MappingRequest::MAINTENANCE, true)) {
             throw new \InvalidArgumentException();
         }
         $body = MappingRequest::parse($action, $raw);
@@ -111,7 +111,9 @@ final class MappingService
             if ($action !== 'disable' && ($pending || $body->expectedRevision !== $this->state['revision'])) {
                 throw new \DomainException('RevisionConflict');
             }
-            if ($action === 'retire') {
+            if ($action === 'cleanup') {
+                $this->cleanup($body);
+            } elseif ($action === 'retire') {
                 $this->stopAll('retiring');
             } elseif ($action === 'enable') {
                 try {
@@ -134,8 +136,67 @@ final class MappingService
                     'disable' => $this->state['emergencyDisabled'],
                     'enable' => !$this->state['emergencyDisabled'],
                     'retire' => $this->state['retiring'],
+                    'cleanup' => true,
                 }, 'protection' => $this->protection(), 'risks' => $this->risks()];
         });
+    }
+
+    private function cleanup(object $body): void
+    {
+        $key = '@' . $body->mapping->mappingId;
+        $row = $this->state['records'][$key] ?? null;
+        if (!$this->state['emergencyDisabled'] || !$row || $row['mappingVersion'] !== $body->mappingVersion
+            || !in_array($row['phase'], ['Stopped', 'Deleting'], true)
+            || !self::sameNetwork($row['entry'], (array)$body->mapping)) {
+            throw new \DomainException('IdentityConflict');
+        }
+        $row['phase'] = 'Deleting';
+        $row['withdraw'] = true;
+        $this->state['records'][$key] = $row;
+        $this->saveDeclaration();
+        try {
+            $pf = $this->samplePf(true);
+            // Preserve the first finding even if a global reload races the next sample.
+            try {
+                $this->captureIncident($pf);
+            } catch (Throwable $error) {
+                $this->store->promptInspection();
+                if (StateStore::markers($this->lock) || $this->state !== $this->store->mappings(true)) {
+                    throw $error;
+                }
+            }
+            $reappeared = false;
+            foreach ($pf['reports'] as $other => $report) {
+                if ($other !== $key && $report['runtime']['rules'] && !$this->state['records'][$other]['withdraw']) {
+                    $this->state['records'][$other]['withdraw'] = true;
+                    $reappeared = true;
+                }
+            }
+            if ($reappeared) {
+                $this->saveDeclaration();
+                $this->store->promptInspection();
+            }
+            if (!$pf['complete']) {
+                throw new RuntimeException('Unclassified rules');
+            }
+            // A provably absent target needs no rewrite of a peer still awaiting withdrawal.
+            if (!empty($pf['reports'][$key]['runtime']['rules'])) {
+                $this->withdraw([$key => $row]);
+            }
+            unset($this->state['records'][$key]);
+            $this->saveDeclaration();
+        } catch (Throwable) {
+            $this->blockBatch();
+            $this->store->promptInspection();
+        }
+    }
+
+    private static function sameNetwork(array $a, array $b): bool
+    {
+        unset($a['metadata'], $b['metadata']);
+        ksort($a);
+        ksort($b);
+        return $a === $b;
     }
 
     private function enable(): void
@@ -496,10 +557,7 @@ final class MappingService
         $entry = $old['entry'];
         $candidate = (array)$item;
         $metadata = $entry['metadata'] ?? [];
-        unset($entry['metadata'], $candidate['metadata']);
-        ksort($entry);
-        ksort($candidate);
-        if ($candidate !== $entry) {
+        if (!self::sameNetwork($entry, $candidate)) {
             return $this->result($id, $op->intent, 'Rejected', 'IdMismatch');
         }
         if ($old['phase'] === 'Deleting') {
@@ -610,7 +668,7 @@ final class MappingService
             $this->persist();
         } catch (Throwable $error) {
             try {
-                $this->state = $this->store->mappings();
+                $this->state = $this->store->mappings(!empty($expected['policyUnreadable']));
             } catch (Throwable $unconfirmed) {
                 if ($revoking) {
                     // COMMIT may have succeeded. Shrink PF under the original lock, never

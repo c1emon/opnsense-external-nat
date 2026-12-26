@@ -4,7 +4,7 @@ use Clemon\ExternalNat\MappingRequest;
 use Clemon\ExternalNat\MappingService;
 use Clemon\ExternalNat\StateStore;
 
-if (PHP_SAPI !== 'cli' || $argc !== 3 || !in_array($argv[1], ['observe', 'check', 'apply'], true)
+if (PHP_SAPI !== 'cli' || $argc !== 3 || !in_array($argv[1], ['observe', 'check', 'apply', 'disable', 'enable', 'cleanup', 'retire'], true)
     || !preg_match('/^[0-9a-f]{32}$/D', $argv[2])) {
     exit(1);
 }
@@ -32,7 +32,15 @@ try {
     }
     $body = MappingRequest::parse($action, $raw);
     $service = new MappingService(new StateStore());
-    $result = $service->execute($action, $body);
+    if (in_array($action, MappingRequest::MAINTENANCE, true)) {
+        try {
+            $result = $service->maintenance($action, $raw);
+        } catch (DomainException $error) {
+            $result = ['error' => ['code' => $error->getMessage()]];
+        }
+    } else {
+        $result = $service->execute($action, $body);
+    }
     fwrite($socket, json_encode(compact('nonce', 'action', 'result'), JSON_THROW_ON_ERROR));
     fclose($socket);
     // A separate operation re-reads the state and binding under a new lock.

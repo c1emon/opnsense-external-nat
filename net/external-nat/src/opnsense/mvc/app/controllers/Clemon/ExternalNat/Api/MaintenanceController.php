@@ -1,0 +1,48 @@
+<?php
+
+namespace Clemon\ExternalNat\Api;
+
+use Clemon\ExternalNat\CanonicalRoute;
+use Clemon\ExternalNat\MappingAction;
+use OPNsense\Base\ApiControllerBase;
+use OPNsense\Core\ACL;
+
+class MaintenanceController extends ApiControllerBase
+{
+    use CanonicalRoute;
+    use MappingAction;
+
+    public function disableAction(): array
+    {
+        return $this->maintain('disable');
+    }
+
+    public function enableAction(): array
+    {
+        return $this->maintain('enable');
+    }
+
+    public function cleanupAction(): array
+    {
+        return $this->maintain('cleanup');
+    }
+
+    public function retireAction(): array
+    {
+        return $this->maintain('retire');
+    }
+
+    private function maintain(string $action): array
+    {
+        $acl = new ACL();
+        $path = '/api/external_nat/maintenance/' . $action;
+        if (explode('?', $this->request->getURI(), 2)[0] !== $path
+            || !$acl->isPageAccessible($this->getUserName(), $path)
+            || $acl->hasPrivilege($this->getUserName(), 'user-config-readonly')) {
+            $this->response->setHeader('Cache-Control', 'no-store');
+            $this->response->setStatusCode(403, 'Forbidden');
+            return ['error' => ['code' => 'LocalDenied']];
+        }
+        return $this->mapping($action);
+    }
+}

@@ -7,6 +7,7 @@ use InvalidArgumentException;
 /** Bounded M1.4 grammar. Never pass unchecked HTTP data to a privileged action. */
 final class MappingRequest
 {
+    public const MAINTENANCE = ['disable', 'enable', 'retire', 'cleanup'];
     public const LIMIT = 16384;
     private const FIELDS = ['mappingId', 'family', 'interface', 'mode', 'protocol', 'addressType',
         'externalAddress', 'externalPort', 'targetAddress', 'targetPort'];
@@ -70,7 +71,13 @@ final class MappingRequest
                 : count((array)$body) === 2 && ($body->confirmRetire ?? null) === true);
             return $body;
         }
-        if ($action === 'check') {
+        if ($action === 'cleanup') {
+            self::require(count((array)$body) === 3 && is_object($body->mapping ?? null)
+                && !property_exists($body->mapping, 'metadata') && ($body->mapping->addressType ?? null) === 'Static'
+                && is_string($body->mappingVersion ?? null) && preg_match('/^[1-9][0-9]*$/D', $body->mappingVersion));
+            $items = [$body->mapping];
+            $deletes = [];
+        } elseif ($action === 'check') {
             self::require(count((array)$body) === 2 && is_array($body->candidates ?? null));
             $items = $body->candidates;
             $deletes = [];

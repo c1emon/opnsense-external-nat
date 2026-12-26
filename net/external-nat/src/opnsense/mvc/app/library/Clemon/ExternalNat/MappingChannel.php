@@ -40,8 +40,23 @@ final class MappingChannel
             throw new RuntimeException();
         }
         $result = $response['result'] ?? null;
-        if (($response['nonce'] ?? null) !== $nonce || ($response['action'] ?? null) !== $action
-            || ($result['apiVersion'] ?? null) !== 'v1' || !(is_string($result['revision'] ?? null)
+        if (($response['nonce'] ?? null) !== $nonce || ($response['action'] ?? null) !== $action || !is_array($result)) {
+            throw new RuntimeException();
+        }
+        if (in_array($action, MappingRequest::MAINTENANCE, true)) {
+            if ((count($result) === 1 && in_array($result['error']['code'] ?? null, ['PendingOperation', 'IdentityConflict', 'RevisionConflict'], true))
+                || (!array_key_exists('error', $result) && is_string($result['revision'] ?? null)
+                    && preg_match('/^(0|[1-9][0-9]*)$/D', $result['revision']) && is_bool($result['accepted'] ?? null)
+                    && is_bool($result['protection']['complete'] ?? null)
+                    && is_bool($result['protection']['emergencyDisabled'] ?? null)
+                    && is_bool($result['protection']['retiring'] ?? null)
+                    && is_array($result['protection']['incidents'] ?? null) && array_is_list($result['protection']['incidents'])
+                    && is_array($result['risks'] ?? null) && array_is_list($result['risks']))) {
+                return $result;
+            }
+            throw new RuntimeException();
+        }
+        if (($result['apiVersion'] ?? null) !== 'v1' || !(is_string($result['revision'] ?? null)
                 || (in_array($action, ['apply', 'check'], true) && array_key_exists('revision', $result) && $result['revision'] === null))
             || !(isset($result[$action === 'observe' ? 'mappings' : 'results'])
                 || ($result['error']['code'] ?? null) === 'RevisionConflict')) {

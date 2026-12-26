@@ -22,4 +22,13 @@
             <pattern>api/external_nat/settings/get</pattern>
         </patterns>
     </page-external-nat-settings>
+    <page-external-nat-maintenance>
+        <name>Services: External NAT: Maintenance</name>
+        <patterns>
+            <pattern>api/external_nat/maintenance/disable</pattern>
+            <pattern>api/external_nat/maintenance/enable</pattern>
+            <pattern>api/external_nat/maintenance/cleanup</pattern>
+            <pattern>api/external_nat/maintenance/retire</pattern>
+        </patterns>
+    </page-external-nat-maintenance>
 </acl>

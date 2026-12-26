@@ -20,9 +20,9 @@ try {
     $store = new StateStore();
     if ($argc === 2 && $argv[1] === 'initialize-new') {
         $confirmed = $store->initialize();
-    } elseif ($argc === 2 && in_array($argv[1], ['emergency-disable', 'emergency-enable', 'retire'], true)) {
+    } elseif ($argc === 2 && in_array($argv[1], ['emergency-disable', 'emergency-enable', 'retire', 'cleanup-orphan'], true)) {
         $confirmed = (new MappingService($store))->maintenance(
-            str_replace('emergency-', '', $argv[1]), stream_get_contents(STDIN, 16385)
+            str_replace(['emergency-', '-orphan'], '', $argv[1]), stream_get_contents(STDIN, 16385)
         );
     } elseif ($argc === 2 && $argv[1] === 'status') {
         $data = Snapshot::local($store, true);
@@ -73,7 +73,7 @@ try {
             default => throw new InvalidArgumentException(),
         };
     } else {
-        fwrite(STDERR, "Usage: admin.php initialize-new | status | mappings | inspect-anchors | enable-anchors <revision> | export | {preflight|commit} < config.json | retry-withdrawals | {emergency-disable|emergency-enable|retire} < request.json\n");
+        fwrite(STDERR, "Usage: admin.php initialize-new | status | mappings | inspect-anchors | enable-anchors <revision> | export | {preflight|commit} < config.json | retry-withdrawals | {emergency-disable|emergency-enable|retire|cleanup-orphan} < request.json\n");
         exit(2);
     }
     echo json_encode($confirmed, JSON_THROW_ON_ERROR), PHP_EOL;

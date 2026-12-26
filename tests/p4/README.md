@@ -18,3 +18,7 @@ done
 ## P4.2
 
 运行 php tests/p4/lab42.php。脚本通过工作锁暂缓巡检，验证停用调用者退出后的接续。重启后对照 admin.php status 的 retiring、usage 和 inspection，并再次验空。
+
+## P4.3
+
+按 [P2 HTTPS](../p2/README.md#https) 在来宾准备仅 root 可读、退出即回收的一次性账户辅助文件。除 read 和 write 外，maintenance 仅 Maintenance、settings 仅 Settings、limited 同时具备 Read、Write、Maintenance、user-config-readonly。先核实本地 WebGUI 证书与来宾身份。运行 php tests/p4/lab43.php。期间会主动回写隔离实例的旧库，务必在实验开始前隔离所有业务网络和其他写入方。
