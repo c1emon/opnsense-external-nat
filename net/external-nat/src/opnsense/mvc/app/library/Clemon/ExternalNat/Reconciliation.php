@@ -81,7 +81,7 @@ final class Reconciliation
             $item = $row['entry'];
             $device = OperationFacts::device($run, [$item['externalAddress']]);
             if (in_array($item['targetAddress'], OperationFacts::localAddresses($run), true)
-                || DnatConflict::inspect(IncidentRecorder::inspectAndContain($run)['nat'], $device, $item['externalAddress'], $item['externalPort']) !== 'Clear') {
+                || DnatConflict::forEntry(IncidentRecorder::inspectAndContain($run)['nat'], $device, $item) !== 'Clear') {
                 continue;
             }
             $row['device'] = $device;

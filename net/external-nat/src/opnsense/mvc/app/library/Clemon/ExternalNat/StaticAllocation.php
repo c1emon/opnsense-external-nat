@@ -25,14 +25,6 @@ final class StaticAllocation
         );
     }
 
-    private static function keys(array $entry): array
-    {
-        return [
-            'external:' . $entry['externalAddress'] . ':' . $entry['externalPort'],
-            'target:' . $entry['targetAddress'] . ':' . $entry['targetPort'],
-        ];
-    }
-
     public static function eligibility(array $state, array $entry, ?array $facts): ?string
     {
         if (!empty($state['policyUnreadable'])) {
@@ -50,7 +42,7 @@ final class StaticAllocation
         if (!in_array($entry['externalAddress'], $facts['addresses'], true)) {
             return $facts['link'] === 'Down' ? 'LinkDown' : 'NoAddress';
         }
-        return match (DnatConflict::inspect($facts['nat'], $facts['device'], $entry['externalAddress'], $entry['externalPort'])) {
+        return match (DnatConflict::forEntry($facts['nat'], $facts['device'], $entry)) {
             'Clear' => null,
             'AdminConflict' => 'AdminConflict',
             default => 'EvidenceIncomplete',
@@ -62,7 +54,7 @@ final class StaticAllocation
     {
         $occupied = $groups = $denied = $eligible = [];
         foreach ($prior as $row) {
-            foreach (self::keys($row['entry']) as $key) {
+            foreach (MappingIdentity::reservations($row['entry']) as $key) {
                 $occupied[$key] = true;
             }
         }
@@ -72,7 +64,7 @@ final class StaticAllocation
                 $denied[$id] = $reason;
                 continue;
             }
-            [$outside, $inside] = self::keys($entry);
+            [$outside, $inside] = MappingIdentity::reservations($entry);
             if (isset($occupied[$outside]) || isset($occupied[$inside])) {
                 $denied[$id] = 'EntryConflict';
                 continue;

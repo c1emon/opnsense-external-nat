@@ -216,14 +216,6 @@ final class MappingOperation
         return StaticAllocation::plan($this->state, $new, $prior, $facts, $this->early, $restore);
     }
 
-    public static function sameNetwork(array $a, array $b): bool
-    {
-        unset($a['metadata'], $b['metadata']);
-        ksort($a);
-        ksort($b);
-        return $a === $b;
-    }
-
     /** At most one additional shrink for drift discovered during a verification read. */
     public function containDrift(bool $save, ?string $unexecuted): void
     {

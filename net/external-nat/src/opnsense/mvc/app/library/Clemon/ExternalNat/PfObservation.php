@@ -185,7 +185,8 @@ final class PfObservation
     public static function parse(string $line, string $kind): ?array
     {
         $rdr = $kind === 'Rdr';
-        $common = ' on (?<device>[\w.-]+) inet proto tcp from (?<source>any|[0-9.]+)'
+        $common = ' on (?<device>[\w.-]+) ' . StaticProfile::PF_MATCH
+            . ' from (?<source>any|[0-9.]+)'
             . ' to (?<destination>[0-9.]+) port = (?<port>\d+)';
         $pattern = $rdr
             ? 'rdr' . $common . ' tag (?<tag>[\w.-]+) -> (?<target>[0-9.]+) port (?<targetPort>\d+)'
@@ -205,8 +206,8 @@ final class PfObservation
             }
         }
         return [
-            'kind' => $kind, 'anchor' => 'external-nat', 'device' => $m['device'], 'family' => 'IPv4',
-            'direction' => 'In', 'protocol' => 'TCP', 'source' => $m['source'], 'sourcePort' => 'any',
+            'kind' => $kind, 'anchor' => 'external-nat', 'device' => $m['device'], 'family' => StaticProfile::CAPABILITY['family'],
+            'direction' => 'In', 'protocol' => StaticProfile::CAPABILITY['protocol'], 'source' => $m['source'], 'sourcePort' => 'any',
             'destination' => $m['destination'], 'destinationPort' => (int)$m['port'],
             'action' => $rdr ? 'Rdr' : 'Pass',
             'translation' => $rdr ? ['address' => $m['target'], 'port' => (int)$m['targetPort']] : null,

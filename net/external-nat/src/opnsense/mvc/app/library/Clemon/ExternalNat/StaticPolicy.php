@@ -6,10 +6,6 @@ use InvalidArgumentException;
 
 final class StaticPolicy
 {
-    private const PROFILE = [
-        'families' => 'IPv4', 'modes' => 'DNAT', 'protocols' => 'TCP', 'addressTypes' => 'Static',
-    ];
-
     private static function require(bool $valid, string $field): void
     {
         if (!$valid) {
@@ -49,7 +45,7 @@ final class StaticPolicy
             $names[$name] = true;
             $rule += ['enabled' => true, 'addressCategories' => ['GlobalUnicast']];
             self::require(is_bool($rule['enabled']), 'enabled');
-            foreach (self::PROFILE as $field => $value) {
+            foreach (StaticProfile::RULE_FIELDS as $field => $value) {
                 self::require(isset($rule[$field]), $field);
             }
             self::require(isset($rule['externalPorts']), 'externalPorts');
@@ -63,7 +59,7 @@ final class StaticPolicy
                         'addressCategories' => in_array($value, ['Private', 'Shared', 'GlobalUnicast'], true),
                         'externalCIDRs', 'targetCIDRs' => self::cidr($value),
                         'externalPorts', 'targetPorts' => $values === ['*'] || self::port($value),
-                        default => (self::PROFILE[$field] ?? null) === $value,
+                        default => (StaticProfile::RULE_FIELDS[$field] ?? null) === $value,
                     }, 'rule value');
                 }
             }
@@ -122,7 +118,7 @@ final class StaticPolicy
 
     public static function allowsAddress(array $rule, string $ip): bool
     {
-        return $rule['enabled'] && in_array(self::category($ip), $rule['addressCategories'], true)
+        return StaticProfile::enabled($rule) && in_array(self::category($ip), $rule['addressCategories'], true)
             && (!isset($rule['externalCIDRs']) || self::contains($rule['externalCIDRs'], $ip));
     }
 
@@ -143,8 +139,7 @@ final class StaticPolicy
             || ($item->addressType !== 'Dynamic' && !filter_var($item->externalAddress, FILTER_VALIDATE_IP, $family))) {
             return 'InvalidEntry';
         }
-        if ($item->family !== 'IPv4' || $item->mode !== 'DNAT' || $item->protocol !== 'TCP'
-            || $item->addressType !== 'Static') {
+        if (!StaticProfile::supports((array)$item)) {
             return 'UnsupportedProfile';
         }
         return $item->externalAddress !== $item->targetAddress

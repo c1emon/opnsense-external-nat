@@ -32,10 +32,10 @@ final class InterfaceQuery
     public static function discover(array $state, callable $collect): array
     {
         $result = ['revision' => $state['revision'], 'interfaces' => []];
-        if (!in_array(true, array_column($state['rules'], 'enabled'), true)) {
+        if (!StaticProfile::authorized($state['rules'])) {
             return $result;
         }
-        $item = ['interface' => $state['interface'], 'family' => 'IPv4'];
+        $item = ['interface' => $state['interface'], 'family' => StaticProfile::CAPABILITY['family']];
         try {
             $facts = $collect($state['interface']);
             $addresses = [];
@@ -68,7 +68,7 @@ final class InterfaceQuery
         }
         $result = ['revision' => $data->revision];
         foreach ($data->interfaces as $item) {
-            if (!is_string($item->interface ?? null) || $item->interface === '' || ($item->family ?? null) !== 'IPv4'
+            if (!is_string($item->interface ?? null) || $item->interface === '' || ($item->family ?? null) !== StaticProfile::CAPABILITY['family']
                 || count((array)$item) !== 6 || !is_array($item->addresses ?? null)
                 || !is_string($item->observedAt ?? null)
                 || !($time = \DateTimeImmutable::createFromFormat(DATE_ATOM, $item->observedAt))
@@ -88,7 +88,7 @@ final class InterfaceQuery
                     throw new InvalidArgumentException();
                 }
             }
-            unset($queries[$item->interface . '/IPv4']);
+            unset($queries[$item->interface . '/' . $item->family]);
         }
         return $result + ($queries ? ['error' => ['code' => 'LocalDenied']] : ['interfaces' => $data->interfaces]);
     }

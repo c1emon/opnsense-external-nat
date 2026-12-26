@@ -131,7 +131,7 @@ final class MappingBatch
         $entry = $old['entry'];
         $candidate = (array)$item;
         $metadata = $entry['metadata'] ?? [];
-        if (!MappingOperation::sameNetwork($entry, $candidate)) {
+        if (!MappingIdentity::sameNetwork($entry, $candidate)) {
             return $this->result($id, $op->intent, 'Rejected', 'IdMismatch');
         }
         if ($old['phase'] === 'Deleting') {
@@ -209,7 +209,7 @@ final class MappingBatch
         if ($intent === 'Restore' && !empty($pf['reports'][$key]['runtime']['rules'])) {
             return $this->result($id, $intent, 'Rejected', 'PendingOperation');
         }
-        $conflict = DnatConflict::inspect($pf['nat'], $device, $item->externalAddress, $item->externalPort);
+        $conflict = DnatConflict::forEntry($pf['nat'], $device, (array)$item);
         if ($conflict !== 'Clear') {
             return $this->result($id, $intent, 'Rejected', $conflict === 'AdminConflict' ? $conflict : 'EvidenceIncomplete');
         }

@@ -27,7 +27,7 @@ final class IncidentEvidence
                 }
             }
             $item = ['address' => $rdr ? $rule['destination'] : null, 'endpointVersion' => null,
-                'protocol' => 'TCP', 'externalPort' => $rdr ? $rule['destinationPort'] : null,
+                'protocol' => StaticProfile::CAPABILITY['protocol'], 'externalPort' => $rdr ? $rule['destinationPort'] : null,
                 'targetAddress' => $rdr ? $rule['translation']['address'] : $rule['destination'],
                 'targetPort' => $rdr ? $rule['translation']['port'] : $rule['destinationPort'],
                 'withdrawal' => 'Unknown'];
@@ -102,7 +102,7 @@ final class IncidentEvidence
             }
             $deviation = [
                 'address' => $rdr ? $rule['destination'] : null, 'endpointVersion' => $row['endpointVersion'],
-                'protocol' => 'TCP', 'externalPort' => $rdr ? $rule['destinationPort'] : null,
+                'protocol' => StaticProfile::CAPABILITY['protocol'], 'externalPort' => $rdr ? $rule['destinationPort'] : null,
                 'targetAddress' => $rdr ? $rule['translation']['address'] : $rule['destination'],
                 'targetPort' => $rdr ? $rule['translation']['port'] : $rule['destinationPort'],
                 'withdrawal' => 'Pending',

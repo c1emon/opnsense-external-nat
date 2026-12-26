@@ -5,6 +5,14 @@ namespace Clemon\ExternalNat;
 /** Earlier translations for a single IPv4 TCP endpoint with unrestricted sources. */
 final class DnatConflict
 {
+    public static function forEntry(array $lines, string $device, array $entry): string
+    {
+        if (!StaticProfile::supports($entry)) {
+            return 'Unknown';
+        }
+        return self::inspect($lines, $device, $entry['externalAddress'], $entry['externalPort']);
+    }
+
     public static function inspect(array $lines, string $device, string $address, int $port): string
     {
         $result = 'Clear';
@@ -34,7 +42,7 @@ final class DnatConflict
                 continue;
             }
             if (
-                $kind !== 'rdr' || !in_array($proto, ['', 'tcp'], true)
+                $kind !== 'rdr' || !in_array($proto, ['', StaticProfile::PF_PROTOCOL], true)
                 || !preg_match('/^from (\S+) to (\S+)(?: port = (\d+))?(.*)$/D', $rest, $fields)
             ) {
                 $result = 'Unknown';

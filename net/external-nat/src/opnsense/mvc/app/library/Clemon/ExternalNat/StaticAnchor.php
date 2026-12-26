@@ -9,6 +9,10 @@ final class StaticAnchor
 {
     private static function tag(array $row): string
     {
+        if (!StaticProfile::supports($row['entry'])) {
+            throw new RuntimeException('Unsupported anchor profile');
+        }
+        // Preserve the v7 ownership tag across refactors and normal reboots.
         return 'enat_' . substr(hash('sha256', $row['entry']['mappingId'] . ':' . $row['entry']['externalAddress'] . ':' . $row['endpointVersion']), 0, 16);
     }
 
@@ -18,7 +22,7 @@ final class StaticAnchor
         foreach ($records as $row) {
             $item = $row['entry'];
             $tag = self::tag($row);
-            $match = "on {$row['device']} inet proto tcp from any to ";
+            $match = "on {$row['device']} " . StaticProfile::PF_MATCH . " from any to ";
             $vip = "{$item['targetAddress']} port {$item['targetPort']}";
             $nat .= "rdr {$match}{$item['externalAddress']} port {$item['externalPort']} tag $tag -> $vip\n";
             $filter .= "pass in quick {$match}$vip tagged $tag keep state label \"$tag\"\n";

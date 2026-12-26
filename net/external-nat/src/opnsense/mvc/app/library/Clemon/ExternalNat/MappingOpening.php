@@ -108,7 +108,7 @@ final class MappingOpening
                 || !in_array($row['result'], ['Pending', 'Succeeded'], true)
                 || in_array($item['targetAddress'], $local, true)
                 || StaticPolicy::denial((object)$item, $run->state) || $row['device'] !== $device || $row['phase'] !== 'Active' || $row['withdraw']
-                || DnatConflict::inspect($pf['nat'], $device, $item['externalAddress'], $item['externalPort']) !== 'Clear') {
+                || DnatConflict::forEntry($pf['nat'], $device, $item) !== 'Clear') {
                 throw new RuntimeException('Cannot confirm authorization');
             }
         }

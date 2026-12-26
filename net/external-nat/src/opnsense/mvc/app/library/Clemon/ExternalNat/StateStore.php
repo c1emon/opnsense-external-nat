@@ -220,7 +220,7 @@ final class StateStore
         foreach ($orphans as $item) {
             if (!is_array($item) || count($item) !== 7 || !array_key_exists('address', $item)
                 || !array_key_exists('externalPort', $item) || !array_key_exists('endpointVersion', $item)
-                || $item['endpointVersion'] !== null || ($item['protocol'] ?? null) !== 'TCP'
+                || $item['endpointVersion'] !== null || ($item['protocol'] ?? null) !== StaticProfile::CAPABILITY['protocol']
                 || ($item['withdrawal'] ?? null) !== 'Unknown'
                 || (($item['address'] !== null || $item['externalPort'] !== null)
                     && !self::endpoint($item['address'], $item['externalPort']))
@@ -308,7 +308,7 @@ final class StateStore
                 'revision' => $gateway['revision'], 'maxMappings' => $gateway['maxMappings'],
                 'maxEndpoints' => $gateway['maxEndpoints'], 'registerAnchors' => $gateway['registerAnchors'],
                 'interface' => $gateway['interface'],
-                'authorized' => in_array(true, array_column($gateway['rules'], 'enabled'), true),
+                'authorized' => StaticProfile::authorized($gateway['rules']),
             ];
         } finally {
             $db->close();

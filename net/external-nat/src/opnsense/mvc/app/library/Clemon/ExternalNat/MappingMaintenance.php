@@ -58,7 +58,7 @@ final class MappingMaintenance
         $row = $run->state['records'][$key] ?? null;
         if (!$run->state['emergencyDisabled'] || !$row || $row['mappingVersion'] !== $body->mappingVersion
             || !in_array($row['phase'], ['Stopped', 'Deleting'], true)
-            || !MappingOperation::sameNetwork($row['entry'], (array)$body->mapping)) {
+            || !MappingIdentity::sameNetwork($row['entry'], (array)$body->mapping)) {
             throw new \DomainException('IdentityConflict');
         }
         $row['phase'] = 'Deleting';

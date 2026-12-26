@@ -14,7 +14,7 @@ final class Snapshot
         $data = [
             'revision' => $state['revision'], 'maxMappings' => $state['maxMappings'],
             'maxEndpoints' => $state['maxEndpoints'], 'registerAnchors' => $state['registerAnchors'],
-            'interface' => $state['interface'], 'authorized' => in_array(true, array_column($state['rules'], 'enabled'), true),
+            'interface' => $state['interface'], 'authorized' => StaticProfile::authorized($state['rules']),
             'usage' => StaticAllocation::usage($state['records']),
             'incidents' => StateStore::publicIncidents($state['incidents'] + ($pending['incidents'] ?? [])),
             'runtimeKnown' => isset($hint['pf'], $hint['binding'], $hint['local'], $hint['device'], $hint['runtime']),
@@ -61,10 +61,8 @@ final class Snapshot
             'pluginVersion' => $data['pluginVersion'], 'platformVersion' => $data['platformVersion'],
             'compatibility' => ($data['verifiedBuild'] ?? false) === true && $data['platformVersion'] === '26.7'
                 && $data['pluginVersion'] === '0.6.6' ? 'Full' : 'Unsupported',
-            'profiles' => !$data['authorized'] || !$data['registerAnchors'] ? [] : [[
-                'family' => 'IPv4', 'mode' => 'DNAT', 'protocol' => 'TCP',
-                'addressType' => 'Static', 'multipleExternalEntries' => [],
-            ]],
+            'profiles' => !$data['authorized'] || !$data['registerAnchors'] ? []
+                : [StaticProfile::CAPABILITY + ['multipleExternalEntries' => []]],
         ];
     }
 
