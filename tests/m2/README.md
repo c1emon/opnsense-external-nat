@@ -8,3 +8,27 @@
 2. 按实验授权限制 WAN、私网、TCP、静态单入口和后端端口，创建一次性专用 API 账户。串口核对证书和设备身份后才交给 Controller。对照本地状态和远端只读结果。
 3. 从此仅由 Controller 创建和撤销声明。来宾独立读取 PF 和实际状态，外侧探测新连接。保留竞争者直到重新仲裁，Service 先删除时仍保持原端点隔离。
 4. 每轮验空再复跑。结束后验空并销毁整个实验室。联调记录不包含密码、密钥、证书私钥、Secret 或来宾配置备份。
+
+## M2.1 可重复环境
+
+外层 Linux 容器使用 network none，仅加 NET_ADMIN 和 /dev/net/tun。先用 ip tuntap 创建 wan0，设 10.40.0.1/24 并启用，添加 10.50.0.0/24 via 10.40.0.2。无默认路由。QEMU TCG 使用独立磁盘、只读光盘和仅容器内可访问的串口，不记录登录过程。
+
+- vtnet0 为受限用户网络，net=192.168.1.0/24，restrict=on，hostfwd=tcp:127.0.0.1:9443-192.168.1.1:443。
+- vtnet1 接 wan0，MAC 52:54:00:00:77:01。控制台核对主机名 OPNsense.internal、版本、接口、WebGUI 证书 SHA-256 与外层握手证书一致。只在这张实验 WAN 配置静态 10.40.0.2/24，关闭该接口的私网和 bogon 拦截。禁止接入外部网络。
+- 来宾确认无同名插件、库和规则，核对光盘包摘要。串口 sh 执行以下步骤。脚本在来宾建立独立 VNET 后端，直连 443 必须分别读到 A、B。退出由整台来宾销毁，不重复创建 jail。
+
+```sh
+set -e
+export ENAT_DISPOSABLE_LAB=1
+a=/usr/local/opnsense/scripts/external-nat/admin.php
+pkg add /mnt/m2.pkg
+pkg check -s os-external-nat
+php "$a" initialize-new
+php "$a" enable-anchors 0
+configctl filter reload
+php /usr/local/opnsense/scripts/external-nat/inspect.php
+php "$a" inspect-anchors
+sh /mnt/backend.sh
+```
+
+外层从 wan0 用 nc -vz -w 1 分别请求 10.40.0.2 的 8443、8444 和两个 VIP 的 443，检查路由正确且全部超时或被拒。检查 status 健康 Ready、零占用，mappings 覆盖完整、声明和风险为空。
