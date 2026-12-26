@@ -2,19 +2,28 @@
 set -eu
 test -z "$(ip route show default)"
 ip -4 addr show dev wan0 | grep -q 'inet 10.40.0.1/24 '
-ip route get 10.50.0.10 | grep -q 'via 10.40.0.2 dev wan0'
-closed() {
-    if nc -z -w 1 "$1" "$2"; then
-        echo "unexpected connection $1 $2" >&2
-        exit 1
-    fi
+for vip in 10.50.0.10 10.50.0.11; do
+    ip route get "$vip" | grep -q 'via 10.40.0.2 dev wan0'
+done
+case "$1" in A|B|closed) ;; *) exit 2 ;; esac
+php -r '
+function checkPort(string $ip, int $port, string $expected): void {
+    $s = @stream_socket_client("tcp://$ip:$port", $errno, $message, 2);
+    if ($expected === "closed") {
+        // Linux ECONNREFUSED or ETIMEDOUT only. Routing failures are inconclusive.
+        if ($s || !in_array($errno, [111, 110], true)) {
+            throw new RuntimeException("Unexpected connection or probe failure $ip $port errno=$errno");
+        }
+    } else {
+        if (!$s) throw new RuntimeException("Connect failed $ip $port errno=$errno");
+        stream_set_timeout($s, 3);
+        if (fgets($s, 8) !== $expected."\n") throw new RuntimeException("Wrong backend");
+        fclose($s);
+    }
 }
-case "$1" in
-A|B) test "$(nc -w 3 10.40.0.2 8443 </dev/null)" = "$1" ;;
-closed) closed 10.40.0.2 8443 ;;
-*) exit 2 ;;
-esac
-closed 10.40.0.2 8444
-closed 10.50.0.10 443
-closed 10.50.0.11 443
+checkPort("10.40.0.2", 8443, $argv[1]);
+checkPort("10.40.0.2", 8444, "closed");
+checkPort("10.50.0.10", 443, "closed");
+checkPort("10.50.0.11", 443, "closed");
+' "$1"
 echo "WAN probe passed $1"
