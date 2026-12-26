@@ -1,24 +1,31 @@
 <?php
 namespace Clemon\ExternalNat;
+require __DIR__ . '/../support/lab45-build.php';
+$build = lab45ExpectedBuild(array_slice($argv, 1));
 require __DIR__ . '/https.php';
 
+$capabilities = static function (string $role) use ($build): array {
+    $data = callApi($role, 'v1/capabilities');
+    verifyLab45Build($data, $build);
+    return $data;
+};
 $worker = fopen('/var/run/external-nat.worker', 'c+');
 verify($worker && flock($worker, LOCK_SH));
-$empty = callApi('write', 'v1/capabilities');
-verify($empty['compatibility'] === 'Full' && $empty['profiles'] === [] && $empty['pluginVersion'] === '0.6.6' && $empty['platformVersion'] === '26.7');
+$empty = $capabilities('write');
+verify($empty['profiles'] === []);
 configure($store, $service, ['rules' => [rule()], 'maxMappings' => 3, 'maxEndpoints' => 2]);
-$cap = callApi('write', 'v1/capabilities');
-verify($cap['compatibility'] === 'Full' && $cap['permissions'] === ['Read', 'Write'] && $cap['apiVersion'] === 'v1'
+$cap = $capabilities('write');
+verify($cap['permissions'] === ['Read', 'Write'] && $cap['apiVersion'] === 'v1'
     && $cap['limits'] === ['maxMappings' => 3, 'maxEndpoints' => 2, 'maxBatch' => 8, 'maxRequestBytes' => 16384]);
 verify($cap['profiles'] === [['family' => 'IPv4', 'mode' => 'DNAT', 'protocol' => 'TCP',
     'addressType' => 'Static', 'multipleExternalEntries' => []]]);
 echo "Guest compatibility {$cap['compatibility']} on {$cap['platformVersion']} with {$cap['pluginVersion']}\n";
-verify(callApi('discover', 'v1/capabilities')['permissions'] === []);
+verify($capabilities('discover')['permissions'] === []);
 callApi('discover', 'v1/status', null, 403);
 $create = example('create-delete')[1]->request->body;
 $create->expectedRevision = $cap['revision'];
 foreach (['read', 'partial', 'limited'] as $role) {
-    verify(callApi($role, 'v1/capabilities')['permissions'] === ['Read']);
+    verify($capabilities($role)['permissions'] === ['Read']);
     callApi($role, 'v1/apply', $create, 403);
     callApi($role, 'v1/resume', (object)['expectedRevision' => $cap['revision'], 'eventId' => 'unknown'], 403);
 }
@@ -82,5 +89,5 @@ verify($reply['eventId'] === $event && $reply['outcome'] === 'Resolved'
     && $reply['revision'] > $body->expectedRevision && $reply['protection']['complete'] && !$reply['protection']['incidents']);
 callApi('write', 'v1/resume', $body, 409);
 verify(!$store->mappings()['records'] && PfObservation::emptyAnchor(RuntimeReader::pf(...)));
-verify(callApi('write', 'v1/capabilities')['compatibility'] === $cap['compatibility']);
+$capabilities('write');
 echo "Seven native routes, quota, token, target drift, restore, incident, deletion and resume passed\n";

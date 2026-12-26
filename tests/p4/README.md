@@ -30,7 +30,16 @@ php tests/p4/unit46.php --partial
 
 ## P4.5
 
-按 P4.3 的 HTTPS 准备增加 discover（仅 capabilities）和 partial（完整 Read，加仅 apply）。只在来宾的独立测试 ACL 中增加上述两个路径授权，不能修改随包的 ACL。使用原生 ACL 核对这两个账户和 limited 的实际授权，确认 partial 能访问 apply 且无 resume 权限。运行 php tests/p4/lab45.php。候选阶段保留 Unsupported，仅调整脚本中对应的等级断言。在七条路径及故障反例核对完成后，再使用正式的 Full 断言复验确切实验构建。
+按 P4.3 的 HTTPS 准备增加 discover（仅 capabilities）和 partial（完整 Read，加仅 apply）。只在来宾的独立测试 ACL 中增加上述两个路径授权，不能修改随包的 ACL。使用原生 ACL 核对这两个账户和 limited 的实际授权，确认 partial 能访问 apply 且无 resume 权限。
+
+将当前 `tests/support` 与 `tests/p4` 一并带入隔离来宾。按预先选定的构建执行对应命令。脚本在首次配置前及后续每次获取 capabilities 时核对以下三项。
+
+| 来宾命令 | 平台版本 | 插件版本 | 兼容等级 |
+| --- | --- | --- | --- |
+| `php tests/p4/lab45.php` | 26.7 | 0.6.6 | Full |
+| `php tests/p4/lab45.php --candidate=0.6.7` | 26.7 | 0.6.7 | Unsupported |
+
+其他参数、版本或等级组合会导致复验失败。候选版通过七条路径和故障反例后仍保持 Unsupported。后续正式构建需单独增加确切版本的 Full 断言并复验。
 
 安装包可在 net/external-nat/work/pkg 下取得。核对来宾 sha256 与导出文件。相同版本的不同构建需独立核实，不能用候选包替代终验包。测试限于隔离网络，临时账户和测试 ACL 随实例销毁。
 

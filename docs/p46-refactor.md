@@ -31,7 +31,7 @@
 
 使用一次性无网络 PHP CLI 容器，源文件与 Controller `57be50b` [样例](../../external-nat-controller/contracts/gateway/v1/examples/README.md)只读，临时 SQLite 库在容器内创建。每个测试单独启动 PHP 进程，避免命名空间函数和设备替身相互影响。原基线命令见 [P4 复验](../tests/p4/README.md)。
 
-原生安装、开机钩子、实际 PF、ACL、网络转发、M2 和 M3 不在本轮本地验证范围。后续构建复验按 [P4 隔离步骤](../tests/p4/README.md)检查候选版和最终构建，不能直接沿用旧版本断言。
+原生安装、开机钩子、实际 PF、ACL、网络转发、M2 和 M3 不在本轮本地验证范围。后续构建复验按 [P4 隔离步骤](../tests/p4/README.md#p45)检查候选版和最终构建。当前 lab45 默认检查 0.6.6 与 Full，0.6.7 候选版需传入 `--candidate=0.6.7` 并保持 Unsupported。
 
 ## 验证记录
 

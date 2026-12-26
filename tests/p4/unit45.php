@@ -1,6 +1,7 @@
 <?php
 namespace Clemon\ExternalNat;
 require __DIR__ . '/../support/simulation.php';
+require __DIR__ . '/../support/lab45-build.php';
 
 function file_get_contents($path)
 {
@@ -21,7 +22,19 @@ function syslog($level, $message): bool
 }
 
 $snapshot = Snapshot::local($store);
-verify(Snapshot::capabilities($snapshot)['compatibility'] === 'Full');
+$historical = Snapshot::capabilities($snapshot);
+$candidate = Snapshot::capabilities(['pluginVersion' => '0.6.7'] + $snapshot);
+verify($historical['compatibility'] === 'Full');
+verifyLab45Build($historical, lab45ExpectedBuild([]));
+$expected = lab45ExpectedBuild(['--candidate=0.6.7']);
+verifyLab45Build($candidate, $expected);
+rejects(fn() => verifyLab45Build($candidate, lab45ExpectedBuild([])));
+foreach ([$historical, ['compatibility' => 'Full'] + $candidate, ['pluginVersion' => '0.6.8'] + $candidate,
+    ['platformVersion' => '26.7.1'] + $candidate] as $wrong) {
+    rejects(fn() => verifyLab45Build($wrong, $expected));
+}
+rejects(fn() => lab45ExpectedBuild(['--candidate=0.6.8']));
+rejects(fn() => lab45ExpectedBuild(['--candidate=0.6.7', 'extra']));
 foreach ([['platformVersion' => '26.7.1'], ['pluginVersion' => '0.6.4'], ['pluginVersion' => '0.6.7'], ['verifiedBuild' => false]] as $other) {
     verify(Snapshot::capabilities($other + $snapshot)['compatibility'] === 'Unsupported');
 }

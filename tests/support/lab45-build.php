@@ -1,0 +1,19 @@
+<?php
+namespace Clemon\ExternalNat;
+
+// Select the expected build before opening guest resources. Never infer it from the response.
+function lab45ExpectedBuild(array $args): array
+{
+    return ['platformVersion' => '26.7'] + match ($args) {
+        [] => ['pluginVersion' => '0.6.6', 'compatibility' => 'Full'],
+        ['--candidate=0.6.7'] => ['pluginVersion' => '0.6.7', 'compatibility' => 'Unsupported'],
+        default => throw new \InvalidArgumentException('Usage: php tests/p4/lab45.php [--candidate=0.6.7]'),
+    };
+}
+
+function verifyLab45Build(array $capabilities, array $expected): void
+{
+    foreach ($expected as $key => $value) {
+        verify(($capabilities[$key] ?? null) === $value, "Unexpected $key, expected $value");
+    }
+}
