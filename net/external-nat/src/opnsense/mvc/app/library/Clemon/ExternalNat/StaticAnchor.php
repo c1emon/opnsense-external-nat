@@ -34,7 +34,7 @@ final class StaticAnchor
         }
         $records = array_filter($records, static fn($row) => $row['endpointVersion'] !== null);
         $complete = true;
-        $foreign = false;
+        $foreign = [];
         $tags = $pairs = $live = $reports = [];
         foreach ($records as $key => $row) {
             $tag = self::tag($row);
@@ -53,7 +53,7 @@ final class StaticAnchor
                     if (!$rule || isset($tags[$rule['label'] ?? ''])) {
                         $complete = false;
                     } else {
-                        $foreign = true;
+                        $foreign[] = $rule;
                     }
                     continue;
                 }
@@ -76,6 +76,7 @@ final class StaticAnchor
         return compact('live', 'reports') + [
             'complete' => $complete && !$foreign,
             'removable' => $complete && $foreign && $sets['hooks'],
+            'foreign' => $foreign,
         ];
     }
 

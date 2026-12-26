@@ -60,6 +60,7 @@ class StaticAnchor
     public static bool $disableAfterLoad = false;
     public static bool $disabledOnce = false;
     public static bool $foreign = false;
+    public static array $foreignRules = [];
     public static int $missingHooksAt = 0;
     public static bool $preflightFailure = false;
     public static array $partial = [];
@@ -106,7 +107,7 @@ class StaticAnchor
                     'rules' => $match ? [['kind' => 'Filter']] : []]];
         }
         return compact('live', 'reports') + ['hooks' => !self::$missingHooksAt || --self::$missingHooksAt !== 0,
-            'complete' => !self::$foreign, 'removable' => self::$foreign, 'nat' => self::$nat];
+            'complete' => !self::$foreign, 'removable' => self::$foreign, 'foreign' => self::$foreignRules, 'nat' => self::$nat];
     }
 
     public static function load(array $records, $lock, ?bool &$executed = null): void

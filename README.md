@@ -2,7 +2,7 @@
 
 **当前进度**　[P3 自主运行与异常恢复](docs/p3-validation.md)已完成分阶段隔离复验。实验包 0.5.6 仅支持新建 SQLite v6，不迁移旧预览库。沿用 Controller `57be50b` 的 Gateway API v1-d2，继续报告 `Unsupported` 和 `protection.complete=false`。不得接入真实网关或绕过 M2 前置。见[复验步骤](tests/p3/README.md)和[后续范围](ROADMAP.md)。
 
-**P4 设计已收敛，尚未编码。** 见[保护与恢复需求](docs/requirements.md#p4-本地安全保护)、[执行设计](docs/design.md#p4-保护与恢复)、[受管及管理员操作](docs/api.md#p4-受管操作)和[分期验收](ROADMAP.md#p4-本地安全保护)。目标是核实静态能力范围内的 Full 资格，当前实验包仍按上面的限制使用。
+**P4 正在分阶段实施。** 新实验包使用 SQLite v7，旧库不迁移。进度见[验证记录](docs/p4-validation.md)。 见[保护与恢复需求](docs/requirements.md#p4-本地安全保护)、[执行设计](docs/design.md#p4-保护与恢复)、[受管及管理员操作](docs/api.md#p4-受管操作)和[分期验收](ROADMAP.md#p4-本地安全保护)。目标是核实静态能力范围内的 Full 资格，当前实验包仍按上面的限制使用。
 
 **首版分工**　插件在本地授权内管理地址、实际入口、专用 PF Anchor 和恢复。Controller 管理业务授权、目标、逻辑占用、VIP 保护和停止后的显式恢复。
 

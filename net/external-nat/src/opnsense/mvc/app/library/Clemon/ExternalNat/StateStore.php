@@ -23,7 +23,9 @@ final class StateStore
         ) STRICT',
         'authorization' => 'CREATE TABLE authorization (id INTEGER PRIMARY KEY CHECK (id = 1), rules TEXT NOT NULL) STRICT',
         'protection' => 'CREATE TABLE protection (
-            id INTEGER PRIMARY KEY CHECK (id = 1), incidents TEXT NOT NULL, audit TEXT, rollback_id TEXT
+            id INTEGER PRIMARY KEY CHECK (id = 1), incidents TEXT NOT NULL, audit TEXT, rollback_id TEXT,
+            emergency INTEGER NOT NULL CHECK (emergency IN (0, 1)),
+            retiring INTEGER NOT NULL CHECK (retiring IN (0, 1)), orphans TEXT NOT NULL
         ) STRICT',
         'declarations' => 'CREATE TABLE declarations (
             mapping_id TEXT PRIMARY KEY, mapping_version INTEGER NOT NULL,
@@ -100,8 +102,8 @@ final class StateStore
                 }
                 $db->exec("INSERT INTO gateway VALUES (1, 0, 'wan', 0, 0, 0)");
                 $db->exec("INSERT INTO authorization VALUES (1, '[]')");
-                $db->exec("INSERT INTO protection VALUES (1, '[]', NULL, NULL)");
-                $db->exec('PRAGMA user_version = 6');
+                $db->exec("INSERT INTO protection VALUES (1, '[]', NULL, NULL, 0, 0, '[]')");
+                $db->exec('PRAGMA user_version = 7');
                 $db->exec('COMMIT');
             } finally {
                 $db->close();
@@ -118,7 +120,7 @@ final class StateStore
 
     private function readGateway(SQLite3 $db): array
     {
-        if ($db->querySingle('PRAGMA user_version') !== 6 || $db->querySingle('PRAGMA quick_check(1)') !== 'ok') {
+        if ($db->querySingle('PRAGMA user_version') !== 7 || $db->querySingle('PRAGMA quick_check(1)') !== 'ok') {
             throw new RuntimeException('Invalid state database');
         }
         foreach (self::TABLES as $name => $ddl) {
@@ -141,15 +143,44 @@ final class StateStore
         $config = StaticPolicy::decoded($config);
         $protection = $db->querySingle('SELECT * FROM protection WHERE id=1', true);
         $incidents = json_decode($protection['incidents'] ?? '', true, 12, JSON_THROW_ON_ERROR);
-        if (!is_array($incidents)
+        $orphans = json_decode($protection['orphans'] ?? '', true, 12, JSON_THROW_ON_ERROR);
+        if (!is_array($orphans) || !array_is_list($orphans)
+            || !in_array($protection['emergency'], [0, 1], true) || !in_array($protection['retiring'], [0, 1], true)
+            || !is_array($incidents)
             || ($protection['audit'] !== null && !preg_match('/^[a-f0-9]{64}$/D', $protection['audit']))
             || ($protection['rollback_id'] !== null && (!$protection['audit']
                 || !preg_match('/^[a-f0-9]{32}$/D', $protection['rollback_id'])))) {
             throw new RuntimeException('Missing protection');
         }
+        self::validateOrphans($orphans);
         self::publicIncidents($incidents);
         return $config + ['registerAnchors' => (bool)$row['register_anchors'], 'incidents' => $incidents,
-            'audit' => $protection['audit'], 'rollbackId' => $protection['rollback_id']];
+            'emergencyDisabled' => (bool)$protection['emergency'], 'retiring' => (bool)$protection['retiring'],
+            'orphans' => $orphans, 'audit' => $protection['audit'], 'rollbackId' => $protection['rollback_id']];
+    }
+
+    private static function endpoint(mixed $ip, mixed $port): bool
+    {
+        return is_string($ip) && filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4)
+            && is_int($port) && $port > 0 && $port <= 65535;
+    }
+
+    private static function validateOrphans(array $orphans): void
+    {
+        if (!array_is_list($orphans)) {
+            throw new RuntimeException('Invalid orphan list');
+        }
+        foreach ($orphans as $item) {
+            if (!is_array($item) || count($item) !== 7 || !array_key_exists('address', $item)
+                || !array_key_exists('externalPort', $item) || !array_key_exists('endpointVersion', $item)
+                || $item['endpointVersion'] !== null || ($item['protocol'] ?? null) !== 'TCP'
+                || ($item['withdrawal'] ?? null) !== 'Unknown'
+                || (($item['address'] !== null || $item['externalPort'] !== null)
+                    && !self::endpoint($item['address'], $item['externalPort']))
+                || !self::endpoint($item['targetAddress'] ?? null, $item['targetPort'] ?? null)) {
+                throw new RuntimeException('Invalid orphan evidence');
+            }
+        }
     }
 
     public static function publicIncidents(array $incidents): array
@@ -158,12 +189,36 @@ final class StateStore
         foreach ($incidents as $id => $event) {
             if (!preg_match('/^[a-f0-9]{32}$/D', $id)
                 || !in_array($event['reason'] ?? null, ['PortViolation', 'IsolationViolation'], true)
-                || !MappingRequest::id($event['mappingId'] ?? null)
-                || !self::version($event['mappingVersion'] ?? null) || !self::version($event['endpointVersion'] ?? null)
-                || empty($event['expected']) || empty($event['observed'])) {
+                || empty($event['items']) || !array_is_list($event['items'])) {
                 throw new RuntimeException('Invalid incident');
             }
-            $result[] = ['eventId' => $id, 'reason' => $event['reason'], 'mappingIds' => [$event['mappingId']]];
+            $ids = [];
+            foreach ($event['items'] as $item) {
+                $expected = $item['expected'] ?? null;
+                $actual = $item['observed'] ?? null;
+                $orphan = $expected === ['requested' => false];
+                $associated = MappingRequest::id($item['mappingId'] ?? null)
+                    && self::version($item['mappingVersion'] ?? null) && self::version($item['endpointVersion'] ?? null)
+                    && is_string($expected['device'] ?? null)
+                    && self::endpoint($expected['address'] ?? null, $expected['port'] ?? null)
+                    && self::endpoint($expected['target'] ?? null, $expected['targetPort'] ?? null);
+                if ((!$orphan && !$associated) || ($orphan && ($event['reason'] !== 'PortViolation'
+                        || !isset($actual['tag']) || ($item['pass']['tagged'] ?? null) !== $actual['tag']
+                        || !array_key_exists('mappingId', $item)
+                        || $item['mappingId'] !== null || ($item['mappingVersion'] ?? $item['endpointVersion'] ?? null) !== null))
+                    || !is_bool($item['verified'] ?? null) || !is_string($actual['device'] ?? null)
+                    || !in_array($actual['kind'] ?? null, ['Rdr', 'Filter'], true)
+                    || !self::endpoint($actual['destination'] ?? null, $actual['destinationPort'] ?? null)
+                    || ($actual['kind'] === 'Rdr' && !self::endpoint(
+                        $actual['translation']['address'] ?? null, $actual['translation']['port'] ?? null
+                    ))) {
+                    throw new RuntimeException('Invalid incident evidence');
+                }
+                if (!$orphan) {
+                    $ids['@' . $item['mappingId']] = $item['mappingId'];
+                }
+            }
+            $result[] = ['eventId' => $id, 'reason' => $event['reason'], 'mappingIds' => array_values($ids)];
         }
         return $result;
     }
@@ -171,7 +226,10 @@ final class StateStore
     public static function markers($lock): array
     {
         $raw = stream_get_contents($lock, -1, 0);
-        return $raw === '' ? [] : json_decode($raw, true, 16, JSON_THROW_ON_ERROR);
+        $markers = $raw === '' ? [] : json_decode($raw, true, 16, JSON_THROW_ON_ERROR);
+        self::validateOrphans($markers['orphans'] ?? []);
+        self::publicIncidents($markers['incidents'] ?? []);
+        return $markers;
     }
 
     /** Before firewall generation, let SQLite roll back a hot journal under its own locks. */
@@ -309,11 +367,15 @@ final class StateStore
             if (array_diff_key($current['incidents'], $state['incidents'])) {
                 throw new RuntimeException('Cannot remove incidents');
             }
+            self::validateOrphans($state['orphans']);
             self::publicIncidents($state['incidents']);
-            $stmt = $db->prepare('UPDATE protection SET incidents=?, audit=?, rollback_id=?');
+            $stmt = $db->prepare('UPDATE protection SET incidents=?, audit=?, rollback_id=?, emergency=?, retiring=?, orphans=?');
             $stmt->bindValue(1, json_encode($state['incidents'], JSON_THROW_ON_ERROR), SQLITE3_TEXT);
             $stmt->bindValue(2, $state['audit'], $state['audit'] === null ? SQLITE3_NULL : SQLITE3_TEXT);
             $stmt->bindValue(3, $state['rollbackId'], $state['rollbackId'] === null ? SQLITE3_NULL : SQLITE3_TEXT);
+            $stmt->bindValue(4, (int)$state['emergencyDisabled'], SQLITE3_INTEGER);
+            $stmt->bindValue(5, (int)$state['retiring'], SQLITE3_INTEGER);
+            $stmt->bindValue(6, json_encode($state['orphans'], JSON_THROW_ON_ERROR), SQLITE3_TEXT);
             $stmt->execute()->finalize();
             $db->exec('DELETE FROM attempts');
             $db->exec('DELETE FROM declarations');

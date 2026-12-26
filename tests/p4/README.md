@@ -1,0 +1,16 @@
+# P4 隔离复验
+
+只在一次性无网络 root 测试容器和[隔离来宾](../p3/README.md)执行。设置 ENAT_EXAMPLES 指向同版 Controller 的 contracts/gateway/v1/examples，来宾随只读介质传入。容器从仓库根目录执行以下命令。
+
+```sh
+set -e
+for t in tests/p21/policy.php tests/p2/unit*.php tests/p3/con*.php tests/p3/[ijr]*.php tests/p4/unit*.php; do
+    php "$t"
+done
+```
+
+每个来宾脚本使用独立、未安装过插件的 OPNsense 26.7 CE Nano amd64 实例。按 [P2](../p2/README.md) 构建安装对应阶段包，全新 SQLite v7，明确启用挂载并手工重载验空，先运行一次 inspect.php。vtnet1 使用 52:54:00:00:77:01，添加 10.40.0.2/24、10.40.0.3/32 两个实验别名。设置 ENAT_DISPOSABLE_LAB=1。脚本会主动改写来宾规则、写入保护记录和清除实验声明，结束后用 admin.php inspect-anchors 验空并销毁实例。
+
+## P4.1
+
+运行 php tests/p4/lab41.php。重启后使用 admin.php status 对照两个事件和零占用，再次验空。P3 的 lab36 仅用于原版本，其无 ID 完整违规规则对在 P4 会阻断后续恢复。

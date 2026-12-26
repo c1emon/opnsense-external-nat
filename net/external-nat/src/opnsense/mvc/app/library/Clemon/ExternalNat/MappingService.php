@@ -234,6 +234,13 @@ final class MappingService
             if ($this->state['incidents']) {
                 $pending['incidents'] = ($pending['incidents'] ?? []) + $this->state['incidents'];
             }
+            if ($this->state['orphans']) {
+                foreach ($this->state['orphans'] as $orphan) {
+                    if (!in_array($orphan, $pending['orphans'] ?? [], true)) {
+                        $pending['orphans'][] = $orphan;
+                    }
+                }
+            }
             foreach ($changes as $key => $change) {
                 if (!isset($pending[$key]) || $pending[$key]['phase'] === 'Paused') {
                     $pending[$key] = $change;
@@ -273,7 +280,12 @@ final class MappingService
             return;
         }
         $this->state['incidents'] += $pending['incidents'] ?? [];
-        unset($pending['incidents']);
+        foreach ($pending['orphans'] ?? [] as $orphan) {
+            if (!in_array($orphan, $this->state['orphans'], true)) {
+                $this->state['orphans'][] = $orphan;
+            }
+        }
+        unset($pending['incidents'], $pending['orphans']);
         foreach ($pending as $key => $change) {
             $row = $this->state['records'][$key] ?? null;
             if (!$row || $row['mappingVersion'] !== $change['mappingVersion']
@@ -387,6 +399,16 @@ final class MappingService
             }
         }
         $risks = $ids ? [['scope' => 'Mappings', 'mappingIds' => $ids, 'reason' => 'PendingOperation', 'deviations' => []]] : [];
+        $orphans = $this->state['orphans'];
+        foreach (StateStore::markers($this->lock)['orphans'] ?? [] as $orphan) {
+            if (!in_array($orphan, $orphans, true)) {
+                $orphans[] = $orphan;
+            }
+        }
+        if ($orphans) {
+            $risks[] = ['scope' => 'Gateway', 'mappingIds' => [], 'reason' => 'EvidenceIncomplete',
+                'deviations' => $orphans];
+        }
         if (StateStore::markers($this->lock)) {
             $risks[] = ['scope' => 'Gateway', 'mappingIds' => [], 'reason' => 'SaveFailed', 'deviations' => []];
         }
@@ -541,7 +563,9 @@ final class MappingService
     /** Store a positive finding before a later sample can lose it. */
     private function captureIncident(array $pf, bool $save = true, ?array $tasks = null): void
     {
-        $changes = [];
+        $before = $this->state;
+        $changes = $batch = [];
+        $orphanChange = $tasks === null && $this->rememberOrphans($pf, $batch);
         foreach ($pf['reports'] as $key => $report) {
             $row = $this->state['records'][$key];
             $rules = $report['runtime']['rules'];
@@ -549,8 +573,8 @@ final class MappingService
                 || self::ordinaryMissing($report) || $report['runtime']['result'] === 'Unknown') {
                 continue;
             }
-            $reason = $this->incident($row, $rules) ?? 'VerifyFailed';
-            if ($row['phase'] !== 'Deleting') {
+            $reason = $this->incident($row, $rules, $batch) ?? 'VerifyFailed';
+            if (!in_array($row['phase'], ['Stopped', 'Deleting'], true)) {
                 $row['phase'] = 'Stopped';
                 $row['reason'] = $reason;
             }
@@ -559,8 +583,11 @@ final class MappingService
             $changes[$key] = self::restriction($row);
             $this->state['records'][$key] = $row;
         }
-        if (!$changes) {
+        if (!$changes && !$orphanChange) {
             return;
+        }
+        if ($before === $this->state) {
+            throw new RuntimeException('Persistent deviation');
         }
         if (!$save) {
             $this->markStops($changes);
@@ -590,35 +617,102 @@ final class MappingService
         return $pf;
     }
 
-    private function incident(array $row, array $rules): ?string
+    private function rememberOrphans(array $pf, ?array &$batch = null): bool
+    {
+        $before = $this->state['orphans'];
+        foreach ($pf['foreign'] ?? [] as $rule) {
+            $rdr = $rule['kind'] === 'Rdr';
+            if ($batch !== null && $rdr && $this->state['registerAnchors'] && $pf['hooks']) {
+                foreach ($this->unauthorizedPairs($rule, $pf['foreign']) as $pass) {
+                    $this->recordEvidence('PortViolation', [
+                        'mappingId' => null, 'mappingVersion' => null, 'endpointVersion' => null,
+                        'expected' => ['requested' => false], 'observed' => $rule, 'pass' => $pass, 'verified' => false,
+                    ], $batch);
+                }
+            }
+            $item = ['address' => $rdr ? $rule['destination'] : null, 'endpointVersion' => null,
+                'protocol' => 'TCP', 'externalPort' => $rdr ? $rule['destinationPort'] : null,
+                'targetAddress' => $rdr ? $rule['translation']['address'] : $rule['destination'],
+                'targetPort' => $rdr ? $rule['translation']['port'] : $rule['destinationPort'],
+                'withdrawal' => 'Unknown'];
+            if (!in_array($item, $this->state['orphans'], true)) {
+                $this->state['orphans'][] = $item;
+            }
+        }
+        return $batch || $before !== $this->state['orphans'];
+    }
+
+    private function unauthorizedPairs(array $rdr, array $rules): iterable
+    {
+        foreach ($this->state['records'] as $row) {
+            if ($row['entry']['externalPort'] === $rdr['destinationPort']
+                && $row['entry']['externalAddress'] === $rdr['destination']) {
+                return;
+            }
+        }
+        foreach ($rules as $pass) {
+            if ($pass['kind'] === 'Filter' && isset($rdr['tag']) && $rdr['tag'] === $pass['tagged']
+                && $pass['device'] === $rdr['device'] && $pass['quick']
+                && ($pass['source'] === $rdr['source'] || $pass['source'] === 'any' || $rdr['source'] === 'any')
+                && $pass['destination'] === $rdr['translation']['address']
+                && $pass['destinationPort'] === $rdr['translation']['port']) {
+                yield $pass;
+            }
+        }
+    }
+
+    /** Batch only newly confirmed evidence from this sample, independently per reason. */
+    private function incident(array $row, array $rules, array &$batch): ?string
     {
         $item = $row['entry'];
         $reason = null;
         foreach ($rules as $rule) {
-            if ($rule['kind'] !== 'Rdr') {
-                continue;
+            $rdr = $rule['kind'] === 'Rdr';
+            $types = [];
+            if ($rdr && $rule['destinationPort'] !== $item['externalPort']) {
+                $types[] = 'PortViolation';
             }
-            if ($rule['destinationPort'] !== $item['externalPort']) {
-                $reason = 'PortViolation';
-                break;
+            if (($rdr && $rule['destination'] !== $item['externalAddress'])
+                || (isset($rule['device']) && $rule['device'] !== $row['device'])) {
+                $types[] = 'IsolationViolation';
             }
-            if ($rule['destination'] !== $item['externalAddress'] || $rule['device'] !== $row['device']) {
-                $reason = 'IsolationViolation';
+            if (!$rdr && isset($rule['destination']) && ($rule['destination'] !== $item['targetAddress']
+                || $rule['destinationPort'] !== $item['targetPort'])) {
+                $reason ??= 'TargetMismatch';
             }
-        }
-        if (!$reason) {
-            return null;
-        }
-        $event = [
-            'reason' => $reason, 'mappingId' => $item['mappingId'], 'mappingVersion' => $row['mappingVersion'],
-            'endpointVersion' => $row['endpointVersion'], 'expected' => ['device' => $row['device'],
-                'address' => $item['externalAddress'], 'port' => $item['externalPort']], 'observed' => $rules,
-        ];
-        $this->state['incidents'] += StateStore::markers($this->lock)['incidents'] ?? [];
-        if (!in_array($event, $this->state['incidents'], true)) {
-            $this->state['incidents'][bin2hex(random_bytes(16))] = $event;
+            if ($rdr && ($rule['translation']['address'] !== $item['targetAddress']
+                || $rule['translation']['port'] !== $item['targetPort'])) {
+                $reason ??= 'TargetMismatch';
+            }
+            foreach ($types as $type) {
+                if ($reason !== 'PortViolation') {
+                    $reason = $type;
+                }
+                $evidence = [
+                    'mappingId' => $item['mappingId'], 'mappingVersion' => $row['mappingVersion'],
+                    'endpointVersion' => $row['endpointVersion'], 'expected' => ['device' => $row['device'],
+                        'address' => $item['externalAddress'], 'port' => $item['externalPort'],
+                        'target' => $item['targetAddress'], 'targetPort' => $item['targetPort']],
+                    'observed' => $rule, 'verified' => false,
+                ];
+                $this->recordEvidence($type, $evidence, $batch);
+            }
         }
         return $reason;
+    }
+
+    private function recordEvidence(string $type, array $evidence, array &$batch): void
+    {
+        $events = &$this->state['incidents'];
+        $events += StateStore::markers($this->lock)['incidents'] ?? [];
+        foreach ($events as $event) {
+            if ($event['reason'] === $type && in_array($evidence, $event['items'], true)) {
+                return;
+            }
+        }
+        $id = $batch[$type] ??= bin2hex(random_bytes(16));
+        $events[$id]['reason'] = $type;
+        $events[$id]['items'][] = $evidence;
     }
 
     /** Only retain proven live pairs. Never require WAN readiness for a withdrawal. */
@@ -642,7 +736,10 @@ final class MappingService
             $local = [];
         }
         $before = $this->state;
-        $keep = [];
+        $batch = $keep = [];
+        if ($tasks === null) {
+            $this->rememberOrphans($pf, $batch);
+        }
         // A matching name cannot establish an exclusive reservation before activation.
         $removeForeign = $tasks === null && $this->state['registerAnchors']
             && !empty($pf['hooks']) && !empty($pf['removable']);
@@ -662,13 +759,15 @@ final class MappingService
                 continue;
             }
             foreach ($this->state['incidents'] as $event) {
-                if ($event['mappingId'] === $row['entry']['mappingId']
-                    && $event['mappingVersion'] === $row['mappingVersion']
-                    && $event['endpointVersion'] === $row['endpointVersion']
-                    && !in_array($row['phase'], ['Stopped', 'Deleting'], true)) {
-                    $row['phase'] = 'Stopped';
-                    $row['reason'] = $event['reason'];
-                    $row['withdraw'] = true;
+                foreach ($event['items'] as $item) {
+                    if ($item['mappingId'] === $row['entry']['mappingId']
+                        && $item['mappingVersion'] === $row['mappingVersion']
+                        && $item['endpointVersion'] === $row['endpointVersion']
+                        && !in_array($row['phase'], ['Stopped', 'Deleting'], true)) {
+                        $row['phase'] = 'Stopped';
+                        $row['reason'] = $event['reason'];
+                        $row['withdraw'] = true;
+                    }
                 }
             }
             if ($row['confirming']) {
@@ -682,7 +781,7 @@ final class MappingService
             $running = $row['phase'] === 'Active' && $row['result'] === 'Succeeded';
             $partial = $running && self::ordinaryMissing($report) && $rules;
             if (($rules && !$partial && !isset($pf['live'][$key])) || (($rules || $running) && $report['conflict'] === 'AdminConflict')) {
-                $incident = $this->incident($row, $rules);
+                $incident = $this->incident($row, $rules, $batch);
                 if (!in_array($row['phase'], ['Deleting', 'Stopped'], true)) {
                     $row['phase'] = 'Stopped';
                     $row['reason'] = $incident ?? ($report['conflict'] === 'AdminConflict' ? 'AdminConflict' : 'VerifyFailed');
@@ -759,7 +858,8 @@ final class MappingService
                             $changes[$key] = self::restriction($row);
                         }
                     }
-                    if ($changes) {
+                    if ($changes || $before['incidents'] !== $this->state['incidents']
+                        || $before['orphans'] !== $this->state['orphans']) {
                         $this->markStops($changes);
                     }
                 }
@@ -795,6 +895,18 @@ final class MappingService
             return null;
         }
         $before = $this->state;
+        if ($tasks === null) {
+            $this->state['orphans'] = [];
+        }
+        foreach ($this->state['incidents'] as &$event) {
+            foreach ($event['items'] as &$evidence) {
+                $key = '@' . $evidence['mappingId'];
+                if (($tasks === null || isset($tasks[$key])) && empty($pf['reports'][$key]['runtime']['rules'])) {
+                    $evidence['verified'] = true;
+                }
+            }
+        }
+        unset($event, $evidence);
         foreach ($this->state['records'] as $key => $row) {
             if ($tasks !== null && !isset($tasks[$key])) {
                 continue;
@@ -830,13 +942,17 @@ final class MappingService
     private static function deviations(array &$row, array $rules): void
     {
         foreach ($rules as $rule) {
-            if ($rule['kind'] !== 'Rdr') {
+            $rdr = $rule['kind'] === 'Rdr';
+            if (!$rdr && (!isset($rule['destination']) || array_filter($rules, static fn($other) =>
+                $other['kind'] === 'Rdr' && $other['translation']['address'] === $rule['destination']
+                && $other['translation']['port'] === $rule['destinationPort']))) {
                 continue;
             }
             $deviation = [
-                'address' => $rule['destination'], 'endpointVersion' => $row['endpointVersion'],
-                'protocol' => 'TCP', 'externalPort' => $rule['destinationPort'],
-                'targetAddress' => $rule['translation']['address'], 'targetPort' => $rule['translation']['port'],
+                'address' => $rdr ? $rule['destination'] : null, 'endpointVersion' => $row['endpointVersion'],
+                'protocol' => 'TCP', 'externalPort' => $rdr ? $rule['destinationPort'] : null,
+                'targetAddress' => $rdr ? $rule['translation']['address'] : $rule['destination'],
+                'targetPort' => $rdr ? $rule['translation']['port'] : $rule['destinationPort'],
                 'withdrawal' => 'Pending',
             ];
             $previous = array_search(array_replace($deviation, ['withdrawal' => 'Verified']), $row['deviations'], true);
@@ -971,6 +1087,9 @@ final class MappingService
         }
         $evidence = $facts && $local !== null && isset($pf['nat']) ? $facts + ['local' => $local, 'nat' => $pf['nat']] : null;
         $available = $evidence ? StaticAllocation::plan($this->state, [], $this->state['records'], $evidence)['open'] : [];
+        if ($pf) {
+            $this->rememberOrphans($pf);
+        }
         $pending = StateStore::markers($this->lock);
         $runtimeKnown = !$pending;
         $mappings = [];
