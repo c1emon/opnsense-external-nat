@@ -57,7 +57,7 @@ final class StaticAllocation
     }
 
     /** Reserve neither persisted quota nor PF here. Never break conflicts by request order. */
-    public static function plan(array $state, array $new, array $prior, ?array $facts, array $early = []): array
+    public static function plan(array $state, array $new, array $prior, ?array $facts, array $early = [], array $restore = []): array
     {
         $occupied = $groups = $denied = $eligible = [];
         foreach ($prior as $row) {
@@ -104,6 +104,15 @@ final class StaticAllocation
         foreach ($state['records'] as $id => $row) {
             if (self::waiting($row, isset($early[$id])) && !self::eligibility($state, $row['entry'], $facts)) {
                 $eligible[$id] = true;
+            }
+        }
+        // A stopped declaration already owns its logical slot and both exclusive keys.
+        foreach ($restore as $id => $entry) {
+            $reason = self::eligibility($state, $entry, $facts);
+            if ($reason === null) {
+                $eligible[$id] = true;
+            } elseif (!in_array($reason, ['NoAddress', 'LinkDown'], true)) {
+                $denied[$id] = $reason;
             }
         }
         ksort($eligible, SORT_STRING);

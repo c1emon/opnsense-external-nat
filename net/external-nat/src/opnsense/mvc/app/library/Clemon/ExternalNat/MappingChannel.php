@@ -7,6 +7,37 @@ use RuntimeException;
 
 final class MappingChannel
 {
+    public static function validateResume(object $request, array $reply): void
+    {
+        $revision = $reply['revision'] ?? null;
+        $protection = $reply['protection'] ?? null;
+        $events = $protection['incidents'] ?? null;
+        $outcome = $reply['outcome'] ?? null;
+        if (($reply['apiVersion'] ?? null) !== 'v1' || ($reply['eventId'] ?? null) !== $request->eventId
+            || !is_string($revision) || !ctype_digit($revision) || (string)(int)$revision !== $revision
+            || $revision < $request->expectedRevision || !in_array($outcome, ['Resolved', 'Rejected', 'Unknown'], true)
+            || !is_bool($protection['complete'] ?? null) || !is_bool($protection['emergencyDisabled'] ?? null)
+            || !is_bool($protection['retiring'] ?? null) || !is_array($events) || !array_is_list($events)
+            || array_key_exists('results', $reply) || array_key_exists('error', $reply)) {
+            throw new RuntimeException('Invalid resume result');
+        }
+        $seen = [];
+        foreach ($events as $event) {
+            if (!MappingRequest::id($event['eventId'] ?? null) || isset($seen[$event['eventId']])
+                || !in_array($event['reason'] ?? null, ['PortViolation', 'IsolationViolation'], true)
+                || !is_array($event['mappingIds'] ?? null) || !array_is_list($event['mappingIds'])
+                || array_filter($event['mappingIds'], static fn($id) => !MappingRequest::id($id))
+                || array_unique($event['mappingIds']) !== $event['mappingIds']) {
+                throw new RuntimeException('Invalid incident');
+            }
+            $seen[$event['eventId']] = true;
+        }
+        if ($outcome === 'Resolved' && (!$protection['complete'] || isset($seen[$request->eventId])
+            || $revision <= $request->expectedRevision)) {
+            throw new RuntimeException('Unconfirmed resolution');
+        }
+    }
+
     public static function request(string $action, string $raw): array
     {
         $nonce = bin2hex(random_bytes(16));
@@ -55,6 +86,14 @@ final class MappingChannel
                 return $result;
             }
             throw new RuntimeException();
+        }
+        if ($action === 'resume') {
+            if (($result['error']['code'] ?? null) === 'RevisionConflict' && !isset($result['outcome'])
+                && ($result['apiVersion'] ?? null) === 'v1' && is_string($result['revision'] ?? null)) {
+                return $result;
+            }
+            self::validateResume(MappingRequest::parse('resume', $raw), $result);
+            return $result;
         }
         if (($result['apiVersion'] ?? null) !== 'v1' || !(is_string($result['revision'] ?? null)
                 || (in_array($action, ['apply', 'check'], true) && array_key_exists('revision', $result) && $result['revision'] === null))

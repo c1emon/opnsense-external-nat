@@ -396,7 +396,7 @@ final class StateStore
     }
 
     /** Called under the operation lock. Keep PF outside this transaction. */
-    public function saveMappings(array $state): array
+    public function saveMappings(array $state, ?string $resolved = null): array
     {
         $db = $this->open(SQLITE3_OPEN_READWRITE);
         try {
@@ -425,7 +425,8 @@ final class StateStore
             if ($current['retiring'] && !$state['retiring']) {
                 throw new RuntimeException('Irreversible retirement');
             }
-            if (array_diff_key($current['incidents'], $state['incidents'])) {
+            $removed = array_keys(array_diff_key($current['incidents'], $state['incidents']));
+            if ($removed !== ($resolved === null ? [] : [$resolved]) || ($resolved !== null && $this->disabling())) {
                 throw new RuntimeException('Cannot remove incidents');
             }
             self::validateOrphans($state['orphans']);

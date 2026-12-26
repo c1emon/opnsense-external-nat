@@ -59,6 +59,8 @@ class StaticAnchor
     public static bool $disabled = false;
     public static bool $disableAfterLoad = false;
     public static bool $disabledOnce = false;
+    public static $onRead;
+    public static array $liveRules = [];
     public static $beforeLoad;
     public static $afterLoad;
     public static bool $foreign = false;
@@ -73,6 +75,9 @@ class StaticAnchor
 
     public static function read(array $records): array
     {
+        if (self::$onRead) {
+            (self::$onRead)();
+        }
         if (self::$modifyAt && --self::$modifyAt === 0) {
             self::$modified = self::$lateRules;
         }
@@ -106,7 +111,7 @@ class StaticAnchor
             $reports[$key] = ['anchorRisk' => false, 'conflict' => DnatConflict::inspect(self::$nat, $row['device'],
                 $entry['externalAddress'], $entry['externalPort']), 'reasons' => [],
                 'runtime' => ['result' => $match ? 'Match' : 'Missing', 'checkedAt' => gmdate('c'),
-                    'rules' => $match ? [['kind' => 'Filter']] : []]];
+                    'rules' => $match ? (self::$liveRules[$key] ?? [['kind' => 'Filter']]) : []]];
         }
         return compact('live', 'reports') + ['hooks' => !self::$missingHooksAt || --self::$missingHooksAt !== 0,
             'complete' => !self::$foreign, 'removable' => self::$foreign, 'foreign' => self::$foreignRules, 'nat' => self::$nat];

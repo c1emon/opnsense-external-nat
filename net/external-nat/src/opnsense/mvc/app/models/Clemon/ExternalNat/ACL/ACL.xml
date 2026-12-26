@@ -13,6 +13,7 @@
         <name>Services: External NAT: Write</name>
         <patterns>
             <pattern>api/external_nat/v1/apply</pattern>
+            <pattern>api/external_nat/v1/resume</pattern>
         </patterns>
     </page-external-nat-write>
     <page-external-nat-settings>

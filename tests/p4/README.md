@@ -22,3 +22,7 @@ done
 ## P4.3
 
 按 [P2 HTTPS](../p2/README.md#https) 在来宾准备仅 root 可读、退出即回收的一次性账户辅助文件。除 read 和 write 外，maintenance 仅 Maintenance、settings 仅 Settings、limited 同时具备 Read、Write、Maintenance、user-config-readonly。先核实本地 WebGUI 证书与来宾身份。运行 php tests/p4/lab43.php。期间会主动回写隔离实例的旧库，务必在实验开始前隔离所有业务网络和其他写入方。
+
+## P4.4
+
+按 P4.3 的 HTTPS 准备运行 php tests/p4/lab44.php。脚本会移除和恢复实验别名，登记并协调解除独立事件。核对原生巡检返回后的 SQLite 和 PF。

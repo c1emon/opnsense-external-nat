@@ -28,18 +28,29 @@ class V1Controller extends ApiControllerBase
 
     public function applyAction(): array
     {
+        return $this->write('apply');
+    }
+
+    public function resumeAction(): array
+    {
+        return $this->write('resume');
+    }
+
+    private function write(string $action): array
+    {
         if (!$this->canWrite()) {
             $this->response->setHeader('Cache-Control', 'no-store');
             $this->response->setStatusCode(403, 'Forbidden');
             return ['apiVersion' => 'v1', 'revision' => null, 'error' => ['code' => 'LocalDenied']];
         }
-        return $this->mapping('apply');
+        return $this->mapping($action);
     }
 
     private function canWrite(): bool
     {
         $acl = new ACL();
         return $acl->isPageAccessible($this->getUserName(), '/api/external_nat/v1/apply')
+            && $acl->isPageAccessible($this->getUserName(), '/api/external_nat/v1/resume')
             && !$acl->hasPrivilege($this->getUserName(), 'user-config-readonly');
     }
 

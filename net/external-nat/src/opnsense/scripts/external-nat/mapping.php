@@ -4,7 +4,7 @@ use Clemon\ExternalNat\MappingRequest;
 use Clemon\ExternalNat\MappingService;
 use Clemon\ExternalNat\StateStore;
 
-if (PHP_SAPI !== 'cli' || $argc !== 3 || !in_array($argv[1], ['observe', 'check', 'apply', 'disable', 'enable', 'cleanup', 'retire'], true)
+if (PHP_SAPI !== 'cli' || $argc !== 3 || !in_array($argv[1], ['observe', 'check', 'apply', 'resume', 'disable', 'enable', 'cleanup', 'retire'], true)
     || !preg_match('/^[0-9a-f]{32}$/D', $argv[2])) {
     exit(1);
 }

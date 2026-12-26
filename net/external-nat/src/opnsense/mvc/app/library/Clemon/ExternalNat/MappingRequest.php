@@ -66,6 +66,10 @@ final class MappingRequest
         }
         self::require(is_string($body->expectedRevision ?? null)
             && preg_match('/^(0|[1-9][0-9]*)$/D', $body->expectedRevision));
+        if ($action === 'resume') {
+            self::require(count((array)$body) === 2 && self::id($body->eventId ?? null));
+            return $body;
+        }
         if ($action === 'enable' || $action === 'retire') {
             self::require($action === 'enable' ? count((array)$body) === 1
                 : count((array)$body) === 2 && ($body->confirmRetire ?? null) === true);
@@ -86,7 +90,7 @@ final class MappingRequest
                 && is_array($body->upsert ?? null) && is_array($body->delete ?? null));
             $items = [];
             foreach ($body->upsert as $op) {
-                self::require(in_array($op->intent ?? null, ['Create', 'Update'], true) && is_object($op->mapping ?? null)
+                self::require(in_array($op->intent ?? null, ['Create', 'Update', 'Restore'], true) && is_object($op->mapping ?? null)
                     && count((array)$op) === 2);
                 $items[] = $op->mapping;
             }

@@ -23,6 +23,7 @@ final class MappingService
     private array $early = [];
     private bool $outage = false;
     private bool $saveFailed = false;
+    private array $residual = [];
     private bool $handlingDrift = false;
 
     public function __construct(private StateStore $store)
@@ -165,17 +166,6 @@ final class MappingService
                     throw $error;
                 }
             }
-            $reappeared = false;
-            foreach ($pf['reports'] as $other => $report) {
-                if ($other !== $key && $report['runtime']['rules'] && !$this->state['records'][$other]['withdraw']) {
-                    $this->state['records'][$other]['withdraw'] = true;
-                    $reappeared = true;
-                }
-            }
-            if ($reappeared) {
-                $this->saveDeclaration();
-                $this->store->promptInspection();
-            }
             if (!$pf['complete']) {
                 throw new RuntimeException('Unclassified rules');
             }
@@ -231,6 +221,94 @@ final class MappingService
             'incidents' => StateStore::publicIncidents($this->state['incidents'] + ($markers['incidents'] ?? []))];
     }
 
+    private function resume(string $eventId): array
+    {
+        $outcome = 'Rejected';
+        $event = $this->state['incidents'][$eventId] ?? null;
+        if ($event && !$this->state['retiring'] && !$this->state['rollbackId']
+            && empty($this->state['policyUnreadable']) && !StateStore::markers($this->lock)) {
+            try {
+                $pf = $this->samplePf();
+                try {
+                    $this->captureIncident($pf, allowKnown: true);
+                } catch (Throwable $error) {
+                    $this->withdraw(null, !StateStore::markers($this->lock));
+                    throw $error;
+                }
+                if ($this->resolved($event, $pf) && !$this->store->disabling()) {
+                    unset($this->state['incidents'][$eventId]);
+                    $outcome = 'Unknown';
+                    $this->state = $this->store->saveMappings($this->state, $eventId);
+                    $outcome = 'Resolved';
+                }
+            } catch (Throwable) {
+                $this->state = $this->store->mappings(true);
+            }
+        }
+        $protection = $this->protection();
+        if ($outcome === 'Resolved' && !$protection['complete']) {
+            $outcome = 'Unknown';
+        }
+        return compact('eventId', 'outcome', 'protection');
+    }
+
+    private function resolved(array $event, array $pf): bool
+    {
+        if ($this->state['orphans'] || !$pf['complete'] || !$pf['hooks']) {
+            return false;
+        }
+        // The complete dedicated inventory excludes residual unassociated rules, even after deletion.
+        foreach ($event['items'] as $item) {
+            if (!$item['verified'] || $this->overlapsResidual($item, $pf)) {
+                return false;
+            }
+            if ($item['mappingId'] === null) {
+                continue;
+            }
+            $key = '@' . $item['mappingId'];
+            $row = $this->state['records'][$key] ?? null;
+            if ($row && ($row['mappingVersion'] !== $item['mappingVersion']
+                || $row['endpointVersion'] !== $item['endpointVersion'] || $row['phase'] !== 'Stopped'
+                || $row['confirming'] || $row['withdraw'] || $row['result'] === 'Pending'
+                || !empty($pf['reports'][$key]['runtime']['rules']))) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private function overlapsResidual(array $item, array $pf): bool
+    {
+        $expected = $item['expected'];
+        $observed = $item['observed'];
+        $target = $observed['translation'] ?? ['address' => $observed['destination'], 'port' => $observed['destinationPort']];
+        foreach ($pf['reports'] as $key => $report) {
+            $row = $this->state['records'][$key];
+            if (isset($pf['live'][$key]) && $row['phase'] === 'Active' && $row['result'] === 'Succeeded'
+                && !$row['withdraw'] && !$row['confirming'] && $report['conflict'] === 'Clear') {
+                continue;
+            }
+            foreach ($report['runtime']['rules'] as $rule) {
+                if (!isset($rule['destination'])) {
+                    return true;
+                }
+                $actual = [$rule['destination'], $rule['destinationPort']];
+                if ($rule['kind'] === 'Rdr') {
+                    if ($actual === [$expected['address'] ?? null, $expected['port'] ?? null]
+                        || $actual === [$observed['destination'], $observed['destinationPort']]) {
+                        return true;
+                    }
+                    $actual = [$rule['translation']['address'], $rule['translation']['port']];
+                }
+                if ($actual === [$expected['target'] ?? null, $expected['targetPort'] ?? null]
+                    || $actual === [$target['address'], $target['port']]) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
     public function acknowledgeRollback(string $revision, string $event): array
     {
         $incident = false;
@@ -251,7 +329,7 @@ final class MappingService
                 $pf = !$this->state['registerAnchors'] && !$this->state['records'] && RuntimeReader::nameAvailable()
                     ? ['reports' => [], 'complete' => true] : $this->samplePf();
                 try {
-                    $this->captureIncident($pf);
+                    $this->captureIncident($pf, detectResidual: false);
                 } catch (Throwable $error) {
                     $incident = true;
                     throw $error;
@@ -293,6 +371,7 @@ final class MappingService
         return $this->store->locked(function ($lock) use ($action, $body) {
             $this->lock = $lock;
             $this->saveFailed = $this->outage = false;
+            $this->residual = [];
             if ($action !== 'rebind') {
                 $this->early = [];
             }
@@ -330,6 +409,7 @@ final class MappingService
                         'check' => $this->check($body->candidates),
                         'observe', 'mappings' => $this->observe($action === 'mappings'),
                         'apply' => $this->apply($body),
+                        'resume' => $this->resume($body->eventId),
                         'rebind' => $this->rebindOnce(),
                         'recover' => $this->recover(),
                         'inspect' => $this->inspect(),
@@ -349,7 +429,12 @@ final class MappingService
                 } catch (Throwable) {
                     $this->blockBatch();
                 }
-                if ($action === 'observe') {
+                if ($action === 'resume' && isset($response['outcome'])) {
+                    $response['protection'] = $this->protection();
+                    if ($response['outcome'] === 'Resolved') {
+                        $response['outcome'] = 'Unknown';
+                    }
+                } elseif ($action === 'observe') {
                     $response = $this->observe(true);
                 } elseif (isset($response['risks'])) {
                     $response['risks'] = $this->risks();
@@ -544,7 +629,7 @@ final class MappingService
         return array_intersect_key($row, array_flip(['mappingVersion', 'endpointVersion', 'phase', 'reason', 'deviations']));
     }
 
-    /** Only a new Create can proceed to admission. Existing identity takes precedence over policy. */
+    /** Only a new Create or a stopped Restore can proceed to admission. Existing identity takes precedence over policy. */
     private function existing(object $op): ?array
     {
         $item = $op->mapping;
@@ -552,7 +637,7 @@ final class MappingService
         $key = '@' . $id;
         $old = $this->state['records'][$key] ?? null;
         if (!$old) {
-            return $op->intent === 'Update' ? $this->result($id, 'Update', 'Rejected', 'NotFound') : null;
+            return $op->intent === 'Create' ? null : $this->result($id, $op->intent, 'Rejected', 'NotFound');
         }
         $entry = $old['entry'];
         $candidate = (array)$item;
@@ -562,6 +647,12 @@ final class MappingService
         }
         if ($old['phase'] === 'Deleting') {
             return $this->result($id, $op->intent, 'Rejected', 'PendingOperation');
+        }
+        if ($op->intent === 'Restore') {
+            if (isset($item->metadata) && $item->metadata !== $metadata) {
+                return $this->result($id, 'Restore', 'Rejected', 'MetadataMismatch');
+            }
+            return $old['phase'] === 'Stopped' ? null : $this->result($id, 'Restore', 'Unchanged');
         }
         if (!isset($item->metadata) || $item->metadata === $metadata) {
             return $this->result($id, $op->intent, 'Unchanged', null);
@@ -776,7 +867,8 @@ final class MappingService
     }
 
     /** Store a positive finding before a later sample can lose it. */
-    private function captureIncident(array $pf, bool $save = true, ?array $tasks = null): void
+    private function captureIncident(array $pf, bool $save = true, ?array $tasks = null, bool $allowKnown = false,
+        bool $detectResidual = true): void
     {
         $before = $this->state;
         $changes = $batch = [];
@@ -784,8 +876,15 @@ final class MappingService
         foreach ($pf['reports'] as $key => $report) {
             $row = $this->state['records'][$key];
             $rules = $report['runtime']['rules'];
-            if (($tasks !== null && !isset($tasks[$key])) || !$rules || isset($pf['live'][$key])
-                || self::ordinaryMissing($report) || $report['runtime']['result'] === 'Unknown') {
+            if (($tasks !== null && !isset($tasks[$key])) || !$rules || $report['runtime']['result'] === 'Unknown') {
+                continue;
+            }
+            if (isset($pf['live'][$key]) || self::ordinaryMissing($report)) {
+                if ($detectResidual && in_array($row['phase'], ['Stopped', 'Deleting'], true)) {
+                    $row['withdraw'] = true;
+                    $changes[$key] = self::restriction($row);
+                    $this->state['records'][$key] = $row;
+                }
                 continue;
             }
             $reason = $this->incident($row, $rules, $batch) ?? 'VerifyFailed';
@@ -802,6 +901,9 @@ final class MappingService
             return;
         }
         if ($before === $this->state) {
+            if ($allowKnown) {
+                return;
+            }
             throw new RuntimeException('Persistent deviation');
         }
         if (!$save) {
@@ -962,6 +1064,9 @@ final class MappingService
         foreach ($pf['reports'] as $key => $report) {
             $row = $this->state['records'][$key];
             $rules = $report['runtime']['rules'];
+            if ($rules && $row['phase'] === 'Stopped') {
+                $this->residual[$key] = true;
+            }
             $localTarget = in_array($row['entry']['targetAddress'], $local, true);
             if ($tasks !== null && !isset($tasks[$key])) {
                 if ($rules) {
@@ -1501,19 +1606,19 @@ final class MappingService
         }
     }
 
-    private function plan(array $new, array $prior): array
+    private function plan(array $new, array $prior, array $restore = []): array
     {
         try {
             $facts = $this->interfaceFacts();
             $facts['local'] = $this->localAddresses();
             $facts['nat'] = $this->read()['nat'];
         } catch (Throwable $error) {
-            if (!$new) {
+            if (!$new && !$restore) {
                 throw $error;
             }
             $facts = null;
         }
-        return StaticAllocation::plan($this->state, $new, $prior, $facts, $this->early);
+        return StaticAllocation::plan($this->state, $new, $prior, $facts, $this->early, $restore);
     }
 
     private static function ordinaryMissing(array $report): bool
@@ -1629,31 +1734,59 @@ final class MappingService
         return ['risks' => $this->risks()];
     }
 
-    private function create(object $item, string $base, array $plan): array
+    private function admit(object $op, string $base, array $plan, array $restore): array
     {
+        $intent = $op->intent;
+        $item = $op->mapping;
         $id = $item->mappingId;
         if ($this->outage || $this->protectedGateway()) {
-            return $this->result($id, 'Create', 'Rejected', 'ExecutionBlocked');
+            return $this->result($id, $intent, 'Rejected', 'ExecutionBlocked');
         }
         $key = '@' . $id;
         if (isset($plan['denied'][$key])) {
-            return $this->result($id, 'Create', 'Rejected', $plan['denied'][$key]);
+            return $this->result($id, $intent, 'Rejected', $plan['denied'][$key]);
+        }
+        if ($intent === 'Restore') {
+            if (!isset($restore[$key]) || isset($this->residual[$key]) || $restore[$key] !== $this->state['records'][$key]['entry']
+                || $this->state['records'][$key]['withdraw'] || $this->risks()) {
+                return $this->result($id, $intent, 'Rejected', 'PendingOperation');
+            }
+            $item = (object)$restore[$key];
         }
         if (empty($item->metadata)) {
             unset($item->metadata);
         }
         if (in_array($item->targetAddress, $this->localAddresses(), true)) {
-            return $this->result($id, 'Create', 'Rejected', 'LocalDenied');
+            return $this->result($id, $intent, 'Rejected', 'LocalDenied');
         }
         try {
-            $device = $this->device([$item->externalAddress]);
+            $wait = null;
+            $facts = $this->interfaceFacts();
+            if (!in_array($item->externalAddress, $facts['addresses'], true)) {
+                if ($intent !== 'Restore') {
+                    return $this->result($id, $intent, 'Rejected', 'EvidenceIncomplete');
+                }
+                $wait = $facts['link'] === 'Down' ? 'LinkDown' : 'NoAddress';
+            }
+            $device = $facts['device'];
+            if (!$this->state['registerAnchors'] || $this->store->snapshot()['revision'] !== $this->state['revision']) {
+                throw new RuntimeException();
+            }
         } catch (Throwable) {
-            return $this->result($id, 'Create', 'Rejected', 'EvidenceIncomplete');
+            return $this->result($id, $intent, 'Rejected', 'EvidenceIncomplete');
         }
-        $pf = $this->read();
+        try {
+            $pf = $this->read();
+        } catch (Throwable) {
+            $this->blockBatch();
+            return $this->result($id, $intent, 'Rejected', 'EvidenceIncomplete');
+        }
+        if ($intent === 'Restore' && !empty($pf['reports'][$key]['runtime']['rules'])) {
+            return $this->result($id, $intent, 'Rejected', 'PendingOperation');
+        }
         $conflict = DnatConflict::inspect($pf['nat'], $device, $item->externalAddress, $item->externalPort);
         if ($conflict !== 'Clear') {
-            return $this->result($id, 'Create', 'Rejected', $conflict === 'AdminConflict' ? $conflict : 'EvidenceIncomplete');
+            return $this->result($id, $intent, 'Rejected', $conflict === 'AdminConflict' ? $conflict : 'EvidenceIncomplete');
         }
         $version = (string)((int)$this->state['revision'] + 1);
         $row = [
@@ -1661,11 +1794,12 @@ final class MappingService
             'phase' => 'Active', 'reason' => null, 'withdraw' => false, 'deviations' => [], 'confirming' => false,
             'endpointVersion' => null, 'device' => null, 'result' => null, 'appliedAt' => null,
         ];
-        if (!isset($plan['open'][$key])) {
-            $row['reason'] = 'CapacityExceeded';
+        if ($wait || !isset($plan['open'][$key])) {
+            $row['phase'] = $wait ? 'Paused' : 'Active';
+            $row['reason'] = $wait ?? 'CapacityExceeded';
             $this->state['records'][$key] = $row;
             $this->saveDeclaration();
-            return $this->result($id, 'Create', 'Accepted', 'CapacityExceeded', ['MappingSaved', 'RevisionAdvanced'], $version);
+            return $this->result($id, $intent, 'Accepted', $row['reason'], ['MappingSaved', 'RevisionAdvanced'], $version);
         }
         $row['endpointVersion'] = $version;
         $row['device'] = $device;
@@ -1683,7 +1817,7 @@ final class MappingService
         if ($this->state['revision'] !== null && ($this->state['records'][$key]['result'] ?? null) === 'Succeeded') {
             $effects[] = 'CommitSaved';
         }
-        return $this->result($id, 'Create', 'Accepted', $success ? null : 'VerifyFailed', $effects, $version);
+        return $this->result($id, $intent, 'Accepted', $success ? null : 'VerifyFailed', $effects, $version);
     }
 
     private function blockBatch(): void
@@ -1701,14 +1835,18 @@ final class MappingService
     {
         $this->priorVersions = array_map(static fn($row) => $row['mappingVersion'], $this->state['records']);
         $prior = $this->state['records'];
-        $results = $new = $versions = [];
+        $results = $new = $restore = $versions = [];
         foreach ($body->upsert as $op) {
             $key = '@' . $op->mapping->mappingId;
             if ($op->intent === 'Create' && !isset($prior[$key])) {
                 $new[$key] = (array)$op->mapping;
+            } elseif ($op->intent === 'Restore' && ($prior[$key]['phase'] ?? null) === 'Stopped'
+                && !$prior[$key]['withdraw'] && !$prior[$key]['confirming'] && $prior[$key]['result'] !== 'Pending'
+                && !$this->existing($op)) {
+                $restore[$key] = $prior[$key]['entry'];
             }
         }
-        $this->followUp = (bool)($new || $body->delete);
+        $this->followUp = (bool)($new || $restore || $body->delete);
         $registered = $verified = false;
         try {
             foreach ($body->delete as $id) {
@@ -1752,7 +1890,7 @@ final class MappingService
                 ? $this->result($id, 'Delete', 'Unknown', 'PendingOperation', $effects)
                 : $this->result($id, 'Delete', 'Deleted', null, $effects);
         }
-        $plan = $new && !$this->blocked ? $this->plan($new, $prior) : [];
+        $plan = ($new || $restore) && !$this->blocked ? $this->plan($new, $prior, $restore) : [];
         foreach ($body->upsert as $op) {
             $item = $op->mapping;
             if ($this->halt || $this->blocked || $this->stopped() || !empty($this->state['policyUnreadable'])) {
@@ -1760,7 +1898,7 @@ final class MappingService
                 continue;
             }
             try {
-                $results[] = $this->existing($op) ?? $this->create($item, $body->expectedRevision, $plan);
+                $results[] = $this->existing($op) ?? $this->admit($op, $body->expectedRevision, $plan, $restore);
             } catch (Throwable) {
                 $this->blockBatch();
                 $results[] = $this->result($item->mappingId, $op->intent, 'Unknown', 'EvidenceIncomplete');
