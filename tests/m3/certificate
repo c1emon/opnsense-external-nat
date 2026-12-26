@@ -1,0 +1,20 @@
+#!/bin/sh
+# Run only after leaving the private serial console at a sh prompt.
+set -eu
+cd /lab
+out=$(mktemp)
+trap 'rm -f "$out"' EXIT
+echo "openssl x509 -in /usr/local/etc/lighttpd_webgui/cert.pem" |
+    nc -U -w 2 console | tr -d '\r' |
+    sed -n '/^-----BEGIN CERTIFICATE-----$/,/^-----END CERTIFICATE-----$/p' > "$out"
+php -r '
+$pem = file_get_contents($argv[1]);
+if (substr_count($pem, "BEGIN CERTIFICATE") !== 1) exit(1);
+$ctx = stream_context_create(["ssl" => ["cafile" => $argv[1], "peer_name" => "OPNsense.internal",
+    "verify_peer" => true, "verify_peer_name" => true, "capture_peer_cert" => true]]);
+$s = stream_socket_client("tls://127.0.0.1:9443", $n, $e, 10, STREAM_CLIENT_CONNECT, $ctx);
+if (!$s) exit(1);
+$peer = stream_context_get_options($s)["ssl"]["peer_certificate"];
+$fp = openssl_x509_fingerprint($peer, "sha256");
+if (!$fp || $fp !== openssl_x509_fingerprint($pem, "sha256")) exit(1);
+echo "Management TLS matches console\n";' "$out"

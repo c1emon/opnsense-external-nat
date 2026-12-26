@@ -1,0 +1,13 @@
+#!/bin/sh
+set -eu
+test "${ENAT_DISPOSABLE_LAB:-}" = 1
+test "$(hostname)" = OPNsense.internal
+ifconfig vtnet1 | grep -q 'ether 52:54:00:00:77:01'
+test "$(sha256 -q /mnt/m2.pkg)" = 1582600436058e8d3a0f05ffd10c5cf48caa3a6d86be0119e82f08f99c81fa4b
+cd /usr/local/etc/rc.syshook.d
+test -x early/50-external-nat
+test -x start/90-external-nat
+test ! -e early/51-m3sample
+test ! -e start/91-m3sample
+install -m 700 /mnt/sample.php early/51-m3sample
+install -m 700 /mnt/sample.php start/91-m3sample

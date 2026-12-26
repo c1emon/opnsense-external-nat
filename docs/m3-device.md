@@ -19,3 +19,9 @@ V1Controller 的 status 快照失败、MappingAction 的 observe 通道异常均
 沿用 [M2 网络](../tests/m2/README.md#m21-可重复环境)。双网关仅规划两个无外联网络命名空间，各自拥有独立磁盘、串口、证书、身份、受限管理转发和 WAN 探针。后续显式接入同一隔离后端段，用独立回程路由区分 WAN，避免两个独立同 IP 后端冒充共享 VIP。管理端仅能访问两台指定 HTTPS，禁止 WAN 互通。暂不创建第二台。
 
 [Controller 路线图](../../external-nat-controller/ROADMAP.md#m3让中断和恢复可验证) 已记录 C4/C5 本地验证。联合阶段另验旧主隔离、真实切主与迟到请求、平台撤权、冻结、Secret 消失后按 UID 接续、VIPReservation、同名重建、共享与跨网关责任、模式切换和退役确认。最后一份责任核清前持续保留端点。插件 revision 无法隔离仍持有效权限的旧主。
+
+## 本地与来宾准备记录
+
+- 2026-12-26，断网 Ubuntu 24.04 容器 PHP 8.3、真实临时 SQLite，37 次回归通过。新增 [reconnect](../tests/local/reconnect.php) 在内存设备上组合端口违规与错误目标，模拟撤销加载失败，重建服务核清。Create、Resume 忽略返回后重读，最后声明删除后事件仍在。旧版本写入拒绝。未模拟传输层或旧主隔离。
+- [设备脚本及步骤](../tests/m3/README.md)。使用本地 Ubuntu 工具容器，手工安装与 Dockerfile 相同的工具，断网实例由 docker cp 构造只读介质。首次 TCG CPU max 在插件安装前出现 ZFS AVX2 panic，销毁后以 qemu64 从原始镜像启动。管理证书按串口校验 TLS。首次静态 WAN 通过串口执行 wan.php 等价配置，随后用 prepare 安装验包、启用并核实 Full、Ready，revision 1 验空，授权到 2。脚本增量通过更换只读介质带入，未更换插件。
+- 有效映射在 revision 5 正常重启，early、start 可见，首次直接比较整条记录和 PF 通过。重建 VNET 前即已恢复原规则对，前后 8443 到 A，8444 及直连 VIP 不通。业务探测限于新连接。

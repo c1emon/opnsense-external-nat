@@ -1,0 +1,38 @@
+#!/usr/bin/perl
+use strict;
+use warnings;
+use IO::Socket::UNIX;
+# Only the dedicated, already authenticated M3 sh. No login or command logging.
+my %actions = map { $_ => "php /mnt/device.php $_" } qw(
+    create live paused stopped empty delete missing orphan wrong port drift restore
+    save pending deleting same failed retried revoke grant event resume busy
+);
+$actions{inspect} = 'configctl -d external-nat inspect';
+$actions{backend} = 'sh /mnt/backend.sh';
+$actions{loss} = 'ifconfig vtnet1 inet 10.40.0.2 -alias';
+$actions{return} = 'ifconfig vtnet1 inet 10.40.0.2/24 alias';
+die "invalid action\n" unless @ARGV && !grep { !exists $actions{$_} } @ARGV;
+my $s = IO::Socket::UNIX->new(Peer => '/lab/console') or die "console unavailable\n";
+for my $action (@ARGV) {
+    alarm 65;
+    my $token = "__m3_$$";
+    print $s "echo $token; ( $actions{$action} ); echo $token\_\$?\r";
+    my $started = 0;
+    while (defined(my $line = <$s>)) {
+        $line =~ s/\r//g;
+        if ($line eq "$token\n") {
+            $started = 1;
+            next;
+        }
+        next unless $started;
+        if ($line =~ /^\Q$token\E_(\d+)$/) {
+            die "$action failed\n" if $1;
+            $started = 2;
+            last;
+        }
+        print $line if $line =~ /^PASS \w+ revision \d+$/;
+        die "$action diagnostic\n" if $line =~ /Fatal error|Warning:|Notice:/;
+    }
+    die "lost console\n" unless $started == 2;
+    print "OK $action\n";
+}

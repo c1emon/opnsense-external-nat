@@ -1,0 +1,58 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")/../.."
+name=enat-m3-067
+image=enat-m3:local
+check() {
+    test "$(docker inspect -f '{{.Config.Labels.enatm3}} {{.HostConfig.NetworkMode}} {{len .Mounts}}' "$name")" = "disposable none 0"
+}
+case "${1:-}" in
+destroy)
+    check
+    docker rm -f "$name"
+    ;;
+start)
+    pkg=net/external-nat/work/pkg/os-external-nat-0.6.7.pkg
+    test "$(shasum -a 256 "$pkg" | cut -d' ' -f1)" = 1582600436058e8d3a0f05ffd10c5cf48caa3a6d86be0119e82f08f99c81fa4b
+    test "$(shasum -a 256 "$2" | cut -d' ' -f1)" = 28d5e2f37e40d87468a924e3006ef10e2ddc6de485b85333d9e3958c84d0cb9d
+    docker run -d --name "$name" --label enatm3=disposable --network none --cap-add NET_ADMIN --device /dev/net/tun -w /lab "$image" sleep infinity
+    check
+    docker exec "$name" mkdir media
+    docker cp "$pkg" "$name":/lab/media/m2.pkg
+    docker cp tests/m2/backend.sh "$name":/lab/media/
+    docker cp tests/m3/probe "$name":/lab/
+    docker cp tests/m3/certificate "$name":/lab/
+    docker cp tests/m3/console "$name":/lab/run
+    docker cp tests/m3/prepare "$name":/lab/media/
+    docker cp tests/m3/wan.php "$name":/lab/media/
+    docker cp tests/m2/wan.json "$name":/lab/media/
+    docker cp tests/p3/lab35.php "$name":/lab/media/
+    docker exec "$name" sh -ec "mkdir media/support media/p3; mv media/lab35.php media/p3/"
+    docker cp tests/m3/device.php "$name":/lab/media/
+    docker cp tests/m3/extra.php "$name":/lab/media/
+    docker cp tests/m3/sample.php "$name":/lab/media/
+    docker cp tests/m3/sample-install "$name":/lab/media/
+    docker cp tests/support/common.php "$name":/lab/media/
+    docker exec "$name" cp media/common.php media/support/
+    docker cp ../external-nat-controller/contracts/gateway/v1/examples "$name":/lab/media/
+    docker cp tests/m2/pf-console "$name":/lab/
+    docker cp "$2" "$name":/lab/nano.bz2
+    docker exec "$name" sh -ec '
+        test -z "$(ip route)"
+        ip tuntap add wan0 mode tap
+        ip addr add 10.40.0.1/24 dev wan0
+        ip link set wan0 up
+        ip route add 10.50.0.0/24 via 10.40.0.2
+        genisoimage -quiet -R -o lab.iso media
+        bunzip2 nano.bz2
+        qemu-system-x86_64 -accel tcg -cpu qemu64 -smp 2 -m 2048 -display none -daemonize \
+          -serial unix:/lab/console,server=on,wait=off -monitor unix:/lab/monitor,server=on,wait=off \
+          -drive file=nano,format=raw,if=virtio -cdrom lab.iso \
+          -netdev user,id=m,restrict=on,net=192.168.1.0/24,hostfwd=tcp:127.0.0.1:9443-192.168.1.1:443 \
+          -device virtio-net-pci,netdev=m,mac=52:54:00:00:77:00,romfile= \
+          -netdev tap,id=w,ifname=wan0,script=no,downscript=no \
+          -device virtio-net-pci,netdev=w,mac=52:54:00:00:77:01,romfile=
+    '
+    ;;
+*) exit 2 ;;
+esac

@@ -1,0 +1,26 @@
+#!/bin/sh
+set -eu
+test "${ENAT_DISPOSABLE_LAB:-}" = 1
+test "$(hostname)" = OPNsense.internal
+test "$(uname -m)" = amd64
+test "$(pkg query %v opnsense)" = 26.7
+test "$(sha256 -q /mnt/m2.pkg)" = 1582600436058e8d3a0f05ffd10c5cf48caa3a6d86be0119e82f08f99c81fa4b
+test ! -e /usr/local/var/external-nat
+if pkg info -e os-external-nat; then exit 1; fi
+ifconfig vtnet1 | grep -q 'ether 52:54:00:00:77:01'
+ifconfig vtnet1 | grep -q 'inet 10.40.0.2 '
+a=/usr/local/opnsense/scripts/external-nat/admin.php
+pkg add /mnt/m2.pkg
+pkg check -s os-external-nat
+php "$a" initialize-new
+php "$a" enable-anchors 0
+configctl filter reload
+php /usr/local/opnsense/scripts/external-nat/inspect.php
+php "$a" inspect-anchors
+php "$a" status | php -r '
+$s=json_decode(stream_get_contents(STDIN),true,32,JSON_THROW_ON_ERROR);
+exit($s["compatibility"]==="Full" && $s["health"]==="Ready" && $s["revision"]==="1"
+    && $s["usage"]===["mappings"=>0,"endpoints"=>0] && $s["protection"]["complete"] ? 0 : 1);'
+php "$a" preflight </mnt/wan.json
+php "$a" commit </mnt/wan.json
+sh /mnt/backend.sh
