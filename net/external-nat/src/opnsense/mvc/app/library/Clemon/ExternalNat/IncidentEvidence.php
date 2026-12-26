@@ -5,6 +5,24 @@ namespace Clemon\ExternalNat;
 /** Classify one PF sample without issuing commands or recording events. */
 final class IncidentEvidence
 {
+    public static function validEndpoint(mixed $ip, mixed $port): bool
+    {
+        return is_string($ip) && filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4)
+            && is_int($port) && $port > 0 && $port <= 65535;
+    }
+
+    /** Only an orphan has a null version. A lone filter has no known ingress tuple. */
+    public static function validDeviation(mixed $item, ?string $version): bool
+    {
+        return is_array($item) && count($item) === 7 && array_key_exists('address', $item)
+            && array_key_exists('externalPort', $item) && array_key_exists('endpointVersion', $item)
+            && $item['endpointVersion'] === $version && ($item['protocol'] ?? null) === StaticProfile::CAPABILITY['protocol']
+            && in_array($item['withdrawal'] ?? null, $version === null ? ['Unknown'] : ['Pending', 'Verified', 'Unknown'], true)
+            && (($item['address'] === null && $item['externalPort'] === null)
+                || self::validEndpoint($item['address'], $item['externalPort']))
+            && self::validEndpoint($item['targetAddress'] ?? null, $item['targetPort'] ?? null);
+    }
+
     public static function foreign(array $pf, array $state, ?string $device, bool $classify): array
     {
         $orphans = $state['orphans'];

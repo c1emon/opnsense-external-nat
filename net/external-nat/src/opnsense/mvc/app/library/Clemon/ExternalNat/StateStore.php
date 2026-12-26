@@ -206,25 +206,13 @@ final class StateStore
             'orphans' => $orphans, 'audit' => $protection['audit'], 'rollbackId' => $protection['rollback_id']];
     }
 
-    private static function endpoint(mixed $ip, mixed $port): bool
-    {
-        return is_string($ip) && filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4)
-            && is_int($port) && $port > 0 && $port <= 65535;
-    }
-
     private static function validateOrphans(array $orphans): void
     {
         if (!array_is_list($orphans)) {
             throw new RuntimeException('Invalid orphan list');
         }
         foreach ($orphans as $item) {
-            if (!is_array($item) || count($item) !== 7 || !array_key_exists('address', $item)
-                || !array_key_exists('externalPort', $item) || !array_key_exists('endpointVersion', $item)
-                || $item['endpointVersion'] !== null || ($item['protocol'] ?? null) !== StaticProfile::CAPABILITY['protocol']
-                || ($item['withdrawal'] ?? null) !== 'Unknown'
-                || (($item['address'] !== null || $item['externalPort'] !== null)
-                    && !self::endpoint($item['address'], $item['externalPort']))
-                || !self::endpoint($item['targetAddress'] ?? null, $item['targetPort'] ?? null)) {
+            if (!IncidentEvidence::validDeviation($item, null)) {
                 throw new RuntimeException('Invalid orphan evidence');
             }
         }
@@ -249,15 +237,15 @@ final class StateStore
                 $associated = MappingRequest::id($item['mappingId'] ?? null)
                     && MappingRecord::version($item['mappingVersion'] ?? null) && MappingRecord::version($item['endpointVersion'] ?? null)
                     && is_string($expected['device'] ?? null)
-                    && self::endpoint($expected['address'] ?? null, $expected['port'] ?? null)
-                    && self::endpoint($expected['target'] ?? null, $expected['targetPort'] ?? null);
+                    && IncidentEvidence::validEndpoint($expected['address'] ?? null, $expected['port'] ?? null)
+                    && IncidentEvidence::validEndpoint($expected['target'] ?? null, $expected['targetPort'] ?? null);
                 if ((!$orphan && !$associated) || ($orphan && (!isset($actual['tag']) || ($item['pass']['tagged'] ?? null) !== $actual['tag']
                         || !array_key_exists('mappingId', $item)
                         || $item['mappingId'] !== null || ($item['mappingVersion'] ?? $item['endpointVersion'] ?? null) !== null))
                     || !is_bool($item['verified'] ?? null) || !is_string($actual['device'] ?? null)
                     || !in_array($actual['kind'] ?? null, ['Rdr', 'Filter'], true)
-                    || !self::endpoint($actual['destination'] ?? null, $actual['destinationPort'] ?? null)
-                    || ($actual['kind'] === 'Rdr' && !self::endpoint(
+                    || !IncidentEvidence::validEndpoint($actual['destination'] ?? null, $actual['destinationPort'] ?? null)
+                    || ($actual['kind'] === 'Rdr' && !IncidentEvidence::validEndpoint(
                         $actual['translation']['address'] ?? null, $actual['translation']['port'] ?? null
                     ))) {
                     throw new RuntimeException('Invalid incident evidence');
@@ -281,6 +269,11 @@ final class StateStore
         $markers = $raw === '' ? [] : json_decode($raw, true, 16, JSON_THROW_ON_ERROR);
         self::validateOrphans($markers['orphans'] ?? []);
         self::publicIncidents($markers['incidents'] ?? []);
+        foreach ($markers as $key => $change) {
+            if (str_starts_with($key, '@')) {
+                MappingRecord::validateDeviations($change);
+            }
+        }
         return $markers;
     }
 

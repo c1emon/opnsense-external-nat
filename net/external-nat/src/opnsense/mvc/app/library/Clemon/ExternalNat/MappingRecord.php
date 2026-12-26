@@ -59,6 +59,20 @@ final class MappingRecord
         return is_string($value) && ctype_digit($value) && (string)(int)$value === $value;
     }
 
+    /** Both a declaration and its pending stop marker can supply deviation evidence. */
+    public static function validateDeviations(array $row): void
+    {
+        if (!is_array($row['deviations'] ?? null) || !array_is_list($row['deviations'])) {
+            throw new RuntimeException('Invalid deviation list');
+        }
+        foreach ($row['deviations'] as $item) {
+            if (!self::version($row['endpointVersion'] ?? null)
+                || !IncidentEvidence::validDeviation($item, $row['endpointVersion'])) {
+                throw new RuntimeException('Invalid deviation');
+            }
+        }
+    }
+
     /** Validate identity and history independently of present authorization and limits. */
     private static function validate(string $key, array $row, array $state): void
     {
@@ -77,19 +91,12 @@ final class MappingRecord
             || (array_key_exists('retry', $row) && (!is_int($row['retry']['failures'] ?? null)
                 || $row['retry']['failures'] < 1 || !is_int($row['retry']['due'] ?? null) || $row['retry']['due'] < 1))
             || ($row['confirming'] && $row['result'] !== 'Succeeded')
-            || !is_bool($row['withdraw'] ?? null) || !is_array($row['deviations'] ?? null)
-            || !array_is_list($row['deviations']) || array_diff_key(self::ATTEMPT, $row)) {
+            || !is_bool($row['withdraw'] ?? null) || array_diff_key(self::ATTEMPT, $row)) {
             throw new RuntimeException('Invalid declaration');
         }
-        foreach ($row['deviations'] as $deviation) {
-            if (!is_array($deviation) || ($deviation['endpointVersion'] ?? null) !== $row['endpointVersion']
-                || !in_array($deviation['withdrawal'] ?? null, ['Pending', 'Verified', 'Unknown'], true)) {
-                throw new RuntimeException('Invalid deviation');
-            }
-        }
+        self::validateDeviations($row);
         if ($row['endpointVersion'] === null) {
-            if (array_filter(array_intersect_key($row, self::ATTEMPT), static fn($v) => $v !== null)
-                || $row['deviations']) {
+            if (array_filter(array_intersect_key($row, self::ATTEMPT), static fn($v) => $v !== null)) {
                 throw new RuntimeException('Unexpected attempt evidence');
             }
             return;
