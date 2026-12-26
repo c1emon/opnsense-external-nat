@@ -248,14 +248,15 @@ final class StateStore
             foreach ($event['items'] as $item) {
                 $expected = $item['expected'] ?? null;
                 $actual = $item['observed'] ?? null;
-                $orphan = $expected === ['requested' => false];
+                $orphan = $event['reason'] === 'PortViolation' ? $expected === ['requested' => false]
+                    : (is_string($expected['device'] ?? null) && count($expected) === 1
+                        && $expected['device'] !== ($actual['device'] ?? null));
                 $associated = MappingRequest::id($item['mappingId'] ?? null)
                     && self::version($item['mappingVersion'] ?? null) && self::version($item['endpointVersion'] ?? null)
                     && is_string($expected['device'] ?? null)
                     && self::endpoint($expected['address'] ?? null, $expected['port'] ?? null)
                     && self::endpoint($expected['target'] ?? null, $expected['targetPort'] ?? null);
-                if ((!$orphan && !$associated) || ($orphan && ($event['reason'] !== 'PortViolation'
-                        || !isset($actual['tag']) || ($item['pass']['tagged'] ?? null) !== $actual['tag']
+                if ((!$orphan && !$associated) || ($orphan && (!isset($actual['tag']) || ($item['pass']['tagged'] ?? null) !== $actual['tag']
                         || !array_key_exists('mappingId', $item)
                         || $item['mappingId'] !== null || ($item['mappingVersion'] ?? $item['endpointVersion'] ?? null) !== null))
                     || !is_bool($item['verified'] ?? null) || !is_string($actual['device'] ?? null)

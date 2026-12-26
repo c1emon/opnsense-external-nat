@@ -125,7 +125,18 @@ class V1Controller extends ApiControllerBase
         if (!$capabilities) {
             return $result + Snapshot::status($snapshot);
         }
-        $result['permissions'] = $this->canWrite() ? ['Read', 'Write'] : ['Read'];
+        $acl = new ACL();
+        $permissions = ['Read'];
+        foreach (['capabilities', 'status', 'interfaces', 'check', 'observe'] as $action) {
+            if (!$acl->isPageAccessible($this->getUserName(), "/api/external_nat/v1/$action")) {
+                $permissions = [];
+                break;
+            }
+        }
+        if ($this->canWrite()) {
+            $permissions[] = 'Write';
+        }
+        $result['permissions'] = $permissions;
         return $result + Snapshot::capabilities($snapshot);
     }
 }

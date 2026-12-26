@@ -25,3 +25,18 @@
 26 个脚本通过。resume 按原事件 ID 和版本核实，注入提交后回读失败及并发停用，按 Unknown 重查。覆盖末项删除、独立事件仍违规、Restore 丢失原址、断链、管理员冲突、逻辑降额、实际额度竞争和失败换版重试。修正三处采样边界的旧规则重现、同次发现新偏差仍恢复、其他独立违规阻断解除和重叠未决风险。两位审查者独立复审通过。
 
 来宾 lab44 在停用下核实原生 HTTPS resume、拒绝无权调用与过期重放，解除开关后使用 stopped-restore 的请求接纳失址等待。恢复原别名后仅触发独立巡检，期间没有受管请求，核对新实际版本、原逻辑版本和实际 PF。重放 Restore 不换版。另在 8445 复现与事件重叠的待撤入口，验清前拒绝解除，核实撤净后通过。
+
+## P4.5 · 0.6.5
+
+27 个本地测试脚本通过，含 P2 和 P3 代表性回归。检查授权损坏时的过期版本及 Unknown、绑定读取失败后的健康降级、停用时初读数据库失败的严重告警、无 ID 错接口规则对、resume 回执缺陷和未验证版本拒绝。结合 emergency-restore、stopped-restore、stopped-resume、incident-save-failure、orphan-filter 等共同样例核对关键行为、版本和副作用。版本和事件 ID 取实际值，孤立放行未能确认外址和端口时返回 null。没有执行全部共同样例的逐字段回放。
+
+三位子 agent 对整体差异和 P4.5 独立静态审查。修正部分读取虚报 Read、失效运行提示仍显示 Ready、授权损坏跳过版本校验、停用初读失败告警和无 ID 跨接口开放漏报。三人复审通过。
+
+| 隔离来宾验证 | 结果 |
+| --- | --- |
+| 资格前置 | 0.6.5 候选包仍为 Unsupported。原生 TLS、ACL、configd、SQLite 和内核 PF 贯通七条 v1 路由。授权前无组合，启用后仅 IPv4、TCP、DNAT、Static，multipleExternalEntries 为空 |
+| 权限 | 原生 ACL 直接核对仅 capabilities、Read 加仅 apply、Read 加 Write 但受 user-config-readonly 限制三类临时账户。分别不声明 Read、不声明 Write、禁止写入。单独 Read 禁写，完整读写权限通过 |
+| 运行 | 核对 limits、usage、接口地址、check、覆盖状态、保护一致性、Ready 和 Degraded、变化提示、400 和 409。确认错误目标撤净并保留，Restore 生效，错误外端口产生事件，删除末项后仍可按 ID 解除，过期请求拒绝 |
+| 最终包 | 原生 HTTPS 在启用授权前后及实验结束复查 Full。重新执行七条路由与正反例后，在同一来宾以零声明、专用 Anchor 已验空为前提，依次重跑 lab44 和 lab43，最终再次验空通过。只接受产品 opnsense 26.7 和 os-external-nat 0.6.5，架构均为 amd64 |
+
+实验包 `net/external-nat/work/pkg/os-external-nat-0.6.5.pkg` 已核对来宾和本地导出摘要，抽查核心服务、状态投影、维护控制器、ACL 及 configd 动作与源码一致。SHA256 `dd16f37399f7b590832586d1a76d13fcfc5fa51f008dab55194f1d8be410b8e5`。仅限实验，未复验端到端业务 TCP 转发、正式 M2/M3、真实网关、升级、卸载或发布资格。

@@ -47,7 +47,9 @@ require "$lib/CanonicalRoute.php";
 require "$lib/MappingAction.php";
 require "$root/controllers/Clemon/ExternalNat/Api/V1Controller.php";
 $api = new Api\V1Controller();
-$snapshot = ['revision' => '3', 'interface' => 'lan', 'authorized' => true, 'registerAnchors' => true,
+$snapshot = ['emergencyDisabled' => false, 'retiring' => false, 'disabling' => false, 'saveFailed' => false,
+    'policyUnreadable' => false, 'pending' => false, 'runtimeKnown' => true, 'incidents' => [],
+    'inspection' => ['ready' => true], 'revision' => '3', 'interface' => 'lan', 'authorized' => true, 'registerAnchors' => true,
     'usage' => ['mappings' => 2, 'endpoints' => 1], 'maxMappings' => 0, 'maxEndpoints' => 0, 'pluginVersion' => 'lab', 'platformVersion' => 'lab'];
 Backend::$data['external-nat snapshot'] = $snapshot;
 $caps = $api->capabilitiesAction();

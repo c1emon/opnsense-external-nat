@@ -49,6 +49,9 @@ for ($round = 0; $round < 2; ++$round) {
         $service->inspectCycle();
     } catch (Throwable) {
         touch($pending);
+        if ($store->disabling()) {
+            syslog(LOG_CRIT, 'External NAT disable still pending. Isolate before reboot.');
+        }
         if (!$round) {
             usleep(500000);
             continue;

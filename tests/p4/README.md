@@ -9,7 +9,7 @@ for t in tests/p21/policy.php tests/p2/unit*.php tests/p3/con*.php tests/p3/[ijr
 done
 ```
 
-每个来宾脚本使用独立、未安装过插件的 OPNsense 26.7 CE Nano amd64 实例。按 [P2](../p2/README.md) 构建安装对应阶段包，全新 SQLite v7，明确启用挂载并手工重载验空，先运行一次 inspect.php。vtnet1 使用 52:54:00:00:77:01，添加 10.40.0.2/24、10.40.0.3/32 两个实验别名。设置 ENAT_DISPOSABLE_LAB=1。脚本会主动改写来宾规则、写入保护记录和清除实验声明，结束后用 admin.php inspect-anchors 验空并销毁实例。
+各阶段从独立、未安装过插件的 OPNsense 26.7 CE Nano amd64 实例开始。P4.5 允许在零声明、事件已清、未退役且已验空的同一来宾上按 lab45、lab44、lab43 顺序复验，历史恢复放在最后。按 [P2](../p2/README.md) 构建安装对应阶段包，全新 SQLite v7，明确启用挂载并手工重载验空，先运行一次 inspect.php。vtnet1 使用 52:54:00:00:77:01，添加 10.40.0.2/24、10.40.0.3/32 两个实验别名。设置 ENAT_DISPOSABLE_LAB=1。脚本会主动改写来宾规则、写入保护记录和清除实验声明，结束后用 admin.php inspect-anchors 验空并销毁实例。
 
 ## P4.1
 
@@ -26,3 +26,9 @@ done
 ## P4.4
 
 按 P4.3 的 HTTPS 准备运行 php tests/p4/lab44.php。脚本会移除和恢复实验别名，登记并协调解除独立事件。核对原生巡检返回后的 SQLite 和 PF。
+
+## P4.5
+
+按 P4.3 的 HTTPS 准备增加 discover（仅 capabilities）和 partial（完整 Read，加仅 apply）。只在来宾的独立测试 ACL 中增加上述两个路径授权，不能修改随包的 ACL。使用原生 ACL 核对这两个账户和 limited 的实际授权，确认 partial 能访问 apply 且无 resume 权限。运行 php tests/p4/lab45.php。候选阶段保留 Unsupported，仅调整脚本中对应的等级断言。在七条路径及故障反例核对完成后，再使用正式的 Full 断言复验确切实验构建。
+
+安装包可在 net/external-nat/work/pkg 下取得。核对来宾 sha256 与导出文件。相同版本的不同构建需独立核实，不能用候选包替代终验包。测试限于隔离网络，临时账户和测试 ACL 随实例销毁。

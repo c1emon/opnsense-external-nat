@@ -4,7 +4,7 @@
 
 首版为 OPNsense 26.7 Community Edition 提供受限的入站映射管理。本文规定插件必须实现的行为，具体支持的补丁版本和能力以隔离验证结果为准。已完成 [M1.4 静态路径隔离实验](m14-validation.md)，尚未发布。
 
-按同级 Controller [统一契约 v1-d2](../../external-nat-controller/docs/gateway-api.md)（`57be50b`）、[业务设计](../../external-nat-controller/docs/gateway-adapter-design.md)及[验收](../../external-nat-controller/docs/acceptance.md)对齐。本文规定目标行为。[P3 实验包](p3-validation.md) 仍为 `Unsupported`，后续目标按路线图分期实现。
+按同级 Controller [统一契约 v1-d2](../../external-nat-controller/docs/gateway-api.md)（`57be50b`）、[业务设计](../../external-nat-controller/docs/gateway-adapter-design.md)及[验收](../../external-nat-controller/docs/acceptance.md)对齐。本文规定目标行为。[P4 实验包](p4-validation.md) 已完成限定平台的静态组合验证，后续范围按路线图分期实现。
 
 P3 只维护已接纳的单入口 Static IPv4 TCP DNAT。[自主运行规则](#p3-自主运行规则)的隔离验证范围见 [P3 集成记录](p3-validation.md)。
 

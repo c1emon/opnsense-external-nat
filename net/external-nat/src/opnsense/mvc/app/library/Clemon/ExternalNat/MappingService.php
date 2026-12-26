@@ -106,7 +106,14 @@ final class MappingService
         return $this->store->locked(function ($lock) use ($action, $body, $force) {
             $this->lock = $lock;
             $this->saveFailed = $this->followUp = $this->halt = $this->blocked = false;
-            $this->state = $this->store->mappings(true);
+            try {
+                $this->state = $this->store->mappings(true);
+            } catch (Throwable $error) {
+                if ($action === 'disable' || $this->store->disabling()) {
+                    syslog(LOG_CRIT, 'External NAT disable cannot confirm storage. Isolate before reboot.');
+                }
+                throw $error;
+            }
             $pending = $this->store->disabling();
             $this->handoff($force);
             if ($action !== 'disable' && ($pending || $body->expectedRevision !== $this->state['revision'])) {
@@ -378,7 +385,7 @@ final class MappingService
             $this->followUp = in_array($action, ['observe', 'inspect'], true);
             $this->missing = $this->halt = $this->blocked = false;
             try {
-                $this->state = $this->store->mappings($action !== 'check');
+                $this->state = $this->store->mappings(true);
             } catch (Throwable $error) {
                 if ($action !== 'check') {
                     throw $error;
@@ -678,6 +685,10 @@ final class MappingService
             $local = null;
         }
         foreach ($items as $item) {
+            if (!empty($this->state['policyUnreadable'])) {
+                $results[] = ['mappingId' => $item->mappingId, 'decision' => 'Unknown', 'reason' => 'PolicyUnreadable'];
+                continue;
+            }
             $reason = StaticPolicy::denial($item, $this->state);
             if (!$reason && $local === null) {
                 $reason = 'EvidenceIncomplete';
@@ -937,14 +948,22 @@ final class MappingService
     private function rememberOrphans(array $pf, ?array &$batch = null): bool
     {
         $before = $this->state['orphans'];
+        $device = $batch !== null && !empty($pf['foreign']) ? $this->binding() : null;
         foreach ($pf['foreign'] ?? [] as $rule) {
             $rdr = $rule['kind'] === 'Rdr';
             if ($batch !== null && $rdr && $this->state['registerAnchors'] && $pf['hooks']) {
-                foreach ($this->unauthorizedPairs($rule, $pf['foreign']) as $pass) {
-                    $this->recordEvidence('PortViolation', [
-                        'mappingId' => null, 'mappingVersion' => null, 'endpointVersion' => null,
-                        'expected' => ['requested' => false], 'observed' => $rule, 'pass' => $pass, 'verified' => false,
-                    ], $batch);
+                $requested = array_filter($this->state['records'], static fn($row) =>
+                    $row['entry']['externalPort'] === $rule['destinationPort']
+                    && $row['entry']['externalAddress'] === $rule['destination']);
+                foreach ($this->matchingPasses($rule, $pf['foreign']) as $pass) {
+                    $pair = ['mappingId' => null, 'mappingVersion' => null, 'endpointVersion' => null,
+                        'observed' => $rule, 'pass' => $pass, 'verified' => false];
+                    if (!$requested) {
+                        $this->recordEvidence('PortViolation', $pair + ['expected' => ['requested' => false]], $batch);
+                    }
+                    if ($device !== null && $rule['device'] !== $device) {
+                        $this->recordEvidence('IsolationViolation', $pair + ['expected' => ['device' => $device]], $batch);
+                    }
                 }
             }
             $item = ['address' => $rdr ? $rule['destination'] : null, 'endpointVersion' => null,
@@ -959,14 +978,8 @@ final class MappingService
         return $batch || $before !== $this->state['orphans'];
     }
 
-    private function unauthorizedPairs(array $rdr, array $rules): iterable
+    private function matchingPasses(array $rdr, array $rules): iterable
     {
-        foreach ($this->state['records'] as $row) {
-            if ($row['entry']['externalPort'] === $rdr['destinationPort']
-                && $row['entry']['externalAddress'] === $rdr['destination']) {
-                return;
-            }
-        }
         foreach ($rules as $pass) {
             if ($pass['kind'] === 'Filter' && isset($rdr['tag']) && $rdr['tag'] === $pass['tagged']
                 && $pass['device'] === $rdr['device'] && $pass['quick']

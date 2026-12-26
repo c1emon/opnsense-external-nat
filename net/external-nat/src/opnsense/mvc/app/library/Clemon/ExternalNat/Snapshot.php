@@ -17,6 +17,9 @@ final class Snapshot
             'interface' => $state['interface'], 'authorized' => in_array(true, array_column($state['rules'], 'enabled'), true),
             'usage' => StaticAllocation::usage($state['records']),
             'incidents' => StateStore::publicIncidents($state['incidents'] + ($pending['incidents'] ?? [])),
+            'runtimeKnown' => isset($hint['pf'], $hint['binding'], $hint['local'], $hint['device'], $hint['runtime']),
+            'pending' => (bool)$state['orphans'] || (bool)array_filter($state['records'],
+                static fn($row) => $row['withdraw'] || $row['confirming'] || $row['result'] === 'Pending'),
             'policyUnreadable' => !empty($state['policyUnreadable']),
             'saveFailed' => (bool)$pending, 'disabling' => $disabling,
             'emergencyDisabled' => $state['emergencyDisabled'], 'retiring' => $state['retiring'],
@@ -29,6 +32,7 @@ final class Snapshot
             $data['retries'] = array_values(array_map(static fn($row) => ['mappingId' => $row['entry']['mappingId']] + $row['retry'],
                 array_filter($state['records'], static fn($row) => isset($row['retry']))));
         }
+        $data['verifiedBuild'] = true;
         foreach (['core' => 'platformVersion', 'external-nat' => 'pluginVersion'] as $product => $field) {
             $raw = @file_get_contents('/usr/local/opnsense/version/' . $product);
             $info = json_decode($raw, true, 32, JSON_THROW_ON_ERROR);
@@ -36,6 +40,9 @@ final class Snapshot
                 throw new \RuntimeException('Missing product version');
             }
             $data[$field] = $info['product_version'];
+            $expected = $product === 'core' ? 'opnsense' : 'os-external-nat';
+            $data['verifiedBuild'] = $data['verifiedBuild'] && ($info['product_id'] ?? null) === $expected
+                && ($info['product_arch'] ?? null) === 'amd64';
         }
         return $data;
     }
@@ -52,8 +59,9 @@ final class Snapshot
     {
         return [
             'pluginVersion' => $data['pluginVersion'], 'platformVersion' => $data['platformVersion'],
-            'compatibility' => 'Unsupported',
-            'profiles' => !$data['authorized'] ? [] : [[
+            'compatibility' => ($data['verifiedBuild'] ?? false) === true && $data['platformVersion'] === '26.7'
+                && $data['pluginVersion'] === '0.6.5' ? 'Full' : 'Unsupported',
+            'profiles' => !$data['authorized'] || !$data['registerAnchors'] ? [] : [[
                 'family' => 'IPv4', 'mode' => 'DNAT', 'protocol' => 'TCP',
                 'addressType' => 'Static', 'multipleExternalEntries' => [],
             ]],
@@ -62,13 +70,18 @@ final class Snapshot
 
     public static function status(array $data): array
     {
+        $complete = isset($data['emergencyDisabled'], $data['retiring'])
+            && empty($data['saveFailed']) && empty($data['disabling']);
+        $degraded = !empty($data['policyUnreadable']) || !empty($data['saveFailed']) || !empty($data['incidents'])
+            || !empty($data['rollbackId']) || !empty($data['disabling']) || !empty($data['retiring'])
+            || !empty($data['emergencyDisabled']) || !empty($data['pending']) || !empty($data['inspection']['failure']);
+        $ready = !empty($data['changeToken']) && $complete && !empty($data['inspection']['ready']) && !empty($data['runtimeKnown'])
+            && !empty($data['registerAnchors']);
         return [
-            'changeToken' => $data['changeToken'] ?? null, 'health' => !empty($data['policyUnreadable']) || !empty($data['saveFailed']) || !empty($data['incidents'])
-                || !empty($data['rollbackId']) || !empty($data['disabling']) || !empty($data['retiring'])
-                || !empty($data['emergencyDisabled']) ? 'Degraded' : 'Unknown',
+            'changeToken' => $data['changeToken'] ?? null,
+            'health' => $degraded ? 'Degraded' : ($ready ? 'Ready' : 'Unknown'),
             'usage' => $data['usage'],
-            'protection' => ['complete' => isset($data['emergencyDisabled'], $data['retiring'])
-                && empty($data['saveFailed']) && empty($data['disabling']),
+            'protection' => ['complete' => $complete,
                 'emergencyDisabled' => $data['emergencyDisabled'] ?? null, 'retiring' => $data['retiring'] ?? null,
                 'incidents' => $data['incidents'] ?? []],
         ];
@@ -92,7 +105,12 @@ final class Snapshot
             || !is_int($data['usage']['mappings'] ?? null) || $data['usage']['mappings'] < 0
             || !is_int($data['usage']['endpoints'] ?? null) || $data['usage']['endpoints'] < 0
             || count($data['usage']) !== 2
-            || !is_bool($data['registerAnchors'] ?? null)
+            || !is_bool($data['registerAnchors'] ?? null) || !is_bool($data['emergencyDisabled'] ?? null)
+            || !is_bool($data['retiring'] ?? null) || !is_bool($data['disabling'] ?? null)
+            || !is_bool($data['saveFailed'] ?? null) || !is_bool($data['policyUnreadable'] ?? null)
+            || !is_bool($data['pending'] ?? null) || !is_bool($data['runtimeKnown'] ?? null)
+            || !is_array($data['incidents'] ?? null) || !array_is_list($data['incidents'])
+            || !is_array($data['inspection'] ?? null)
             || !is_string($data['interface'] ?? null) || !is_bool($data['authorized'] ?? null)
             || !is_string($data['pluginVersion'] ?? null) || $data['pluginVersion'] === ''
             || !is_string($data['platformVersion'] ?? null) || $data['platformVersion'] === ''
