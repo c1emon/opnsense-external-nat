@@ -56,3 +56,8 @@ php /mnt/wan.php && ifconfig vtnet1 inet 10.40.0.2/24 && sh /mnt/prepare
 - ./run revoke grant 保持停止，再 ./run restore live。./run busy 在持锁期间检查快照和 observe 拒绝。事件用错端口单独注入。resume 丢弃第一次返回，重读后验证旧版本和已消失 ID。
 - 最终有声明才 ./run delete。执行 ./run empty、./pf-console empty、./probe closed，再从来宾用 admin.php status 和 mappings 核实健康、占用、风险、事件与覆盖。需要中断试验时在验空后运行 php /mnt/p3/lab35.php，结束再验空。不可逆退役仅在最后的专用轮次执行。
 - 来宾关机后在宿主运行 `tests/m3/lab destroy`。故障中止、不能核清时直接销毁隔离容器，记录未验空。不会删除源包、镜像或其他容器。
+
+## 诊断补充
+
+- Pending 和 Deleting 重启前按上文启用采样。重启后用 `php /mnt/check-boot.php` 比对原状态及启动结算。另核对两份原始采样中 rules 均为 0，不能以 null 代替。若恢复过快，以启动采样与当前状态分别记录，不倒推中间状态。正常巡检在 /var/cron/tabs/root 每分钟触发一次。
+- 503 专项在验空后按 [P2 HTTPS](../p2/README.md#https) 准备来宾私有、退出回收的 read 账户提供器。运行 `php /mnt/m3/contention.php`，仅对本机证书校验通过的 HTTPS 执行读取，检查独占锁前、中、后响应。结束单独确认账户已回收。不要把辅助文件、口令或认证对放入介质或仓库。

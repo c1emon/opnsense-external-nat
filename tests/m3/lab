@@ -30,7 +30,11 @@ start)
     docker exec "$name" sh -ec "mkdir media/support media/p3; mv media/lab35.php media/p3/"
     docker cp tests/m3/device.php "$name":/lab/media/
     docker cp tests/m3/extra.php "$name":/lab/media/
+    docker exec "$name" mkdir media/m3 media/p4
+    docker cp tests/m3/contention.php "$name":/lab/media/m3/
+    docker cp tests/p4/https.php "$name":/lab/media/p4/
     docker cp tests/m3/sample.php "$name":/lab/media/
+    docker cp tests/m3/check-boot.php "$name":/lab/media/
     docker cp tests/m3/sample-install "$name":/lab/media/
     docker cp tests/support/common.php "$name":/lab/media/
     docker exec "$name" cp media/common.php media/support/

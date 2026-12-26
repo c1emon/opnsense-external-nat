@@ -38,3 +38,9 @@ V1Controller 的 status 快照失败、MappingAction 的 observe 通道异常均
 | Deleting | early 采到 25、Deleting，start 到 27、原记录消失。两次均零规则，登录后直接验空、独立串口验空，重建后端仍无新连接 |
 
 故障状态通过持锁写实验库注入，不是运行代码制造的自然故障。采样只能说明观察时点，不能证明整个启动期间无瞬时开放。无后端时仅凭 WAN 不通也不能证明 PF 为空。
+
+## 并发读取
+
+- 在 27 验空后，用只具 Read 的临时账户通过原生回环 HTTPS 跑 [contention](../tests/m3/contention.php)。正常 status、observe 为 200。持有同一 StateStore 独占锁期间，两个独立 configd 请求分别返回 503、revision null、EvidenceIncomplete。释放后均恢复 200，整库逻辑状态不变，退出后独立确认用户已回收。未改锁策略，未增加写重试。
+- 状态快照和 observe 的后端操作会竞争同一个非阻塞锁。另有超时、通道异常等路径。此实验确认一种充分原因，未证明 M2 的每次 503 都由锁竞争引起。
+- [unit45](../tests/p4/unit45.php) 另用设备替身复核绑定读取短暂失败，得到 runtime 覆盖不完整、health Unknown、提示失效，下次完整观察恢复 Ready。Controller 同版探测会将这种证据判为 ProtectionUnknown。该判定不等于 HTTP 503，也不代表零占用。未复现 M2 首次探测的精确时序。联调要记录每次状态与观察版本、health、覆盖、保护和风险范围，保持责任，证据不足时禁止写入与释放。
