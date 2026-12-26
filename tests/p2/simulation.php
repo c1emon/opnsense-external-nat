@@ -59,6 +59,8 @@ class StaticAnchor
     public static bool $disabled = false;
     public static bool $disableAfterLoad = false;
     public static bool $disabledOnce = false;
+    public static $beforeLoad;
+    public static $afterLoad;
     public static bool $foreign = false;
     public static array $foreignRules = [];
     public static int $missingHooksAt = 0;
@@ -110,11 +112,18 @@ class StaticAnchor
             'complete' => !self::$foreign, 'removable' => self::$foreign, 'foreign' => self::$foreignRules, 'nat' => self::$nat];
     }
 
-    public static function load(array $records, $lock, ?bool &$executed = null): void
+    public static function load(array $records, $lock, ?bool &$executed = null, ?callable $stop = null): void
     {
         if (self::$preflightFailure) {
             $executed = false;
             throw new \RuntimeException('Preflight unavailable');
+        }
+        if (self::$beforeLoad) {
+            (self::$beforeLoad)();
+            self::$beforeLoad = null;
+        }
+        if ($stop && $stop()) {
+            throw new \RuntimeException('Disable pending');
         }
         $executed = true;
         verify(is_resource($lock));
@@ -133,6 +142,10 @@ class StaticAnchor
             self::$natAfterLoad = null;
         }
         self::$live = array_map(fn($row) => $row['endpointVersion'], $records);
+        if (self::$afterLoad) {
+            (self::$afterLoad)();
+            self::$afterLoad = null;
+        }
     }
 }
 

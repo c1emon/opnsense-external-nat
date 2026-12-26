@@ -22,6 +22,7 @@ final class MappingService
     private bool $missing = false;
     private array $early = [];
     private bool $outage = false;
+    private bool $saveFailed = false;
     private bool $handlingDrift = false;
 
     public function __construct(private StateStore $store)
@@ -34,7 +35,139 @@ final class MappingService
         if ($signal && $signal !== $this->state['audit']) {
             $this->recoverStop(true, $signal);
         }
-        return $this->state['incidents'] || $this->state['rollbackId'] || empty($this->store->hint->get()['ready']);
+        return !empty($this->state['policyUnreadable']) || $this->stopped() || $this->state['incidents'] || $this->state['rollbackId'] || empty($this->store->hint->get()['ready']);
+    }
+
+    private function stopped(): bool
+    {
+        return $this->state['emergencyDisabled'] || $this->state['retiring'] || $this->store->disabling();
+    }
+
+    private function stopAll(string $flag): void
+    {
+        $this->state[$flag] = true;
+        foreach ($this->state['records'] as &$row) {
+            if (!in_array($row['phase'], ['Stopped', 'Deleting'], true)) {
+                $row['phase'] = 'Stopped';
+                $row['reason'] = 'RecoveryBlocked';
+            }
+            $row['withdraw'] = $row['endpointVersion'] !== null;
+        }
+        unset($row);
+        $plan = $this->state;
+        try {
+            $this->saveDeclaration();
+        } catch (Throwable $error) {
+            $this->saveFailed = true;
+            syslog(LOG_CRIT, 'External NAT stop not confirmed. Isolate immediately.');
+            if ($flag === 'emergencyDisabled') {
+                $this->state = $plan;
+                $this->withdraw(null, false);
+            }
+            throw $error;
+        }
+        if ($flag === 'emergencyDisabled') {
+            $this->store->consumeDisable();
+        }
+        try {
+            $this->withdraw();
+        } catch (Throwable) {
+            $this->blockBatch();
+        }
+    }
+
+    private function handoff(bool $force = false): void
+    {
+        try {
+            $this->recoverStop();
+        } catch (Throwable $error) {
+            if ($force || $this->store->disabling()) {
+                foreach ($this->state['records'] as &$row) {
+                    $row['withdraw'] = true;
+                }
+                unset($row);
+                $this->withdraw(null, false);
+            }
+            throw $error;
+        }
+        if ($force || $this->store->disabling()) {
+            $this->stopAll('emergencyDisabled');
+        }
+    }
+
+    public function maintenance(string $action, string $raw): array
+    {
+        if (!in_array($action, ['disable', 'enable', 'retire'], true)) {
+            throw new \InvalidArgumentException();
+        }
+        $body = MappingRequest::parse($action, $raw);
+        $force = $action === 'disable' && !$this->store->requestDisable();
+        return $this->store->locked(function ($lock) use ($action, $body, $force) {
+            $this->lock = $lock;
+            $this->saveFailed = $this->followUp = $this->halt = $this->blocked = false;
+            $this->state = $this->store->mappings(true);
+            $pending = $this->store->disabling();
+            $this->handoff($force);
+            if ($action !== 'disable' && ($pending || $body->expectedRevision !== $this->state['revision'])) {
+                throw new \DomainException('RevisionConflict');
+            }
+            if ($action === 'retire') {
+                $this->stopAll('retiring');
+            } elseif ($action === 'enable') {
+                try {
+                    $this->enable();
+                } finally {
+                    if ($this->store->disabling()) {
+                        $this->handoff();
+                        throw new \DomainException('RevisionConflict');
+                    }
+                }
+            }
+            if ($this->store->disabling()) {
+                $this->handoff();
+                if ($action === 'enable') {
+                    throw new \DomainException('RevisionConflict');
+                }
+            }
+            return ['revision' => $this->state['revision'],
+                'accepted' => $this->state['revision'] === null ? null : match ($action) {
+                    'disable' => $this->state['emergencyDisabled'],
+                    'enable' => !$this->state['emergencyDisabled'],
+                    'retire' => $this->state['retiring'],
+                }, 'protection' => $this->protection(), 'risks' => $this->risks()];
+        });
+    }
+
+    private function enable(): void
+    {
+        if (!$this->state['emergencyDisabled'] || $this->risks()
+            || array_filter($this->state['records'], static fn($row) =>
+                !in_array($row['phase'], ['Stopped', 'Deleting'], true))) {
+            throw new \DomainException('PendingOperation');
+        }
+        $pf = $this->samplePf(true);
+        try {
+            $this->captureIncident($pf);
+        } catch (Throwable) {
+            $this->store->promptInspection();
+            throw new \DomainException('PendingOperation');
+        }
+        if (!$pf['complete'] || array_filter($pf['reports'], static fn($r) => $r['runtime']['rules'])
+            || $this->store->disabling()) {
+            throw new \DomainException('PendingOperation');
+        }
+        $this->state['emergencyDisabled'] = false;
+        $this->saveDeclaration();
+    }
+
+    private function protection(): array
+    {
+        $markers = StateStore::markers($this->lock);
+        $known = $this->state['revision'] !== null;
+        return ['complete' => $known && !$markers && !$this->store->disabling(),
+            'emergencyDisabled' => $known ? $this->state['emergencyDisabled'] : null,
+            'retiring' => $known ? $this->state['retiring'] : null,
+            'incidents' => StateStore::publicIncidents($this->state['incidents'] + ($markers['incidents'] ?? []))];
     }
 
     public function acknowledgeRollback(string $revision, string $event): array
@@ -98,14 +231,14 @@ final class MappingService
     {
         return $this->store->locked(function ($lock) use ($action, $body) {
             $this->lock = $lock;
-            $this->outage = false;
+            $this->saveFailed = $this->outage = false;
             if ($action !== 'rebind') {
                 $this->early = [];
             }
             $this->followUp = in_array($action, ['observe', 'inspect'], true);
             $this->missing = $this->halt = $this->blocked = false;
             try {
-                $this->state = $this->store->mappings();
+                $this->state = $this->store->mappings($action !== 'check');
             } catch (Throwable $error) {
                 if ($action !== 'check') {
                     throw $error;
@@ -118,27 +251,48 @@ final class MappingService
                 $this->blocked = stream_get_contents($lock, 1, 0) !== '';
             } elseif ($action !== 'check') {
                 try {
-                    $this->recoverStop();
+                    $this->handoff();
                 } catch (Throwable $error) {
                     if ($action !== 'observe') {
                         throw $error;
                     }
                     $this->blocked = true;
-                    $this->state = $this->store->mappings();
+                    $this->state = $this->store->mappings(true);
                     return ['apiVersion' => 'v1', 'revision' => $this->state['revision']] + $this->observe(true);
                 }
             }
             if (isset($body->expectedRevision) && $body->expectedRevision !== $this->state['revision']) {
                 $response = ['error' => ['code' => 'RevisionConflict']];
             } else {
-                $response = match ($action) {
-                    'check' => $this->check($body->candidates),
-                    'observe', 'mappings' => $this->observe($action === 'mappings'),
-                    'apply' => $this->apply($body),
-                    'rebind' => $this->rebindOnce(),
-                    'recover' => $this->recover(),
-                    'inspect' => $this->inspect(),
-                };
+                try {
+                    $response = match ($action) {
+                        'check' => $this->check($body->candidates),
+                        'observe', 'mappings' => $this->observe($action === 'mappings'),
+                        'apply' => $this->apply($body),
+                        'rebind' => $this->rebindOnce(),
+                        'recover' => $this->recover(),
+                        'inspect' => $this->inspect(),
+                    };
+                } catch (Throwable $error) {
+                    if (!in_array($action, ['check', 'mappings'], true) && $this->store->disabling()) {
+                        $this->state = $this->store->mappings(true);
+                        $this->handoff();
+                    }
+                    throw $error;
+                }
+            }
+            if (!in_array($action, ['check', 'mappings'], true) && $this->store->disabling()) {
+                try {
+                    $this->state = $this->store->mappings(true);
+                    $this->handoff();
+                } catch (Throwable) {
+                    $this->blockBatch();
+                }
+                if ($action === 'observe') {
+                    $response = $this->observe(true);
+                } elseif (isset($response['risks'])) {
+                    $response['risks'] = $this->risks();
+                }
             }
             return ['apiVersion' => 'v1', 'revision' => $this->state['revision']] + $response;
         });
@@ -151,17 +305,14 @@ final class MappingService
             $this->lock = $lock;
             $this->missing = $this->followUp = $this->halt = $this->blocked = false;
             $this->state = $this->store->mappings();
+            if (!$preview) {
+                $this->handoff();
+            }
             if ($config['revision'] !== $this->state['revision']) {
                 throw new \DomainException('Stale revision');
             }
             if ($this->state['records'] && $config['interface'] !== $this->state['interface']) {
                 throw new \DomainException('Clear declarations before changing interface');
-            }
-            if (!$preview) {
-                $this->recoverStop();
-                if ($config['revision'] !== $this->state['revision']) {
-                    throw new \DomainException('Revision advanced during recovery');
-                }
             }
             $raised = $config['maxEndpoints'] > $this->state['maxEndpoints']
                 || $config['maxMappings'] > $this->state['maxMappings'];
@@ -196,7 +347,7 @@ final class MappingService
         return $this->store->locked(function ($lock) {
             $this->lock = $lock;
             $this->followUp = $this->halt = $this->blocked = false;
-            $this->state = $this->store->mappings();
+            $this->state = $this->store->mappings(true);
             $this->recoverStop(true, retry: true);
             return $this->finishWithdrawals(true);
         });
@@ -399,6 +550,9 @@ final class MappingService
             }
         }
         $risks = $ids ? [['scope' => 'Mappings', 'mappingIds' => $ids, 'reason' => 'PendingOperation', 'deviations' => []]] : [];
+        if (!empty($this->state['policyUnreadable'])) {
+            $risks[] = ['scope' => 'Gateway', 'mappingIds' => [], 'reason' => 'EvidenceIncomplete', 'deviations' => []];
+        }
         $orphans = $this->state['orphans'];
         foreach (StateStore::markers($this->lock)['orphans'] ?? [] as $orphan) {
             if (!in_array($orphan, $orphans, true)) {
@@ -409,7 +563,10 @@ final class MappingService
             $risks[] = ['scope' => 'Gateway', 'mappingIds' => [], 'reason' => 'EvidenceIncomplete',
                 'deviations' => $orphans];
         }
-        if (StateStore::markers($this->lock)) {
+        if ($this->store->disabling()) {
+            $risks[] = ['scope' => 'Gateway', 'mappingIds' => [], 'reason' => 'PendingOperation', 'deviations' => []];
+        }
+        if ($this->saveFailed || StateStore::markers($this->lock)) {
             $risks[] = ['scope' => 'Gateway', 'mappingIds' => [], 'reason' => 'SaveFailed', 'deviations' => []];
         }
         if ($this->blocked) {
@@ -751,7 +908,8 @@ final class MappingService
             if ($tasks !== null && !isset($tasks[$key])) {
                 if ($rules) {
                     if ($localTarget || !isset($pf['live'][$key]) || $row['phase'] !== 'Active' || $row['result'] !== 'Succeeded'
-                        || $report['conflict'] === 'AdminConflict' || StaticPolicy::denial((object)$row['entry'], $this->state)) {
+                        || $report['conflict'] === 'AdminConflict'
+                        || (empty($this->state['policyUnreadable']) && StaticPolicy::denial((object)$row['entry'], $this->state))) {
                         throw new RuntimeException('Unsafe unrelated rule');
                     }
                     $keep[$key] = $row;
@@ -1064,7 +1222,7 @@ final class MappingService
                 }
             } catch (Throwable) {
                 $this->blocked = true;
-                $this->state = $this->store->mappings();
+                $this->state = $this->store->mappings(true);
             }
         }
         try {
@@ -1074,13 +1232,13 @@ final class MappingService
                     $this->captureIncident($pf);
                 } catch (Throwable) {
                     $this->withdraw(null, !StateStore::markers($this->lock));
-                    $this->state = $this->store->mappings();
+                    $this->state = $this->store->mappings(true);
                     $pf = $this->samplePf();
                 }
             }
         } catch (Throwable) {
             $this->blocked = true;
-            $this->state = $this->store->mappings();
+            $this->state = $this->store->mappings(true);
         }
         if ($facts && $this->binding() !== $facts['device']) {
             $facts = null;
@@ -1091,7 +1249,7 @@ final class MappingService
             $this->rememberOrphans($pf);
         }
         $pending = StateStore::markers($this->lock);
-        $runtimeKnown = !$pending;
+        $runtimeKnown = !$pending && !$this->store->disabling();
         $mappings = [];
         foreach ($this->state['records'] as $key => $row) {
             $localTarget = in_array($row['entry']['targetAddress'], $local ?? [], true);
@@ -1154,8 +1312,7 @@ final class MappingService
         $complete = !$this->blocked && ($pf['complete'] ?? false);
         $view = [
             'changeToken' => null, 'mappings' => $mappings, 'risks' => $this->risks(),
-            'protection' => ['complete' => false, 'emergencyDisabled' => null, 'retiring' => null,
-                'incidents' => StateStore::publicIncidents($this->state['incidents'] + ($pending['incidents'] ?? []))],
+            'protection' => $this->protection(),
             'coverage' => ['declarations' => true, 'runtime' => $complete && $runtimeKnown,
                 'risks' => $complete, 'reasons' => $complete && $runtimeKnown ? [] : ['EvidenceIncomplete']],
         ];
@@ -1168,7 +1325,7 @@ final class MappingService
         unset($mapping, $endpoint);
         unset($facts['observedAt'], $facts['local']);
         $view['changeToken'] = $this->store->hint->sample($this->state['revision'], 'runtime',
-            $complete && $runtimeKnown && !$pending && $facts && $local
+            $complete && $runtimeKnown && !$pending && $facts && $local && empty($this->state['policyUnreadable'])
                 ? [$sample, $facts, $local, array_column($pf['reports'], 'conflict')] : null);
         return $view;
     }
@@ -1218,7 +1375,7 @@ final class MappingService
                 }
             }
             $this->assertOpen($wanted, $pf);
-            StaticAnchor::load($wanted, $this->lock, $executed);
+            StaticAnchor::load($wanted, $this->lock, $executed, $this->store->disabling(...));
             $this->assertOpen($wanted, $this->verify($wanted));
             $this->state['records'][$key]['result'] = 'Succeeded';
             unset($this->state['records'][$key]['retry']);
@@ -1332,7 +1489,7 @@ final class MappingService
             $this->store->hint->sample($this->state['revision'], 'runtime', null);
             $executed = false;
             try {
-                StaticAnchor::load($wanted, $this->lock, $executed);
+                StaticAnchor::load($wanted, $this->lock, $executed, $this->store->disabling(...));
                 $this->assertOpen($wanted, $this->verify($wanted));
             } catch (Throwable $error) {
                 if (!$executed) {
@@ -1475,7 +1632,7 @@ final class MappingService
     {
         $this->blocked = true;
         try {
-            $this->state = $this->store->mappings();
+            $this->state = $this->store->mappings(true);
         } catch (Throwable) {
             // Preserve earlier results even when no fresh revision is available.
             $this->state['revision'] = null;
@@ -1540,7 +1697,7 @@ final class MappingService
         $plan = $new && !$this->blocked ? $this->plan($new, $prior) : [];
         foreach ($body->upsert as $op) {
             $item = $op->mapping;
-            if ($this->halt || $this->blocked) {
+            if ($this->halt || $this->blocked || $this->stopped() || !empty($this->state['policyUnreadable'])) {
                 $results[] = $this->result($item->mappingId, $op->intent, 'Rejected', 'ExecutionBlocked');
                 continue;
             }

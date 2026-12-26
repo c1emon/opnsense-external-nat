@@ -14,3 +14,7 @@ done
 ## P4.1
 
 运行 php tests/p4/lab41.php。重启后使用 admin.php status 对照两个事件和零占用，再次验空。P3 的 lab36 仅用于原版本，其无 ID 完整违规规则对在 P4 会阻断后续恢复。
+
+## P4.2
+
+运行 php tests/p4/lab42.php。脚本通过工作锁暂缓巡检，验证停用调用者退出后的接续。重启后对照 admin.php status 的 retiring、usage 和 inspection，并再次验空。

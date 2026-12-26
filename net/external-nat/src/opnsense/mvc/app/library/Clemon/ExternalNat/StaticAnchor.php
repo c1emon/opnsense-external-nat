@@ -104,7 +104,7 @@ final class StaticAnchor
         ];
     }
 
-    public static function load(array $records, $lock, ?bool &$executed = null): void
+    public static function load(array $records, $lock, ?bool &$executed = null, ?callable $stop = null): void
     {
         $executed = false;
         $input = tmpfile();
@@ -115,6 +115,9 @@ final class StaticAnchor
         foreach (['-nf', '-f'] as $mode) {
             if (!rewind($input)) {
                 throw new RuntimeException('Cannot rewind anchor');
+            }
+            if ($mode === '-f' && $stop && $stop()) {
+                throw new RuntimeException('Disable pending');
             }
             // Explicit fd 3 shares the operation lock even if the PHP parent is killed.
             $proc = proc_open(

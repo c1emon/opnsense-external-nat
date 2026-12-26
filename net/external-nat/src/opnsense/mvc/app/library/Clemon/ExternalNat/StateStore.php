@@ -70,6 +70,49 @@ final class StateStore
         return $db;
     }
 
+    public function disabling(): bool
+    {
+        $file = $this->lockFile . '.disable';
+        clearstatcache(true, $file);
+        return file_exists($file) || is_link($file);
+    }
+
+    public function requestDisable(): bool
+    {
+        $mask = umask(0077);
+        try {
+            $request = @fopen($this->lockFile . '.disable', 'xe');
+            if ($request) {
+                fclose($request);
+            }
+            $published = $request || $this->disabling();
+            if (!$published) {
+                syslog(LOG_CRIT, 'External NAT cannot publish disable. Isolate immediately.');
+            }
+            $this->promptInspection();
+            return $published;
+        } finally {
+            umask($mask);
+        }
+    }
+
+    public function promptInspection(): void
+    {
+        if ($this->lockFile === '/var/run/external-nat.lock') {
+            exec('/usr/local/sbin/configctl -d external-nat inspect >/dev/null 2>&1', $output, $status);
+            if ($status) {
+                syslog(LOG_ERR, 'External NAT inspection notification failed.');
+            }
+        }
+    }
+
+    public function consumeDisable(): void
+    {
+        if ($this->disabling() && !@unlink($this->lockFile . '.disable')) {
+            syslog(LOG_CRIT, 'External NAT cannot consume disable request. Verify isolation.');
+        }
+    }
+
     public function locked(callable $operation): array
     {
         $mask = umask(0077);
@@ -118,7 +161,7 @@ final class StateStore
         return array_intersect_key($state, array_flip(['revision', 'interface', 'maxMappings', 'maxEndpoints', 'rules']));
     }
 
-    private function readGateway(SQLite3 $db): array
+    private function readGateway(SQLite3 $db, bool $cleanup = false): array
     {
         if ($db->querySingle('PRAGMA user_version') !== 7 || $db->querySingle('PRAGMA quick_check(1)') !== 'ok') {
             throw new RuntimeException('Invalid state database');
@@ -130,7 +173,7 @@ final class StateStore
         }
         $row = $db->querySingle('SELECT * FROM gateway WHERE id=1', true);
         $rules = $db->querySingle('SELECT rules FROM authorization WHERE id=1');
-        if (!$row || !is_string($rules) || !in_array($row['register_anchors'], [0, 1], true)
+        if (!$row || !in_array($row['register_anchors'], [0, 1], true)
             || ($row['revision'] === 0 && ($row['register_anchors'] || $row['interface'] !== 'wan'
                 || $row['max_mappings'] || $row['max_endpoints'] || $rules !== '[]'))) {
             throw new RuntimeException('Invalid gateway record');
@@ -139,8 +182,17 @@ final class StateStore
             'revision' => (string)$row['revision'], 'interface' => $row['interface'],
             'maxMappings' => $row['max_mappings'], 'maxEndpoints' => $row['max_endpoints'],
         ];
-        $config['rules'] = json_decode($rules, false, 10, JSON_THROW_ON_ERROR);
-        $config = StaticPolicy::decoded($config);
+        try {
+            $config['rules'] = json_decode((string)$rules, false, 10, JSON_THROW_ON_ERROR);
+            $config = StaticPolicy::decoded($config);
+        } catch (\JsonException | \InvalidArgumentException $error) {
+            if (!$cleanup) {
+                throw $error;
+            }
+            // A broken policy must never be overwritten, grant admission or prevent a verified shrink.
+            $config['rules'] = [];
+            $config = StaticPolicy::config($config) + ['policyUnreadable' => true];
+        }
         $protection = $db->querySingle('SELECT * FROM protection WHERE id=1', true);
         $incidents = json_decode($protection['incidents'] ?? '', true, 12, JSON_THROW_ON_ERROR);
         $orphans = json_decode($protection['orphans'] ?? '', true, 12, JSON_THROW_ON_ERROR);
@@ -238,11 +290,11 @@ final class StateStore
         return $this->locked(function () {
             $db = $this->open(SQLITE3_OPEN_READWRITE);
             try {
-                $this->readGateway($db);
+                $this->readGateway($db, true);
             } finally {
                 $db->close();
             }
-            return $this->mappings();
+            return $this->mappings(true);
         });
     }
 
@@ -312,12 +364,12 @@ final class StateStore
         }
     }
 
-    public function mappings(): array
+    public function mappings(bool $cleanup = false): array
     {
         $db = $this->open(SQLITE3_OPEN_READONLY);
         try {
             $db->exec('BEGIN');
-            $state = $this->readGateway($db) + ['records' => []];
+            $state = $this->readGateway($db, $cleanup) + ['records' => []];
             if ($db->querySingle('PRAGMA foreign_key_check') !== null) {
                 throw new RuntimeException('Unbound attempt');
             }
@@ -349,7 +401,11 @@ final class StateStore
         $db = $this->open(SQLITE3_OPEN_READWRITE);
         try {
             $db->exec('BEGIN IMMEDIATE');
-            $current = $this->readGateway($db);
+            $cleanup = !empty($state['policyUnreadable']);
+            $current = $this->readGateway($db, $cleanup);
+            if ($cleanup && (empty($current['policyUnreadable']) || $state['rules'])) {
+                throw new RuntimeException('Policy changed');
+            }
             if ($current['revision'] !== $state['revision'] || (int)$state['revision'] === PHP_INT_MAX) {
                 throw new RuntimeException('Stale state');
             }
@@ -361,9 +417,14 @@ final class StateStore
             $stmt->bindValue(3, $state['maxEndpoints'], SQLITE3_INTEGER);
             $stmt->bindValue(4, (int)$state['registerAnchors'], SQLITE3_INTEGER);
             $stmt->execute()->finalize();
-            $stmt = $db->prepare('UPDATE authorization SET rules=?');
-            $stmt->bindValue(1, json_encode($state['rules'], JSON_THROW_ON_ERROR), SQLITE3_TEXT);
-            $stmt->execute()->finalize();
+            if (!$cleanup) {
+                $stmt = $db->prepare('UPDATE authorization SET rules=?');
+                $stmt->bindValue(1, json_encode($state['rules'], JSON_THROW_ON_ERROR), SQLITE3_TEXT);
+                $stmt->execute()->finalize();
+            }
+            if ($current['retiring'] && !$state['retiring']) {
+                throw new RuntimeException('Irreversible retirement');
+            }
             if (array_diff_key($current['incidents'], $state['incidents'])) {
                 throw new RuntimeException('Cannot remove incidents');
             }
@@ -403,7 +464,7 @@ final class StateStore
         } finally {
             $db->close();
         }
-        if ($this->mappings() !== $state) {
+        if ($this->mappings($cleanup) !== $state) {
             throw new RuntimeException('Unconfirmed mappings');
         }
         return $state;
@@ -434,7 +495,7 @@ final class StateStore
                         throw $error;
                     }
                 }
-                if ($state['rollbackId'] || $state['incidents']) {
+                if ($state['rollbackId'] || $state['incidents'] || $state['retiring'] || $state['emergencyDisabled'] || $this->disabling()) {
                     throw new RuntimeException('Gateway protected');
                 }
                 $state['registerAnchors'] = true;

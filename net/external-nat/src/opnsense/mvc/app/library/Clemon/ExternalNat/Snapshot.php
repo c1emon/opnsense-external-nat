@@ -8,8 +8,8 @@ final class Snapshot
 {
     public static function local(StateStore $store, bool $console = false): array
     {
-        [$state, $pending, $hint] = $store->locked(static fn($lock) => [
-            $store->mappings(), StateStore::markers($lock), $store->hint->get(),
+        [$state, $pending, $hint, $disabling] = $store->locked(static fn($lock) => [
+            $store->mappings(true), StateStore::markers($lock), $store->hint->get(), $store->disabling(),
         ]);
         $data = [
             'revision' => $state['revision'], 'maxMappings' => $state['maxMappings'],
@@ -17,8 +17,11 @@ final class Snapshot
             'interface' => $state['interface'], 'authorized' => in_array(true, array_column($state['rules'], 'enabled'), true),
             'usage' => StaticAllocation::usage($state['records']),
             'incidents' => StateStore::publicIncidents($state['incidents'] + ($pending['incidents'] ?? [])),
-            'saveFailed' => (bool)$pending,
-            'changeToken' => !$pending && ($hint['revision'] ?? null) === $state['revision'] ? ($hint['token'] ?? null) : null,
+            'policyUnreadable' => !empty($state['policyUnreadable']),
+            'saveFailed' => (bool)$pending, 'disabling' => $disabling,
+            'emergencyDisabled' => $state['emergencyDisabled'], 'retiring' => $state['retiring'],
+            'changeToken' => !$pending && !$disabling && empty($state['policyUnreadable'])
+                && ($hint['revision'] ?? null) === $state['revision'] ? ($hint['token'] ?? null) : null,
             'inspection' => array_intersect_key($hint, array_flip(['ready', 'checkedAt', 'failure'])),
             'rollbackId' => $pending['rollback']['rollbackId'] ?? $state['rollbackId'],
         ];
@@ -60,10 +63,13 @@ final class Snapshot
     public static function status(array $data): array
     {
         return [
-            'changeToken' => $data['changeToken'] ?? null, 'health' => !empty($data['saveFailed']) || !empty($data['incidents'])
-                || !empty($data['rollbackId']) ? 'Degraded' : 'Unknown',
+            'changeToken' => $data['changeToken'] ?? null, 'health' => !empty($data['policyUnreadable']) || !empty($data['saveFailed']) || !empty($data['incidents'])
+                || !empty($data['rollbackId']) || !empty($data['disabling']) || !empty($data['retiring'])
+                || !empty($data['emergencyDisabled']) ? 'Degraded' : 'Unknown',
             'usage' => $data['usage'],
-            'protection' => ['complete' => false, 'emergencyDisabled' => null, 'retiring' => null,
+            'protection' => ['complete' => isset($data['emergencyDisabled'], $data['retiring'])
+                && empty($data['saveFailed']) && empty($data['disabling']),
+                'emergencyDisabled' => $data['emergencyDisabled'] ?? null, 'retiring' => $data['retiring'] ?? null,
                 'incidents' => $data['incidents'] ?? []],
         ];
     }

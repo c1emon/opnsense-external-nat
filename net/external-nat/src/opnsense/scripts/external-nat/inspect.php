@@ -42,7 +42,8 @@ for ($round = 0; $round < 2; ++$round) {
             fclose($boot);
         }
         $state = $store->recoverStorage();
-        if (!$state['registerAnchors'] && !$state['records']) {
+        if (!$state['registerAnchors'] && !$state['records'] && !$store->disabling()
+            && !$state['retiring'] && !$state['emergencyDisabled']) {
             exit;
         }
         $service->inspectCycle();

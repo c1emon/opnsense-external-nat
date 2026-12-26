@@ -59,12 +59,17 @@ final class MappingRequest
     {
         self::require(strlen($raw) <= self::LIMIT);
         $body = self::decode($raw);
-        if ($action === 'observe') {
+        if ($action === 'observe' || $action === 'disable') {
             self::require(!(array)$body);
             return $body;
         }
         self::require(is_string($body->expectedRevision ?? null)
             && preg_match('/^(0|[1-9][0-9]*)$/D', $body->expectedRevision));
+        if ($action === 'enable' || $action === 'retire') {
+            self::require($action === 'enable' ? count((array)$body) === 1
+                : count((array)$body) === 2 && ($body->confirmRetire ?? null) === true);
+            return $body;
+        }
         if ($action === 'check') {
             self::require(count((array)$body) === 2 && is_array($body->candidates ?? null));
             $items = $body->candidates;
