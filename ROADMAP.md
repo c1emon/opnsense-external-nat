@@ -16,6 +16,7 @@
 | P2 本地授权与声明管理 | [P2.1–P2.5 已完成](docs/p2-validation.md) | 受限探针可按正式本地策略预检、管理和核对静态 IPv4 TCP 声明，验证撤权、独立重算和原址恢复 |
 | P3 自主运行与异常恢复 | [P3.1–P3.5 已完成隔离复验](docs/p3-validation.md) | 断联时可维护已授权静态映射，未核清只核实或撤销 |
 | P4 本地安全保护 | [P4.1–P4.5 已完成隔离复验](docs/p4-validation.md) | 停止与独立事件、维护及显式恢复按限制执行，完成静态 Full 资格验证 |
+| [P4.6 核心结构整理](docs/p46-refactor.md) | 计划已定 | 分离判定、执行和存储，静态单入口本地回归及整体复审 |
 | P5 双栈与多入口 | 待开始 | 验证各静态能力组合的共存、切换和独立撤销 |
 | P6 动态地址自主跟随 | 待开始 | 断联时可在原授权内首次开放、换址、撤销和处理地址重现 |
 | P7 管理界面 | 待开始 | 管理员可配置策略、查看运行状态并维护设备，受管账户不能越权 |
@@ -102,6 +103,10 @@ P4 复审修正已在 [0.6.6](docs/p4-validation.md#p4-复审修正-066) 完成�
 | 本地保护 | 验证[紧急停用](../external-nat-controller/contracts/gateway/v1/examples/emergency-restore.json)、授权不可读和漏报。核实占用和逐项限制。主动撤销或禁开依据无法持久登记时告警并要求隔离 |
 | 错误目标及暂停 | [事件登记失败](../external-nat-controller/contracts/gateway/v1/examples/incident-save-failure.json)、[删除后解除事件](../external-nat-controller/contracts/gateway/v1/examples/stopped-resume.json)。保留 A、撤净错误 B，部分登记不能解除。最后一份声明删除后仍能协调 Resume。复验 resume、紧急停用和本地清理的 ACL |
 | 接管与维护 | P4 用模拟客户端验证丢响应后的核清、历史恢复隔离和本地孤儿清理，确认运行及可恢复残留已清除。实际切主、旧主隔离与跨申请、跨网关的 VIP 交接在 M3 联验。 |
+
+## P4.6 核心结构整理
+
+按[重构方案和五阶段计划](docs/p46-refactor.md)依次整理测试、加载与存储、观察与偏差、持锁执行流程、静态能力边界。各阶段完成后验证并单独提交，最后整体复审。新包资格单独验证。
 
 ## P5 双栈与多入口
 

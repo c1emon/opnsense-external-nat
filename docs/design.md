@@ -4,6 +4,8 @@
 
 P2 对齐 Controller `57be50b` 的[统一契约 v1-d2](../../external-nat-controller/docs/gateway-api.md)。本页描述目标设计，现行静态路径见 [P4 保护与恢复](#p4-保护与恢复)。M1.2 至 M1.4 段落仅记录当时的实验行为。
 
+[P4.6 重构方案](p46-refactor.md)记录当前静态路径的职责划分、执行约束及分阶段验收。
+
 ## 1. 从一条映射开始
 
 以[创建删除](../../external-nat-controller/contracts/gateway/v1/examples/create-delete.json)为例，wan 当前持有 10.40.0.2，静态 TCP 8443 转到 10.50.0.10:443。管理员在本地明确允许实验私网、接口、地址及端口组合。
