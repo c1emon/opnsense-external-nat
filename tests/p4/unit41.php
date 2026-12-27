@@ -8,12 +8,12 @@ applyBatch($store, $service, [$op, $peer]);
 $observe = fn() => (new MappingService($store))->execute('observe', (object)[]);
 foreach ($store->mappings()['records'] as $key => $row) {
     $entry = $row['entry'];
-    $bad[$key] = [['kind' => 'Rdr', 'destination' => $entry['externalAddress'],
+    $bad[$key] = [['protocol' => 'TCP', 'kind' => 'Rdr', 'destination' => $entry['externalAddress'],
         'destinationPort' => $entry['externalPort'] + 1000, 'device' => 'vtnet2',
         'translation' => ['address' => $entry['targetAddress'], 'port' => $entry['targetPort']]]];
 }
 $bad['@m-a'][] = array_replace($bad['@m-a'][0], ['destinationPort' => 9555, 'device' => 'vtnet3']);
-StaticAnchor::$modified['@m-c'] = [['kind' => 'Filter', 'destination' => '10.50.0.99', 'destinationPort' => 443]];
+StaticAnchor::$modified['@m-c'] = [['protocol' => 'TCP', 'kind' => 'Filter', 'destination' => '10.50.0.99', 'destinationPort' => 443]];
 $observe();
 $row = $store->mappings()['records']['@m-c'];
 verify($row['reason'] === 'TargetMismatch' && $row['deviations'][0]['targetAddress'] === '10.50.0.99'
@@ -36,9 +36,9 @@ StaticAnchor::$modified = $bad;
 verify(count($observe()['protection']['incidents']) === 4);
 StaticAnchor::$foreign = true;
 StaticAnchor::$foreignRules = [
-    ['kind' => 'Rdr', 'device' => 'vtnet2', 'tag' => 'extra', 'source' => 'any',
+    ['protocol' => 'TCP', 'kind' => 'Rdr', 'device' => 'vtnet2', 'tag' => 'extra', 'source' => 'any',
         'destination' => '10.40.0.3', 'destinationPort' => 8443, 'translation' => ['address' => '10.50.0.99', 'port' => 443]],
-    ['kind' => 'Filter', 'device' => 'vtnet2', 'label' => 'another', 'tagged' => 'extra', 'quick' => true,
+    ['protocol' => 'TCP', 'kind' => 'Filter', 'device' => 'vtnet2', 'label' => 'another', 'tagged' => 'extra', 'quick' => true,
         'source' => '192.0.2.1', 'destination' => '10.50.0.99', 'destinationPort' => 443],
 ];
 StaticAnchor::$foreignRules[] = array_replace(StaticAnchor::$foreignRules[1], ['source' => '192.0.2.2']);
@@ -58,7 +58,7 @@ applyBatch($store, $service, [], ['m-a', 'm-c']);
 verify(!$store->mappings()['records'] && count($observe()['protection']['incidents']) === 5);
 echo "Grouped incidents, split reasons, reordered evidence, recurrence and last deletion passed\n";
 StaticAnchor::$foreign = true;
-StaticAnchor::$foreignRules = [['kind' => 'Filter', 'destination' => '10.50.0.99', 'destinationPort' => 443]];
+StaticAnchor::$foreignRules = [['protocol' => 'TCP', 'kind' => 'Filter', 'destination' => '10.50.0.99', 'destinationPort' => 443]];
 StaticAnchor::$failLoads = 4;
 $view = $observe();
 $orphan = $store->mappings()['orphans'][0];
@@ -78,7 +78,7 @@ rejects(fn() => StateStore::publicIncidents($broken));
 $db->exec("CREATE TRIGGER outage BEFORE UPDATE ON gateway BEGIN SELECT RAISE(ABORT, 'outage'); END");
 StaticAnchor::$foreign = true;
 foreach (['10.50.0.88', '10.50.0.89'] as $target) {
-    StaticAnchor::$foreignRules = [['kind' => 'Filter', 'destination' => $target, 'destinationPort' => 443]];
+    StaticAnchor::$foreignRules = [['protocol' => 'TCP', 'kind' => 'Filter', 'destination' => $target, 'destinationPort' => 443]];
     $view = $observe();
 }
 verify(count($view['risks'][0]['deviations']) === 2);

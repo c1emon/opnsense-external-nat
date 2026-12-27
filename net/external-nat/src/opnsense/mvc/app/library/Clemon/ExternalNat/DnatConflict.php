@@ -2,7 +2,7 @@
 
 namespace Clemon\ExternalNat;
 
-/** Earlier translations for a single IPv4 TCP endpoint with unrestricted sources. */
+/** Earlier translations for a single IPv4 endpoint with unrestricted sources. */
 final class DnatConflict
 {
     public static function forEntry(array $lines, string $device, array $entry): string
@@ -10,11 +10,15 @@ final class DnatConflict
         if (!StaticProfile::supports($entry)) {
             return 'Unknown';
         }
-        return self::inspect($lines, $device, $entry['externalAddress'], $entry['externalPort']);
+        return self::inspect($lines, $device, $entry['externalAddress'], $entry['externalPort'], $entry['protocol']);
     }
 
-    public static function inspect(array $lines, string $device, string $address, int $port): string
+    public static function inspect(array $lines, string $device, string $address, int $port, string $protocol): string
     {
+        if (!in_array($protocol, StaticProfile::PROTOCOLS, true)) {
+            return 'Unknown';
+        }
+        $expected = strtolower($protocol);
         $result = 'Clear';
         foreach ($lines as $line) {
             if (preg_match('/^(?:no )?(?:nat|nat-anchor) /', $line)) {
@@ -37,12 +41,13 @@ final class DnatConflict
             if (
                 // FreeBSD if_addgroup rejects names ending in an ASCII digit.
                 ($on !== '' && $on !== $device && preg_match('/[0-9]$/D', $on)) || $family === 'inet6'
-                || in_array($proto, ['udp', 'carp', 'icmp', 'ipv6-icmp'], true)
+                || in_array($proto, ['carp', 'icmp', 'ipv6-icmp'], true)
+                || (in_array($proto, ['tcp', 'udp'], true) && $proto !== $expected)
             ) {
                 continue;
             }
             if (
-                $kind !== 'rdr' || !in_array($proto, ['', StaticProfile::PF_PROTOCOL], true)
+                $kind !== 'rdr' || !in_array($proto, ['', $expected], true)
                 || !preg_match('/^from (\S+) to (\S+)(?: port = (\d+))?(.*)$/D', $rest, $fields)
             ) {
                 $result = 'Unknown';

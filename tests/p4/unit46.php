@@ -45,7 +45,7 @@ foreach (['CapacityExceeded', 'NoAddress'] as $reason) {
 }
 echo "Waiting and paused declarations survived unreadable policy and recovered\n";
 
-$bad = ['kind' => 'Rdr', 'destination' => '10.40.0.2', 'destinationPort' => 9443, 'device' => 'vtnet2',
+$bad = ['protocol' => 'TCP', 'kind' => 'Rdr', 'destination' => '10.40.0.2', 'destinationPort' => 9443, 'device' => 'vtnet2',
     'translation' => ['address' => '10.50.0.10', 'port' => 443]];
 $live = StaticAnchor::$live;
 $stop();

@@ -38,7 +38,7 @@ $resolve = function ($eventId) use ($store, $service) {
 verify($submit()['reason'] === 'NotFound');
 applyBatch($store, $service, [$op]);
 $original = $store->mappings()['records']['@m-a'];
-$bad = ['kind' => 'Rdr', 'destination' => '10.40.0.3', 'destinationPort' => 9443, 'device' => 'vtnet2',
+$bad = ['protocol' => 'TCP', 'kind' => 'Rdr', 'destination' => '10.40.0.3', 'destinationPort' => 9443, 'device' => 'vtnet2',
     'translation' => ['address' => '10.50.0.11', 'port' => 443]];
 StaticAnchor::$modified['@m-a'] = [$bad];
 StaticAnchor::$failLoads = 3;

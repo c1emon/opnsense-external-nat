@@ -14,4 +14,10 @@ docker run --rm --network none --read-only --tmpfs /tmp:rw,nosuid,nodev \
 
 本地回归使用真实临时 SQLite 数据库和设备替身。原生 PF、开机、ACL 与 HTTPS 需要[隔离来宾](p4/README.md)。
 
+## M4A.1 本地范围
+
+[同号回归](local/udp-loop.php)使用共用 56301 样例验证 TCP 单独授权、双协议共存、同协议竞争、丢弃删除回包后重读 SQLite、反向撤销和验空。[策略测试](local/udp-policy.php)覆盖管理员规则与本地授权。[观察测试](local/udp-observation.php)覆盖异协议偏差、失效后的核清和旧事件兼容。模拟器假定 UDP 过滤规则不含 TCP flags。实际文本与新流收发仍须在隔离来宾验证。
+
+## 历史版本
+
 历史实验使用对应版本的源码和测试。复验 0.6.6 时可直接使用 `9eadd6f`，其中 lab45 固定核对 0.6.6 和 Full。若使用当前测试目录，需将 support 一并带入隔离来宾。当前 lab45 默认复验 0.6.6。按 [P4.5 说明](p4/README.md#p45)复验 0.6.7 时，候选包使用 `--candidate=0.6.7`，最终包使用 `--full=0.6.7`。测试辅助代码保留旧包加载方式，插件入口只使用当前加载器。P2.1 的独立来宾脚本仍配合 0.4.0 使用，步骤在 [P2.1 验证记录](../docs/p21-validation.md)。

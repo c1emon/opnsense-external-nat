@@ -77,11 +77,13 @@ class StaticAnchor
     {
         $item = $row['entry'];
         $tag = self::tag($row);
-        $match = "on {$row['device']} inet proto tcp from any to";
+        $protocol = strtolower($item['protocol']);
+        $flags = $protocol === 'tcp' ? ' flags S/SA' : '';
+        $match = "on {$row['device']} inet proto $protocol from any to";
         $rdr = "rdr $match {$item['externalAddress']} port = {$item['externalPort']} tag $tag"
             . " -> {$item['targetAddress']} port {$item['targetPort']}";
         $pass = "pass in quick $match {$item['targetAddress']} port = {$item['targetPort']}"
-            . " flags S/SA keep state label \"$tag\" tagged $tag";
+            . "$flags keep state label \"$tag\" tagged $tag";
         return ['endpointVersion' => $row['endpointVersion'], 'rdrRules' => [$rdr], 'filterRules' => [$pass]];
     }
 
@@ -121,7 +123,7 @@ class StaticAnchor
             }
             if (isset(self::$partial[$key])) {
                 $pf['reports'][$key] = ['conflict' => 'Clear', 'reasons' => [], 'anchorRisk' => false,
-                    'runtime' => ['result' => 'Missing', 'checkedAt' => gmdate('c'), 'rules' => [['kind' => self::$partial[$key]]]]];
+                    'runtime' => ['result' => 'Missing', 'checkedAt' => gmdate('c'), 'rules' => [['kind' => self::$partial[$key], 'protocol' => $row['entry']['protocol']]]]];
             } elseif (isset(self::$modified[$key])) {
                 $pf['reports'][$key] = ['conflict' => 'Clear', 'reasons' => [],
                     'runtime' => ['result' => 'Different', 'checkedAt' => gmdate('c'), 'rules' => self::$modified[$key]]];

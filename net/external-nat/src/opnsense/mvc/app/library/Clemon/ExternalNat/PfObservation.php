@@ -2,7 +2,7 @@
 
 namespace Clemon\ExternalNat;
 
-/** Single static IPv4/TCP candidate. Comparison never establishes ownership on its own. */
+/** Single static IPv4 candidate. Comparison never establishes ownership on its own. */
 final class PfObservation
 {
     private const RDR = 'rdr-anchor "external-nat" all';
@@ -67,13 +67,14 @@ final class PfObservation
         int $port,
         string $target,
         int $targetPort,
-        string $tag
+        string $tag,
+        string $protocol = 'TCP'
     ): array {
         $sets = self::sample($read);
         if ($sets === null) {
             return self::report('Unknown', [], false, false, 'Unknown');
         }
-        return self::compare($sets, $device, $address, $port, $target, $targetPort, $tag);
+        return self::compare($sets, $device, $address, $port, $target, $targetPort, $tag, $protocol);
     }
 
     public static function compare(
@@ -83,11 +84,12 @@ final class PfObservation
         int $port,
         string $target,
         int $targetPort,
-        string $tag
+        string $tag,
+        string $protocol
     ): array {
         $hooks = $sets['hooks'];
         $nat = $hooks ? array_diff($sets['nat'], [self::RDR]) : $sets['nat'];
-        $conflict = DnatConflict::inspect($nat, $device, $address, $port);
+        $conflict = DnatConflict::inspect($nat, $device, $address, $port, $protocol);
         if (!$hooks && $conflict !== 'AdminConflict') {
             $conflict = 'Unknown';
         }
@@ -112,7 +114,7 @@ final class PfObservation
                     $owned = false;
                 }
                 if (
-                    $rule['device'] !== $device || $rule['source'] !== 'any'
+                    $rule['device'] !== $device || $rule['protocol'] !== $protocol || $rule['source'] !== 'any'
                     || $rule['destination'] !== ($rdr ? $address : $target)
                     || $rule['destinationPort'] !== ($rdr ? $port : $targetPort)
                     || ($rdr && $rule['translation'] !== ['address' => $target, 'port' => $targetPort])
@@ -185,14 +187,15 @@ final class PfObservation
     public static function parse(string $line, string $kind): ?array
     {
         $rdr = $kind === 'Rdr';
-        $common = ' on (?<device>[\w.-]+) ' . StaticProfile::PF_MATCH
+        $common = ' on (?<device>[\w.-]+) inet proto (?<protocol>tcp|udp)'
             . ' from (?<source>any|[0-9.]+)'
             . ' to (?<destination>[0-9.]+) port = (?<port>\d+)';
         $pattern = $rdr
             ? 'rdr' . $common . ' tag (?<tag>[\w.-]+) -> (?<target>[0-9.]+) port (?<targetPort>\d+)'
             : 'pass in(?<quick> quick)?' . $common
-                . ' flags S/SA keep state label "(?<label>[\w.-]+)" tagged (?<tagged>[\w.-]+)';
-        if (!preg_match('~^' . $pattern . '$~D', $line, $m)) {
+                . '(?<flags> flags S/SA)? keep state label "(?<label>[\w.-]+)" tagged (?<tagged>[\w.-]+)';
+        if (!preg_match('~^' . $pattern . '$~D', $line, $m)
+            || (!$rdr && ($m['protocol'] === 'tcp') !== ($m['flags'] !== ''))) {
             return null;
         }
         foreach (['source', 'destination', 'target'] as $field) {
@@ -207,7 +210,7 @@ final class PfObservation
         }
         return [
             'kind' => $kind, 'anchor' => 'external-nat', 'device' => $m['device'], 'family' => StaticProfile::CAPABILITY['family'],
-            'direction' => 'In', 'protocol' => StaticProfile::CAPABILITY['protocol'], 'source' => $m['source'], 'sourcePort' => 'any',
+            'direction' => 'In', 'protocol' => strtoupper($m['protocol']), 'source' => $m['source'], 'sourcePort' => 'any',
             'destination' => $m['destination'], 'destinationPort' => (int)$m['port'],
             'action' => $rdr ? 'Rdr' : 'Pass',
             'translation' => $rdr ? ['address' => $m['target'], 'port' => (int)$m['targetPort']] : null,

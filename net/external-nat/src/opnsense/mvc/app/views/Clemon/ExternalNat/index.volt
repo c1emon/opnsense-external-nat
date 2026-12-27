@@ -1,6 +1,6 @@
 <section class="page-content-main">
     <h2>{{ lang._('External NAT settings') }}</h2>
-    <p class="alert alert-info">{{ lang._('Isolated lab preview. Configure static IPv4 TCP grants at the console.') }}</p>
+    <p class="alert alert-info">{{ lang._('Isolated lab preview. Configure static IPv4 grants per protocol at the console. UDP awaits device validation.') }}</p>
     <table class="table table-striped">
         <tbody>
             <tr><th>{{ lang._('Configuration revision') }}</th><td id="enat-revision">—</td></tr>

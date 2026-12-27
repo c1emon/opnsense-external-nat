@@ -30,7 +30,7 @@ verify($result($project($partial, $facts)) === 'Missing');
 
 $row = $state['records']['@m-a'];
 verifyAnchorDrift($row, StaticAnchor::read(...));
-$drift = [['kind' => 'Rdr', 'destination' => '10.40.0.3', 'destinationPort' => 9555,
+$drift = [['protocol' => 'TCP', 'kind' => 'Rdr', 'destination' => '10.40.0.3', 'destinationPort' => 9555,
     'device' => 'vtnet3', 'translation' => ['address' => '10.50.0.99', 'port' => 443]]];
 $classified = IncidentEvidence::associated($row, $drift);
 verify($classified['reason'] === 'PortViolation');

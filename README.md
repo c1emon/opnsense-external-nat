@@ -1,6 +1,6 @@
 # External NAT for OPNsense
 
-**当前进度**　[P4.6 核心结构整理](docs/p46-refactor.md)已完成整体复审、[本地回归](tests/README.md)和隔离来宾复验。范围仍为单入口 IPv4、TCP、DNAT、Static。新建 SQLite v7，旧预览库不迁移。
+**当前进度**　P5 的 0.7.0 候选已完成静态 IPv4 TCP/UDP 同址同号的[本地回归](tests/README.md)。保留 SQLite v7 和原 TCP 标签。当前构建报告 `Unsupported`，不公布 UDP 能力，尚未进行设备验证。
 
 **已验证构建**　[0.6.7 最终实验包](docs/p4-validation.md#p46-隔离复验)在 OPNsense 26.7 CE amd64 隔离来宾通过静态组合验证，报告 Gateway API v1-d2 的 `Full`。同版本候选包仍报告 `Unsupported`，请按验证记录中的包摘要区分。[M2 静态 IPv4 隔离联验](tests/m2/README.md)已通过。[M3 单网关恢复与同址交接](docs/m3-device.md)通过 IPv4 TCP 隔离联测。未做物理设备验收，不用于生产。
 

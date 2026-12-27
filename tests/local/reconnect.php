@@ -17,7 +17,7 @@ $store->locked(function () use ($observe) {
 verify($before === $store->mappings());
 
 $wrong = [
-    'kind' => 'Rdr', 'destination' => '10.40.0.2', 'destinationPort' => 8443,
+    'protocol' => 'TCP', 'kind' => 'Rdr', 'destination' => '10.40.0.2', 'destinationPort' => 8443,
     'device' => 'vtnet2', 'translation' => ['address' => '10.50.0.11', 'port' => 443],
 ];
 StaticAnchor::$modified['@m-a'] = [$wrong];
@@ -40,7 +40,7 @@ verify($observe()['mappings'][0]['deviations'] === [$b]);
 $restore = example('stopped-restore')[3]->request->body->upsert[0];
 verify(applyBatch($store, $again(), [$restore])['results'][0]['outcome'] === 'Accepted');
 StaticAnchor::$modified['@m-a'] = [[
-    'kind' => 'Rdr', 'destination' => '10.40.0.2', 'destinationPort' => 9443,
+    'protocol' => 'TCP', 'kind' => 'Rdr', 'destination' => '10.40.0.2', 'destinationPort' => 9443,
     'device' => 'vtnet2', 'translation' => ['address' => '10.50.0.11', 'port' => 443],
 ]];
 StaticAnchor::$failLoads = 3;

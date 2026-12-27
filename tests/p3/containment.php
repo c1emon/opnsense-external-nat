@@ -5,7 +5,7 @@ $op = example('create-delete')[1]->request->body->upsert[0];
 $peer = (object)['intent' => 'Create', 'mapping' => example('check-association')[0]->request->body->candidates[2]];
 applyBatch($store, $service, [$op]);
 StaticAnchor::$lateRules = ['@m-a' => [[
-    'kind' => 'Rdr', 'destination' => '10.40.0.2', 'destinationPort' => 8443,
+    'protocol' => 'TCP', 'kind' => 'Rdr', 'destination' => '10.40.0.2', 'destinationPort' => 8443,
     'device' => 'vtnet2', 'translation' => ['address' => '10.50.0.11', 'port' => 443],
 ]]];
 // After withdrawal, planning and admission, first open read discovers a changed peer.

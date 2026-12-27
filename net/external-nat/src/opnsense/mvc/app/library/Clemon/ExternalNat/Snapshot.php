@@ -6,15 +6,20 @@ use OPNsense\Core\Backend;
 
 final class Snapshot
 {
+    // 0.7.0 is an unqualified candidate. A new build must earn Full independently.
+    private const FULL_VERSION = null;
+    private const VERIFIED_PROTOCOLS = ['TCP'];
+
     public static function local(StateStore $store, bool $console = false): array
     {
         [$state, $pending, $hint, $disabling] = $store->locked(static fn($lock) => [
             $store->operationState(), StateStore::markers($lock), $store->hint->get(), $store->disabling(),
         ]);
+        $protocols = StaticProfile::protocols($state['rules']);
         $data = [
             'revision' => $state['revision'], 'maxMappings' => $state['maxMappings'],
             'maxEndpoints' => $state['maxEndpoints'], 'registerAnchors' => $state['registerAnchors'],
-            'interface' => $state['interface'], 'authorized' => StaticProfile::authorized($state['rules']),
+            'interface' => $state['interface'], 'authorized' => $protocols !== [], 'protocols' => $protocols,
             'usage' => StaticAllocation::usage($state['records']),
             'incidents' => StateStore::publicIncidents($state['incidents'] + ($pending['incidents'] ?? [])),
             'runtimeKnown' => isset($hint['pf'], $hint['binding'], $hint['local'], $hint['device'], $hint['runtime']),
@@ -60,9 +65,9 @@ final class Snapshot
         return [
             'pluginVersion' => $data['pluginVersion'], 'platformVersion' => $data['platformVersion'],
             'compatibility' => ($data['verifiedBuild'] ?? false) === true && $data['platformVersion'] === '26.7'
-                && $data['pluginVersion'] === '0.6.7' ? 'Full' : 'Unsupported',
+                && self::FULL_VERSION !== null && $data['pluginVersion'] === self::FULL_VERSION ? 'Full' : 'Unsupported',
             'profiles' => !$data['authorized'] || !$data['registerAnchors'] ? []
-                : [StaticProfile::CAPABILITY + ['multipleExternalEntries' => []]],
+                : StaticProfile::profiles($data['protocols'], self::VERIFIED_PROTOCOLS),
         ];
     }
 
@@ -111,6 +116,9 @@ final class Snapshot
             || !is_array($data['incidents'] ?? null) || !array_is_list($data['incidents'])
             || !is_array($data['inspection'] ?? null)
             || !is_string($data['interface'] ?? null) || !is_bool($data['authorized'] ?? null)
+            || !is_array($data['protocols'] ?? null) || !array_is_list($data['protocols'])
+            || $data['authorized'] !== (bool)$data['protocols']
+            || array_filter($data['protocols'], static fn($p) => !in_array($p, StaticProfile::PROTOCOLS, true))
             || !is_string($data['pluginVersion'] ?? null) || $data['pluginVersion'] === ''
             || !is_string($data['platformVersion'] ?? null) || $data['platformVersion'] === ''
         ) {

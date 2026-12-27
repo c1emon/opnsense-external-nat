@@ -14,7 +14,7 @@ $write = function ($items) use ($store, $state) {
 };
 $partial = array_intersect_key($rdr, array_flip(['endpointVersion', 'withdrawal']));
 foreach ([$partial, ['address' => null] + $rdr, ['externalPort' => null] + $rdr,
-    ['protocol' => 'UDP'] + $rdr, ['externalPort' => '9443'] + $rdr, ['targetPort' => 65536] + $filter,
+    ['protocol' => 'SCTP'] + $rdr, ['externalPort' => '9443'] + $rdr, ['targetPort' => 65536] + $filter,
     ['targetAddress' => 'invalid'] + $filter, ['endpointVersion' => '0'] + $rdr,
     ['withdrawal' => 'Done'] + $rdr, ['extra' => true] + $rdr] as $bad) {
     rejects(fn() => $write([$bad]));

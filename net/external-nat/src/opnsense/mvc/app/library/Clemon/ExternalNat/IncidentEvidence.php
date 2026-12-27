@@ -16,7 +16,7 @@ final class IncidentEvidence
     {
         return is_array($item) && count($item) === 7 && array_key_exists('address', $item)
             && array_key_exists('externalPort', $item) && array_key_exists('endpointVersion', $item)
-            && $item['endpointVersion'] === $version && ($item['protocol'] ?? null) === StaticProfile::CAPABILITY['protocol']
+            && $item['endpointVersion'] === $version && in_array($item['protocol'] ?? null, StaticProfile::PROTOCOLS, true)
             && in_array($item['withdrawal'] ?? null, $version === null ? ['Unknown'] : ['Pending', 'Verified', 'Unknown'], true)
             && (($item['address'] === null && $item['externalPort'] === null)
                 || self::validEndpoint($item['address'], $item['externalPort']))
@@ -31,7 +31,8 @@ final class IncidentEvidence
             $rdr = $rule['kind'] === 'Rdr';
             if ($classify && $rdr && $state['registerAnchors'] && $pf['hooks']) {
                 $requested = array_filter($state['records'], static fn($row) =>
-                    $row['entry']['externalPort'] === $rule['destinationPort']
+                    $row['entry']['protocol'] === $rule['protocol']
+                    && $row['entry']['externalPort'] === $rule['destinationPort']
                     && $row['entry']['externalAddress'] === $rule['destination']);
                 foreach (self::matchingPasses($rule, $pf['foreign']) as $pass) {
                     $pair = ['mappingId' => null, 'mappingVersion' => null, 'endpointVersion' => null,
@@ -45,7 +46,7 @@ final class IncidentEvidence
                 }
             }
             $item = ['address' => $rdr ? $rule['destination'] : null, 'endpointVersion' => null,
-                'protocol' => StaticProfile::CAPABILITY['protocol'], 'externalPort' => $rdr ? $rule['destinationPort'] : null,
+                'protocol' => $rule['protocol'], 'externalPort' => $rdr ? $rule['destinationPort'] : null,
                 'targetAddress' => $rdr ? $rule['translation']['address'] : $rule['destination'],
                 'targetPort' => $rdr ? $rule['translation']['port'] : $rule['destinationPort'],
                 'withdrawal' => 'Unknown'];
@@ -60,7 +61,7 @@ final class IncidentEvidence
     {
         foreach ($rules as $pass) {
             if ($pass['kind'] === 'Filter' && isset($rdr['tag']) && $rdr['tag'] === $pass['tagged']
-                && $pass['device'] === $rdr['device'] && $pass['quick']
+                && $pass['protocol'] === $rdr['protocol'] && $pass['device'] === $rdr['device'] && $pass['quick']
                 && ($pass['source'] === $rdr['source'] || $pass['source'] === 'any' || $rdr['source'] === 'any')
                 && $pass['destination'] === $rdr['translation']['address']
                 && $pass['destinationPort'] === $rdr['translation']['port']) {
@@ -80,7 +81,11 @@ final class IncidentEvidence
             if ($rdr && $rule['destinationPort'] !== $item['externalPort']) {
                 $types[] = 'PortViolation';
             }
-            if (($rdr && $rule['destination'] !== $item['externalAddress'])
+            // A protocol mismatch stops the mapping even when only one half
+            // was observed. Require a matching pair to prove an extra opening.
+            $wrongPasses = $rdr && $rule['protocol'] !== $item['protocol']
+                ? iterator_to_array(self::matchingPasses($rule, $rules)) : [];
+            if ($wrongPasses || ($rdr && $rule['destination'] !== $item['externalAddress'])
                 || (isset($rule['device']) && $rule['device'] !== $row['device'])) {
                 $types[] = 'IsolationViolation';
             }
@@ -99,11 +104,17 @@ final class IncidentEvidence
                 $evidence = [
                     'mappingId' => $item['mappingId'], 'mappingVersion' => $row['mappingVersion'],
                     'endpointVersion' => $row['endpointVersion'], 'expected' => ['device' => $row['device'],
-                        'address' => $item['externalAddress'], 'port' => $item['externalPort'],
+                        'address' => $item['externalAddress'], 'port' => $item['externalPort'], 'protocol' => $item['protocol'],
                         'target' => $item['targetAddress'], 'targetPort' => $item['targetPort']],
                     'observed' => $rule, 'verified' => false,
                 ];
-                $findings[] = [$type, $evidence];
+                if ($type === 'IsolationViolation' && $wrongPasses) {
+                    foreach ($wrongPasses as $pass) {
+                        $findings[] = [$type, $evidence + ['pass' => $pass]];
+                    }
+                } else {
+                    $findings[] = [$type, $evidence];
+                }
             }
         }
         return compact('reason', 'findings');
@@ -114,13 +125,14 @@ final class IncidentEvidence
         foreach ($rules as $rule) {
             $rdr = $rule['kind'] === 'Rdr';
             if (!$rdr && (!isset($rule['destination']) || array_filter($rules, static fn($other) =>
-                $other['kind'] === 'Rdr' && $other['translation']['address'] === $rule['destination']
+                $other['kind'] === 'Rdr' && $other['protocol'] === $rule['protocol']
+                && $other['translation']['address'] === $rule['destination']
                 && $other['translation']['port'] === $rule['destinationPort']))) {
                 continue;
             }
             $deviation = [
                 'address' => $rdr ? $rule['destination'] : null, 'endpointVersion' => $row['endpointVersion'],
-                'protocol' => StaticProfile::CAPABILITY['protocol'], 'externalPort' => $rdr ? $rule['destinationPort'] : null,
+                'protocol' => $rule['protocol'], 'externalPort' => $rdr ? $rule['destinationPort'] : null,
                 'targetAddress' => $rdr ? $rule['translation']['address'] : $rule['destination'],
                 'targetPort' => $rdr ? $rule['translation']['port'] : $rule['destinationPort'],
                 'withdrawal' => 'Pending',

@@ -2,6 +2,12 @@
 
 **目标修订 v1-d2 · Controller `57be50b`**　同级仓库的 [Gateway API](../../external-nat-controller/docs/gateway-api.md) 和[共用 JSON 样例](../../external-nat-controller/contracts/gateway/v1/examples/README.md)是唯一协议来源。双方联验和发布记录同一提交。线上仍用 `apiVersion: "v1"`，修订号不参与版本协商或网关 revision。本文说明 OPNsense 绑定及分阶段支持范围。不接受旧草案请求。
 
+## P5 候选范围
+
+0.7.0 候选沿用 v1-d2 和 Controller `b1866cc` 的[同号示例](../../external-nat-controller/contracts/gateway/v1/examples/static-tcp-udp.json)。IPv4 Static DNAT 的 TCP 和 UDP 是两项独立组合，`multipleExternalEntries` 均为空。只从已启用且已通过设备验证的组合生成 profiles。当前候选保持 `Unsupported`，尚未公布 UDP。Controller 不得向此候选联写。
+
+每项申请在同一条授权中匹配协议和其余条件。两个协议共用端口时分别占用逻辑和实际额度。PF 回读按实测协议匹配 rdr、过滤规则和标签。单边协议偏差停止受影响声明，按实测协议记录风险。若关联标签下证实另一协议的完整开放，登记 IsolationViolation。历史事件缺少协议时，解除前保守核对两种协议的残留。
+
 ## 传输与权限
 
 仅用 OPNsense 原生 HTTPS API、原生 API 用户的 key/secret Basic 认证和 ACL。客户端校验服务端身份，不在重定向时转发凭据。请求和成功响应使用 UTF-8 JSON，GET 无请求体，POST 顶层为对象。路径固定，禁止用户指定命令、PF 文本、设备文件或脚本参数。

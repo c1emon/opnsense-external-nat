@@ -1,3 +1,4 @@
 External NAT Controller integration for an isolated OPNsense lab.
-Static IPv4 TCP DNAT requires a local console grant and a dedicated
-write privilege. This preview does not implement the full v1 contract.
+Static IPv4 TCP/UDP DNAT requires explicit per-protocol console
+grants and a dedicated write privilege. This lab candidate reports
+Unsupported until device validation.

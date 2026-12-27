@@ -6,7 +6,7 @@ $op = example('create-delete')[1]->request->body->upsert[0];
 $peer = (object)['intent' => 'Create', 'mapping' => example('check-association')[0]->request->body->candidates[2]];
 applyBatch($store, $service, [$op, $peer]);
 StaticAnchor::$modified['@m-a'] = [[
-    'kind' => 'Rdr', 'destination' => '10.40.0.2', 'destinationPort' => 9443,
+    'protocol' => 'TCP', 'kind' => 'Rdr', 'destination' => '10.40.0.2', 'destinationPort' => 9443,
     'device' => 'vtnet2', 'translation' => ['address' => '10.50.0.10', 'port' => 443],
 ]];
 $db = new \SQLite3("$dir/state.sqlite");

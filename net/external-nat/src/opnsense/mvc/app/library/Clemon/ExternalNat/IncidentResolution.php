@@ -35,23 +35,29 @@ final class IncidentResolution
         $expected = $item['expected'];
         $observed = $item['observed'];
         $target = $observed['translation'] ?? ['address' => $observed['destination'], 'port' => $observed['destinationPort']];
-        $entrances = [[$observed['destination'], $observed['destinationPort']]];
-        $targets = [[$target['address'], $target['port']]];
-        if (isset($expected['address'])) {
-            $entrances[] = [$expected['address'], $expected['port']];
-            $targets[] = [$expected['target'], $expected['targetPort']];
+        // Older events may not carry a protocol. Keep both in scope in that case.
+        $entrances = $targets = [];
+        foreach (StaticProfile::PROTOCOLS as $protocol) {
+            if (($observed['protocol'] ?? $protocol) === $protocol) {
+                $entrances[] = [$protocol, $observed['destination'], $observed['destinationPort']];
+                $targets[] = [$protocol, $target['address'], $target['port']];
+            }
+            if (isset($expected['address']) && ($expected['protocol'] ?? $protocol) === $protocol) {
+                $entrances[] = [$protocol, $expected['address'], $expected['port']];
+                $targets[] = [$protocol, $expected['target'], $expected['targetPort']];
+            }
         }
         // A PF shrink can finish before its verification is committed.
         foreach ($state['records'] as $row) {
             $entry = $row['entry'];
             if (($row['withdraw'] || $row['confirming'] || $row['result'] === 'Pending')
-                && (in_array([$entry['externalAddress'], $entry['externalPort']], $entrances, true)
-                    || in_array([$entry['targetAddress'], $entry['targetPort']], $targets, true))) {
+                && (in_array([$entry['protocol'], $entry['externalAddress'], $entry['externalPort']], $entrances, true)
+                    || in_array([$entry['protocol'], $entry['targetAddress'], $entry['targetPort']], $targets, true))) {
                 return true;
             }
             foreach ($row['deviations'] as $d) {
-                if ($d['withdrawal'] !== 'Verified' && (in_array([$d['address'], $d['externalPort']], $entrances, true)
-                    || in_array([$d['targetAddress'], $d['targetPort']], $targets, true))) {
+                if ($d['withdrawal'] !== 'Verified' && (in_array([$d['protocol'], $d['address'], $d['externalPort']], $entrances, true)
+                    || in_array([$d['protocol'], $d['targetAddress'], $d['targetPort']], $targets, true))) {
                     return true;
                 }
             }
@@ -63,15 +69,15 @@ final class IncidentResolution
                 continue;
             }
             foreach ($report['runtime']['rules'] as $rule) {
-                if (!isset($rule['destination'])) {
+                if (!isset($rule['destination'], $rule['protocol'])) {
                     return true;
                 }
-                $actual = [$rule['destination'], $rule['destinationPort']];
+                $actual = [$rule['protocol'], $rule['destination'], $rule['destinationPort']];
                 if ($rule['kind'] === 'Rdr') {
                     if (in_array($actual, $entrances, true)) {
                         return true;
                     }
-                    $actual = [$rule['translation']['address'], $rule['translation']['port']];
+                    $actual = [$rule['protocol'], $rule['translation']['address'], $rule['translation']['port']];
                 }
                 if (in_array($actual, $targets, true)) {
                     return true;

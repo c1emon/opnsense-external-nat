@@ -243,6 +243,9 @@ final class StateStore
                         || !array_key_exists('mappingId', $item)
                         || $item['mappingId'] !== null || ($item['mappingVersion'] ?? $item['endpointVersion'] ?? null) !== null))
                     || !is_bool($item['verified'] ?? null) || !is_string($actual['device'] ?? null)
+                    || (isset($actual['protocol']) && !in_array($actual['protocol'], StaticProfile::PROTOCOLS, true))
+                    || (isset($expected['protocol']) && !in_array($expected['protocol'], StaticProfile::PROTOCOLS, true))
+                    || (isset($item['pass']) && ($item['pass']['protocol'] ?? null) !== ($actual['protocol'] ?? null))
                     || !in_array($actual['kind'] ?? null, ['Rdr', 'Filter'], true)
                     || !IncidentEvidence::validEndpoint($actual['destination'] ?? null, $actual['destinationPort'] ?? null)
                     || ($actual['kind'] === 'Rdr' && !IncidentEvidence::validEndpoint(

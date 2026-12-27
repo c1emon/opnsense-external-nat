@@ -22,13 +22,14 @@ function syslog($level, $message): bool
 }
 
 $snapshot = Snapshot::local($store);
-$qualified = Snapshot::capabilities($snapshot);
-verify($qualified['compatibility'] === 'Full');
+// The current candidate cannot claim Full, even when old product metadata is present.
+$candidate = Snapshot::capabilities($snapshot);
+verify($candidate['compatibility'] === 'Unsupported');
+$qualified = ['compatibility' => 'Full'] + $candidate;
 $full = lab45ExpectedBuild(['--full=0.6.7']);
 verifyLab45Build($qualified, $full);
 // The historical package and the pre-qualification candidate carry their own Snapshot code.
 $historical = ['pluginVersion' => '0.6.6'] + $qualified;
-$candidate = ['compatibility' => 'Unsupported'] + $qualified;
 verifyLab45Build($historical, lab45ExpectedBuild([]));
 $expected = lab45ExpectedBuild(['--candidate=0.6.7']);
 verifyLab45Build($candidate, $expected);
@@ -87,9 +88,9 @@ $db->close();
 echo "Readiness invalidation and versioned check under unreadable policy passed\n";
 StaticAnchor::$foreign = true;
 StaticAnchor::$foreignRules = [
-    ['kind' => 'Rdr', 'device' => 'vtnet3', 'tag' => 'extra', 'source' => 'any',
+    ['protocol' => 'TCP', 'kind' => 'Rdr', 'device' => 'vtnet3', 'tag' => 'extra', 'source' => 'any',
         'destination' => '10.40.0.2', 'destinationPort' => 8443, 'translation' => ['address' => '10.50.0.99', 'port' => 443]],
-    ['kind' => 'Filter', 'device' => 'vtnet3', 'label' => 'other', 'tagged' => 'extra', 'quick' => true,
+    ['protocol' => 'TCP', 'kind' => 'Filter', 'device' => 'vtnet3', 'label' => 'other', 'tagged' => 'extra', 'quick' => true,
         'source' => 'any', 'destination' => '10.50.0.99', 'destinationPort' => 443],
 ];
 StaticAnchor::$failLoads = 3;
@@ -131,7 +132,7 @@ verify($view['protection'] === (array)$emergency[4]->response->body->protection 
 $reply = applyBatch($store, $service, $emergency[5]->request->body->upsert);
 verify($reply['results'][0]['outcome'] === $emergency[5]->response->body->results[0]->outcome);
 $incident = example('incident-save-failure')[2]->response->body;
-StaticAnchor::$modified['@m-a'] = [['kind' => 'Rdr', 'destination' => '10.40.0.2',
+StaticAnchor::$modified['@m-a'] = [['protocol' => 'TCP', 'kind' => 'Rdr', 'destination' => '10.40.0.2',
     'destinationPort' => 9443, 'device' => 'vtnet2', 'translation' => ['address' => '10.50.0.10', 'port' => 443]]];
 $db = new \SQLite3("$dir/state.sqlite");
 $db->exec("CREATE TRIGGER outage BEFORE UPDATE ON gateway BEGIN SELECT RAISE(ABORT, 'outage'); END");
@@ -152,7 +153,7 @@ $reply = $service->execute('resume', $body);
 verify($reply['outcome'] === example('stopped-resume')[6]->response->body->outcome);
 $orphan = example('orphan-filter')[0]->response->body->risks[0];
 StaticAnchor::$foreign = true;
-StaticAnchor::$foreignRules = [['kind' => 'Filter', 'destination' => '10.50.0.99', 'destinationPort' => 443]];
+StaticAnchor::$foreignRules = [['protocol' => 'TCP', 'kind' => 'Filter', 'destination' => '10.50.0.99', 'destinationPort' => 443]];
 StaticAnchor::$failLoads = 3;
 $risk = $observe()['risks'][0];
 verify($risk['scope'] === $orphan->scope && $risk['mappingIds'] === $orphan->mappingIds

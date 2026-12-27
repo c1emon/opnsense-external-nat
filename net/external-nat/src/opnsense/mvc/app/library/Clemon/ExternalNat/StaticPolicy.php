@@ -59,7 +59,7 @@ final class StaticPolicy
                         'addressCategories' => in_array($value, ['Private', 'Shared', 'GlobalUnicast'], true),
                         'externalCIDRs', 'targetCIDRs' => self::cidr($value),
                         'externalPorts', 'targetPorts' => $values === ['*'] || self::port($value),
-                        default => (StaticProfile::RULE_FIELDS[$field] ?? null) === $value,
+                        default => in_array($value, StaticProfile::RULE_FIELDS[$field] ?? [], true),
                     }, 'rule value');
                 }
             }
@@ -154,6 +154,7 @@ final class StaticPolicy
         if ($item->interface === $state['interface']) {
             foreach ($state['rules'] as $rule) {
                 if (self::allowsAddress($rule, $item->externalAddress)
+                    && in_array($item->protocol, $rule['protocols'], true)
                     && self::matchesPort($rule['externalPorts'], $item->externalPort)
                     && (!isset($rule['targetCIDRs']) || self::contains($rule['targetCIDRs'], $item->targetAddress))
                     && self::matchesPort($rule['targetPorts'] ?? ['*'], $item->targetPort)) {

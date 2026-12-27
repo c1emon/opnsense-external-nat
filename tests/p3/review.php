@@ -85,7 +85,7 @@ $state['audit'] = str_repeat('a', 64);
 $state['rollbackId'] = str_repeat('b', 32);
 $state = $store->locked(fn() => $store->saveMappings($state));
 StaticAnchor::$modified['@m-a'] = [[
-    'kind' => 'Rdr', 'destination' => '10.40.0.2', 'destinationPort' => 9443,
+    'protocol' => 'TCP', 'kind' => 'Rdr', 'destination' => '10.40.0.2', 'destinationPort' => 9443,
     'device' => 'vtnet2', 'translation' => ['address' => '10.50.0.10', 'port' => 443],
 ]];
 $db->exec("CREATE TRIGGER outage BEFORE UPDATE ON gateway BEGIN SELECT RAISE(ABORT, 'outage'); END");

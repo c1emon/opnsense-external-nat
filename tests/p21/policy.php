@@ -48,7 +48,7 @@ check(StaticPolicy::category('100.127.255.255') === 'Shared' && StaticPolicy::ca
 foreach (['interface' => '', 'maxEndpoints' => -1, 'maxMappings' => '3', 'rules' => (object)[], 'revision' => 0, 'extra' => 1] as $k => $v) {
     reject(fn() => $parse(array_replace($doc, [$k => $v])));
 }
-foreach ([['enabled' => false, 'protocols' => ['TCP', 'UDP']], ['externalPorts' => ['*', '80']],
+foreach ([['enabled' => false, 'protocols' => ['TCP', 'SCTP']], ['externalPorts' => ['*', '80']],
     ['externalPorts' => ['0']], ['externalPorts' => [80]], ['externalPorts' => ['81-80']],
     ['targetPorts' => ['65536']], ['targetCIDRs' => []], ['externalCIDRs' => ['::/0']],
     ['addressCategories' => null], ['enabled' => 0], ['extra' => ['x']]] as $change) {

@@ -22,7 +22,7 @@ trait StaticAnchorRules
         foreach ($records as $row) {
             $item = $row['entry'];
             $tag = self::tag($row);
-            $match = "on {$row['device']} " . StaticProfile::PF_MATCH . " from any to ";
+            $match = "on {$row['device']} inet proto " . strtolower($item['protocol']) . " from any to ";
             $vip = "{$item['targetAddress']} port {$item['targetPort']}";
             $nat .= "rdr {$match}{$item['externalAddress']} port {$item['externalPort']} tag $tag -> $vip\n";
             $filter .= "pass in quick {$match}$vip tagged $tag keep state label \"$tag\"\n";
@@ -68,7 +68,7 @@ trait StaticAnchorRules
             $item = $row['entry'];
             $report = PfObservation::compare(
                 $pairs[$key] + $sets, $row['device'], $item['externalAddress'], $item['externalPort'],
-                $item['targetAddress'], $item['targetPort'], self::tag($row)
+                $item['targetAddress'], $item['targetPort'], self::tag($row), $item['protocol']
             );
             if ($report['runtime']['result'] === 'Match') {
                 $live[$key] = $row;
