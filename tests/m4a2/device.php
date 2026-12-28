@@ -65,9 +65,36 @@ case 'delete6':
 case 'lost6':
 case 'return6':
     verify(count($rows) === 4 && OperationFacts::available(InterfaceFacts::current('wan'), 'fd40::2') === ($action === 'return6'));
-    foreach (['observe', 'rebind'] as $operation) {
-        $reply = $service->execute($operation, (object)[]);
-        verify(!isset($reply['error']) && $reply['risks'] === []);
+    require_once 'config.inc';
+    $reply = MappingChannel::request('observe', '{}');
+    verify(!isset($reply['error']) && $reply['risks'] === [] && $reply['coverage']['declarations']
+        && $reply['coverage']['risks'] && $reply['protection']['complete'] && count($reply['mappings']) === 4);
+    $seen = [];
+    foreach ($reply['mappings'] as $mapping) {
+        $key = '@' . $mapping['mapping']['mappingId'];
+        verify(isset($rows[$key]) && !isset($seen[$key]));
+        $seen[$key] = true;
+        $v6 = $rows[$key]['entry']['family'] === 'IPv6';
+        verify($mapping['phase'] === ($v6 ? 'Paused' : 'Active')
+            && $mapping['mappingVersion'] === $rows[$key]['mappingVersion'] && count($mapping['endpoints']) === 1
+            && $mapping['endpoints'][0]['endpointVersion'] === $rows[$key]['endpointVersion']);
+        if ($v6 && $action === 'return6') {
+            verify($rows[$key]['phase'] === 'Paused' && $mapping['reasons'] === []);
+        }
+    }
+    echo 'configd observe revision ', $reply['revision'], " IPv6 Paused with prior versions\n";
+    if ($action === 'return6') {
+        // Keep the inspection worker excluded. Only the original request may trigger rebind.
+        verify($reply['revision'] === $state['revision']);
+        $deadline = hrtime(true) + 40_000_000_000;
+        do {
+            usleep(100000);
+            $current = $store->mappings();
+            verify(!$current['incidents'] && !$current['orphans'] && count($current['records']) === 4);
+            $pending = array_filter($current['records'], static fn($row) => $row['phase'] !== 'Active'
+                || $row['result'] !== 'Succeeded' || $row['confirming'] || $row['withdraw']);
+        } while ($pending && hrtime(true) < $deadline);
+        verify(!$pending && (int)$current['revision'] > (int)$reply['revision']);
     }
     break;
 case 'before6':
@@ -89,10 +116,11 @@ if (in_array($action, ['before6', 'lost6', 'return6'], true)) {
         $old = json_decode(file_get_contents($baseline), true, 4, JSON_THROW_ON_ERROR);
         foreach ($versions as $key => [$mapping, $endpoint]) {
             verify($mapping === $old[$key][0]);
-            if ($owned[$key]->mapping->family === 'IPv4') {
+            if ($owned[$key]->mapping->family === 'IPv4' || $action === 'lost6') {
                 verify($endpoint === $old[$key][1]);
             } elseif ($action === 'return6') {
-                verify(MappingRecord::version($endpoint) && (int)$endpoint > (int)$old[$key][1]);
+                verify(MappingRecord::version($endpoint) && (int)$endpoint > (int)$old[$key][1]
+                    && (int)$endpoint > (int)$reply['revision']);
             }
         }
     }
