@@ -10,7 +10,7 @@
 | --- | --- |
 | G10 首拨 | 发放 .2 与 ::2。设备 `php tests/m4a5/device.php configure full` 后 `php tests/m4a5/device.php apply abcd`，记录逻辑版本、实际版本和稳定时间。两族分别在连续满 60 秒且重新核实后开放。执行 `bash upstream.sh down`，观察网关链路、残留地址、旧入口撤销、PF 空和四条声明保留。断线时无 WAN 路径，跳过新流判定。 |
 | G11 同址 | `bash upstream.sh same` 后执行 link，延迟 ipv6。记录 IPv4 首次有效采样和恢复，再发放 ::2。前次等待已完成且证据有效时，两族分别独立复核恢复，无需重等。若客户端提前复用旧地址，记录内核属性与 IA_NA 时序，不能据此认定延迟就绪已覆盖。撤净后新端点换版，逻辑版本和 baseRevision 不变。再次 down 并确认撤净。 |
-| G11 换址 | `bash upstream.sh change` 后执行 link 和 ipv6。link 将旧 .2/32 和 ::2/128 显式送入新 ppp0。新 .3 与 ::3 稳定前后均对新旧地址发新流，旧址一直不通，新址仅稳定复核后通。设备执行 `php tests/m4a5/device.php delete cd` 核实 IPv6 单独撤销且 IPv4 保持，再 delete ab，复查新旧两族无回显、无后端收件、PF 空，最后 clear 和宿主 down。 |
+| G11 换址 | `bash upstream.sh change` 后执行 link 和 ipv6。link 将旧 .2/32 和 ::2/128 显式送入新 ppp0。新 .3 与 ::3 稳定前后均对新旧地址发新流，本轮已在重拨前撤净，旧址须持续阻断，新址仅稳定复核后通。设备执行 `php tests/m4a5/device.php delete cd` 核实 IPv6 单独撤销且 IPv4 保持，再 delete ab，复查新旧两族无回显、无后端收件、PF 空，最后 clear 和宿主 down。 |
 
 ## G11 快速同址重拨回归
 
@@ -25,10 +25,10 @@
 
 另起隔离轮次，沿用同一固定后端和地址对。先确认 .2、::2 已开放。切换上游发放 .3、::3，允许立即重拨，不等旧 Anchor 清空。预先开始入口观测，分族记录新链路就绪、旧址路由可用、旧址新流到包、旧规则撤销、端点及收据的先后。旧址 /32 和 /128 均须经新 ppp0 送达。原脚本的分步换址只能验证各检查点，若探测启动晚于撤销，首包窗口仍未覆盖。
 
-确认真实换址后，旧址新流须到达网关且后端无收据。新址须满 60 秒并重核后才可开放。整组换回 .2、::2 也重等。若内核短暂保留原址，单列地址属性、IPv6CP 和 IA_NA 时序。旧址异常实收单列，不能归入允许的同址恢复。最后撤销、验空和清理。
+按[实际换址判据](../../../docs/m4a5.md#实际换址的撤销时序)记录事件、巡检与撤销时序。确认旧址新流到达网关。正常检测和执行期间若有收据，逐条核对原授权和固定目标，误投即失败。确认撤净后再发全新标记，旧址须无回显、无收据。新址须满 60 秒并重核后才可开放。整组换回 .2、::2 也重等。若内核短暂保留原址，单列地址属性、IPv6CP 和 IA_NA 时序，不能替代失址后验证。最后撤销、验空和清理。
 
 ## G12 事件与巡检取证
 
 - 串口记录 mpd 版本和 `ifconfig -L pppoe0`。用 `/usr/local/libexec/external-nat-ifprobe pppoe0` 核对 boot、索引、iface/ppp/tee/pppoe/tcpmss 节点及 pppIPv6。再用 `php tests/m4a5/device.php facts` 核对[分族绑定与地址](../../../docs/m4a5.md#pppoe-会话与分族就绪)。区分 Down、Unknown 和可信空集。逐族对照稳定文件的 since、now、absent 和 deadlines。按单调时间核算，不能用拨号时刻推算，不能用断线时长补足等待。采样间隔超过 90 秒须重等。
-- 在自主阶段先取原生 PF 和 device.php pf 快照，再查 interfaces/observe。对照 newwanip、过滤器重载、configd 的 Inspect External NAT static mappings 时间及每分钟 cron，分别记录通知与巡检。期间不调用 inspect、apply 或手动重载。无法区分触发来源时仅报告自主收敛，手动触发单列。
+- 在自主阶段先取原生 PF 和 device.php pf 快照，再查 interfaces/observe。对照 newwanip、过滤器重载、configd 的 Inspect External NAT static mappings 时间及每分钟 cron，分别记录通知与巡检。独立核对主 NAT 和过滤规则的父级调用点及子锚，调用点丢失后需人工恢复仍判失败。期间不调用 inspect、apply 或手动重载。无法区分触发来源时仅报告自主收敛，手动触发单列。
 - 每个可路由检查点用 /srv/lab/m4a5-wan/observe 从 10.40.0.1、3ffe:6e61:7404::1 对相应目的地址的 56301 逐族测 TCP、UDP，使用未复用的源端口。核对 ppp0 路由、网关入口到包、专用 Anchor 的 rdr/pass 对及 /tmp/m4a3.receipts。特别核实旧址探测包到达新链路。只有超时不足以证明撤销。
