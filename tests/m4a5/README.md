@@ -1,5 +1,7 @@
 # M4A.5g 固定后端入口
 
+[5h 正式 LB](../../docs/m4a5-h.md) 单独使用 [lb.php](lb.php)。仅允许 Controller 写入映射。验空后执行 clear 清除临时账户与授权，随后销毁来宾。
+
 仅限新建的隔离 OPNsense 26.7 Nano amd64 来宾，沿用 [M4A.4](../../docs/m4a4-device.md) 的介质、三块网卡及管理边界。每个步骤在来宾串口单独运行。期间不连接 Controller。宿主另按[新流观察](../../../external-nat-controller/experiments/m4a5/README.md)核对下一跳、精确的 rdr/pass 对、全新源端口和后端收据。以下是复验方法，结果另记。
 
 将已核对来源的 Mk、Templates、仓库 net（不含 work）、tests/m4a2/wan.php、tests/m4a3/{backend.sh,echo.php}、tests/support/common.php 和 tests/m4a5 置于同一可写的临时构建根目录。
