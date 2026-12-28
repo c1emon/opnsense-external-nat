@@ -62,6 +62,12 @@ trait StaticAnchorRules
         foreach (['rdrRules' => 'Rdr', 'filterRules' => 'Filter'] as $group => $kind) {
             foreach ($sets[$group] as $line) {
                 $rule = PfObservation::parse($line, $kind);
+                if (isset($tags[$rule['tagged'] ?? ''], $tags[$rule['label'] ?? ''])
+                    && $rule['tagged'] !== $rule['label']) {
+                    // A crossed filter cannot prove exclusive ownership. Still retain
+                    // its actual tagged match as evidence for incident classification.
+                    $complete = false;
+                }
                 // A lost DNAT tagged condition can still identify a deviation by
                 // label. Only the expected mode can decide whether it matches.
                 $key = $tags[$rule['tag'] ?? $rule['tagged'] ?? $rule['label'] ?? ''] ?? null;

@@ -56,6 +56,12 @@ final class MappingView
                     $waiting['waiting'] = [['address' => $row['entry']['externalAddress'], 'reason' => $reason]];
                 }
             }
+            if (isset($plan['blocked'][$key])) {
+                // Keep ownership and the actual PF evidence even when this profile
+                // can no longer authorize a shared reload.
+                $runtimeKnown = false;
+                $reasons = array_values(array_unique([...$reasons, 'EvidenceIncomplete']));
+            }
             $mappings[] = $waiting + [
                 'mapping' => $row['entry'], 'mappingVersion' => $row['mappingVersion'],
                 'baseRevision' => $row['baseRevision'], 'phase' => $row['phase'],

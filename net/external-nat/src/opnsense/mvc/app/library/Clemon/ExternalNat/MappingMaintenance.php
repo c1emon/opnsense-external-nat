@@ -168,10 +168,11 @@ final class MappingMaintenance
         if (!$pf['complete']) {
             throw new \DomainException('Incomplete rules');
         }
+        $blocked = StaticSharing::blocked($run->state);
         foreach ($pf['reports'] as $key => $report) {
             $row = $run->state['records'][$key];
             if ($report['conflict'] === 'Unknown' || ($report['runtime']['rules']
-                && (!isset($pf['live'][$key]) || $row['phase'] !== 'Active' || $row['result'] !== 'Succeeded'
+                && (isset($blocked[$key]) || !isset($pf['live'][$key]) || $row['phase'] !== 'Active' || $row['result'] !== 'Succeeded'
                     || $row['device'] !== $facts['device'] || $report['conflict'] !== 'Clear'
                     || !OperationFacts::entryAvailable($facts, $row['entry'])
                     || in_array($row['entry']['targetAddress'], $local, true)

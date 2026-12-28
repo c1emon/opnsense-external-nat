@@ -203,6 +203,12 @@ final class MappingBatch
         if ($intent === 'Restore' && !empty($pf['reports'][$key]['runtime']['rules'])) {
             return $this->result($id, $intent, 'Rejected', 'PendingOperation');
         }
+        // Recheck against the actual preceding admissions, including capacity-only
+        // declarations. No attempt may proceed on the strength of a stale batch plan.
+        $owners = [$key => ['entry' => (array)$item]] + $run->state['records'];
+        if (isset(StaticSharing::blocked(['records' => $owners] + $run->state)[$key])) {
+            return $this->result($id, $intent, 'Rejected', 'EntryConflict');
+        }
         $wait = StaticAllocation::eligibility($run->state, (array)$item, $facts);
         if (in_array($wait, ['LinkDown', 'NoAddress'], true)) {
             if ($intent !== 'Restore') {

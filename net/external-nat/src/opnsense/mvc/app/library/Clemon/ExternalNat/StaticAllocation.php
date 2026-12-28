@@ -56,6 +56,9 @@ final class StaticAllocation
     /** Replacing an anchor must preserve the authorization and binding of every pair. */
     public static function reloadable(array $state, array $records, array $facts): bool
     {
+        if (array_intersect_key($records, StaticSharing::blocked($state))) {
+            return false;
+        }
         foreach ($records as $key => $row) {
             if (($state['records'][$key] ?? null) !== $row || $row['device'] !== $facts['device']
                 || $row['phase'] !== 'Active' || $row['withdraw'] || !in_array($row['result'], ['Pending', 'Succeeded'], true)
@@ -87,36 +90,20 @@ final class StaticAllocation
         array $new = [], ?array $prior = null, array $restore = [], array $early = []
     ): array
     {
-        $occupied = $groups = $denied = $eligible = $wait = [];
-        foreach ($prior ?? $state['records'] as $row) {
-            foreach (MappingIdentity::reservations($row['entry']) as $key) {
-                $occupied[$key] = true;
-            }
-        }
+        $uncertain = $denied = $eligible = $wait = [];
         foreach ($new as $id => $entry) {
             $reason = self::eligibility($state, $entry, $facts);
-            if ($reason && $reason !== 'EvidenceIncomplete') {
-                $denied[$id] = $reason;
-                continue;
-            }
-            [$outside, $inside] = MappingIdentity::reservations($entry);
-            if (isset($occupied[$outside]) || isset($occupied[$inside])) {
-                $denied[$id] = 'EntryConflict';
-                continue;
-            }
-            $groups[$outside][$id] = $groups[$inside][$id] = $reason;
-            if ($reason) {
+            if ($reason === 'EvidenceIncomplete') {
+                $uncertain[$id] = $reason;
+            } elseif ($reason !== null) {
                 $denied[$id] = $reason;
             }
         }
-        foreach ($groups as $group) {
-            if (count($group) > 1) {
-                $reason = in_array('EvidenceIncomplete', $group, true) ? 'EvidenceIncomplete' : 'EntryConflict';
-                foreach ($group as $id => $_) {
-                    $denied[$id] ??= $reason;
-                }
-            }
+        $prior ??= $state['records'];
+        if ($new) {
+            $denied += StaticSharing::arbitrate($state, $prior, array_diff_key($new, $denied), $uncertain);
         }
+        $blocked = StaticSharing::blocked(['records' => $prior] + $state);
         $usage = self::usage($state['records']);
         $room = max(0, $state['maxMappings'] - $usage['mappings']);
         $candidates = array_diff_key($new, $denied);
@@ -133,16 +120,16 @@ final class StaticAllocation
             if (!self::waiting($row, isset($early[$id]), $now)) {
                 continue;
             }
-            $reason = self::eligibility($state, $row['entry'], $facts);
+            $reason = isset($blocked[$id]) ? 'EvidenceIncomplete' : self::eligibility($state, $row['entry'], $facts);
             if ($reason === null) {
                 $eligible[$id] = true;
             } else {
                 $wait[$id] = $reason;
             }
         }
-        // A stopped declaration already owns its logical slot and both exclusive keys.
+        // A stopped declaration still owns its logical slot and ingress reservation.
         foreach ($restore as $id => $entry) {
-            $reason = self::eligibility($state, $entry, $facts);
+            $reason = isset($blocked[$id]) ? 'EvidenceIncomplete' : self::eligibility($state, $entry, $facts);
             if ($reason === null) {
                 $eligible[$id] = true;
             } elseif (in_array($reason, ['NoAddress', 'LinkDown'], true)) {
@@ -168,6 +155,6 @@ final class StaticAllocation
             }
             $open = [];
         }
-        return compact('open', 'denied', 'wait');
+        return compact('open', 'denied', 'wait', 'blocked');
     }
 }

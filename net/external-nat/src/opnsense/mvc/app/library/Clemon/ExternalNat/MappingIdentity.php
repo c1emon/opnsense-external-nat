@@ -2,7 +2,7 @@
 
 namespace Clemon\ExternalNat;
 
-/** Immutable network identity and the two exclusive reservations of a static mapping. */
+/** An exclusive ingress reservation and the target used for sharing decisions. */
 final class MappingIdentity
 {
     public static function sameNetwork(array $a, array $b): bool

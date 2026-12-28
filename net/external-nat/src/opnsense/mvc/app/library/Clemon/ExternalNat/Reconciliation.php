@@ -84,7 +84,8 @@ final class Reconciliation
             // Do not journal a new attempt while the shared anchor cannot be reloaded.
             $pf = IncidentRecorder::inspectAndContain($run);
             $facts = OperationFacts::opening($run, $pf);
-            if (StaticAllocation::eligibility($run->state, $item, $facts) !== null
+            if (isset(StaticSharing::blocked($run->state)[$key])
+                || StaticAllocation::eligibility($run->state, $item, $facts) !== null
                 || !StaticAllocation::canExpand($run->state, $pf, $facts)) {
                 continue;
             }

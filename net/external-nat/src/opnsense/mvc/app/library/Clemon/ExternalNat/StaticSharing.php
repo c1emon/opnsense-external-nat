@@ -89,6 +89,69 @@ final class StaticSharing
         return in_array('Combined', $modes, true) ? self::MODES : $modes;
     }
 
+    /** Evaluate all owners together, including inactive or unresolved declarations. */
+    public static function blocked(array $state): array
+    {
+        $settings = self::intersection($state['sharing'] ?? [], VerifiedSharing::PROFILES);
+        $targets = $ingress = $blocked = [];
+        foreach ($state['records'] as $id => $row) {
+            [$outside, $inside] = MappingIdentity::reservations($row['entry']);
+            if (isset($ingress[$outside])) {
+                $blocked[$id] = $blocked[$ingress[$outside]] = true;
+            }
+            $ingress[$outside] = $id;
+            $targets[$inside][$id] = $row['entry'];
+        }
+        foreach ($targets as $group) {
+            if (!self::permits($group, $settings)) {
+                $blocked += array_fill_keys(array_keys($group), true);
+            }
+        }
+        return $blocked;
+    }
+
+    /** Prior reservations win. Evaluate simultaneous new contenders before either quota. */
+    public static function arbitrate(array $state, array $prior, array $new, array $uncertain): array
+    {
+        $settings = self::intersection($state['sharing'] ?? [], VerifiedSharing::PROFILES);
+        $occupied = $owners = $ingress = $targets = $denied = [];
+        foreach ($prior as $id => $row) {
+            [$outside, $inside] = MappingIdentity::reservations($row['entry']);
+            $occupied[$outside] = true;
+            $owners[$inside][$id] = $row['entry'];
+        }
+        foreach ($new as $id => $entry) {
+            [$outside, $inside] = MappingIdentity::reservations($entry);
+            if (isset($occupied[$outside]) || !self::permits(($owners[$inside] ?? []) + [$id => $entry], $settings)) {
+                $denied[$id] = 'EntryConflict';
+                continue;
+            }
+            $ingress[$outside][$id] = true;
+            $targets[$inside][$id] = $entry;
+        }
+        foreach ($targets as $key => $group) {
+            // Exact ingress competitors are handled by their own group. Do not
+            // let the repeated ingress alone disqualify a legal third entry.
+            $unique = [];
+            foreach ($group as $entry) {
+                $unique[MappingIdentity::reservations($entry)[0]] = $entry;
+            }
+            if (self::permits(($owners[$key] ?? []) + $unique, $settings)) {
+                unset($targets[$key]);
+            }
+        }
+        foreach ($ingress + $targets as $group) {
+            if (count($group) === 1) {
+                continue;
+            }
+            $reason = array_intersect_key($group, $uncertain) ? 'EvidenceIncomplete' : 'EntryConflict';
+            foreach ($group as $id => $_) {
+                $denied[$id] ??= $reason;
+            }
+        }
+        return $denied + $uncertain;
+    }
+
     /** Reject a loss still in use and report whether the change grants any new shape. */
     public static function checkChange(array $state, array $sharing): bool
     {

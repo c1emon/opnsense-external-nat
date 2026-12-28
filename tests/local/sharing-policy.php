@@ -51,6 +51,11 @@ verify($candidate['compatibility'] === 'Unsupported' && !$candidate['profiles'])
 
 // Seed a mixed shared target with a waiting declaration and an unresolved deletion.
 $op = example('create-delete')[1]->request->body->upsert[0];
+$peer = (object)['intent' => 'Create', 'mapping' => (object)(['mappingId' => 'm-b',
+    'externalAddress' => '10.40.0.3'] + (array)$op->mapping)];
+verify(array_column(applyBatch($store, $service, [$op, $peer])['results'], 'reason')
+    === ['EntryConflict', 'EntryConflict']);
+verify(!$store->mappings()['records']);
 verify(applyBatch($store, $service, [$op])['results'][0]['outcome'] === 'Accepted');
 $state = $store->mappings();
 $row = $state['records']['@m-a'];
@@ -60,6 +65,13 @@ foreach (['m-b' => ['externalAddress' => '10.40.0.3'], 'm-c' => ['externalPort' 
 $state['records']['@m-c']['phase'] = 'Deleting';
 $state['records']['@m-c']['withdraw'] = true;
 $state = $store->locked(fn() => $store->saveMappings($state));
+$store->locked(static function () use ($store, $state) {
+    $store->hint->set(['revision' => $state['revision'], 'token' => 'stale', 'ready' => true,
+        'pf' => 'p', 'binding' => 'b', 'local' => 'l', 'device' => 'd', 'runtime' => 'r']);
+    return [];
+});
+$snapshot = Snapshot::local($store);
+verify($snapshot['changeToken'] === null && !$snapshot['runtimeKnown']);
 $config = StateStore::configuration($state);
 $separate = [['multipleExternalEntries' => ['Addresses', 'Ports']] + $profile];
 verify(StaticSharing::checkChange(['records' => [], 'sharing' => $separate], [$profile]));

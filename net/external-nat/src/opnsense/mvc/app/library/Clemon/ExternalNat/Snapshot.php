@@ -19,6 +19,8 @@ final class Snapshot
             $store->operationState(), StateStore::markers($lock), $store->hint->get(), $store->disabling(),
         ]);
         $combinations = StaticProfile::combinations($state['rules']);
+        // A firmware qualification can change without a local revision change.
+        $sharingKnown = !StaticSharing::blocked($state);
         $data = [
             'revision' => $state['revision'], 'maxMappings' => $state['maxMappings'],
             'maxEndpoints' => $state['maxEndpoints'], 'registerAnchors' => $state['registerAnchors'],
@@ -26,13 +28,13 @@ final class Snapshot
             'sharing' => $state['sharing'],
             'usage' => StaticAllocation::usage($state['records']),
             'incidents' => StateStore::publicIncidents($state['incidents'] + ($pending['incidents'] ?? [])),
-            'runtimeKnown' => isset($hint['pf'], $hint['binding'], $hint['local'], $hint['device'], $hint['runtime']),
+            'runtimeKnown' => $sharingKnown && isset($hint['pf'], $hint['binding'], $hint['local'], $hint['device'], $hint['runtime']),
             'pending' => (bool)$state['orphans'] || (bool)array_filter($state['records'],
                 static fn($row) => $row['withdraw'] || $row['confirming'] || $row['result'] === 'Pending'),
             'policyUnreadable' => !empty($state['policyUnreadable']),
             'saveFailed' => (bool)$pending, 'disabling' => $disabling,
             'emergencyDisabled' => $state['emergencyDisabled'], 'retiring' => $state['retiring'],
-            'changeToken' => !$pending && !$disabling && empty($state['policyUnreadable'])
+            'changeToken' => $sharingKnown && !$pending && !$disabling && empty($state['policyUnreadable'])
                 && ($hint['revision'] ?? null) === $state['revision'] ? ($hint['token'] ?? null) : null,
             'inspection' => array_intersect_key($hint, array_flip(['ready', 'checkedAt', 'failure', 'pfUnavailable'])),
             'rollbackId' => $pending['rollback']['rollbackId'] ?? $state['rollbackId'],

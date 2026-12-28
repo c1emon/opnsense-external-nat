@@ -107,9 +107,10 @@ final class MappingOpening
 
     public static function repair(MappingOperation $run): void
     {
+        $blocked = StaticSharing::blocked($run->state);
         foreach (array_keys($run->state['records']) as $key) {
             $row = $run->state['records'][$key];
-            if ($row['phase'] !== 'Active' || $row['result'] !== 'Succeeded' || $row['withdraw']
+            if (isset($blocked[$key]) || $row['phase'] !== 'Active' || $row['result'] !== 'Succeeded' || $row['withdraw']
                 || $row['confirming'] || (!isset($run->early[$key]) && !RetryDelay::due($row)) || MappingRecovery::refreshProtection($run)) {
                 continue;
             }
