@@ -5,16 +5,29 @@ namespace Clemon\ExternalNat;
 /** Decide the authorized set before attempting any expansion. All actions run under the store lock. */
 final class DynamicFollow
 {
-    private static function binding(array $facts, string $family): string
+    /** The declaration fixes interface and family. Each attempt or reset already owns its canonical address. */
+    private static function binding(array $facts): string
     {
-        return json_encode([$facts['boot'], $facts['device'], $facts['instances'][$family]], JSON_THROW_ON_ERROR);
+        return json_encode([$facts['boot'], $facts['device']], JSON_THROW_ON_ERROR);
+    }
+
+    private static function matchesBinding(string $stored, array $facts): bool
+    {
+        if ($stored === self::binding($facts)) {
+            return true;
+        }
+        // Older v10 rows include the runtime instance. Accept only the original
+        // three-string encoding on the same boot and configured device.
+        $legacy = json_decode($stored, false, 3);
+        return is_array($legacy) && count($legacy) === 3 && is_string($legacy[2]) && $legacy[2] !== ''
+            && $legacy[0] === $facts['boot'] && $legacy[1] === $facts['device']
+            && json_encode($legacy) === $stored;
     }
 
     public static function bindingChanged(array $row, ?array $facts): bool
     {
-        $family = $row['entry']['family'];
-        return isset($facts['boot'], $facts['device'], $facts['instances'][$family])
-            && $row['binding'] !== self::binding($facts, $family);
+        return isset($facts['boot'], $facts['device'])
+            && !self::matchesBinding($row['binding'], $facts);
     }
 
     /** Mutate only the supplied copy for observation, or the durable owner during reconciliation. */
@@ -62,11 +75,10 @@ final class DynamicFollow
         }
         if (isset($owner['reset'])) {
             $ip = array_key_first($set);
-            $binding = self::binding($facts, $family);
             $reset = $owner['reset'];
-            if ($reset === true || $reset['address'] !== $ip || $reset['binding'] !== $binding
+            if ($reset === true || $reset['address'] !== $ip || !self::matchesBinding($reset['binding'], $facts)
                 || $reset['since'] > $facts['monotonic']) {
-                $reset = ['address' => $ip, 'binding' => $binding, 'since' => $facts['monotonic']];
+                $reset = ['address' => $ip, 'binding' => self::binding($facts), 'since' => $facts['monotonic']];
                 $owner['reset'] = $sampled ? $reset : true;
             }
             if ($facts['monotonic'] - $reset['since'] < AddressStability::WAIT_MS || $set[$ip] !== 'Available') {
@@ -92,8 +104,8 @@ final class DynamicFollow
             $entry = $owner['entry'];
             $selected = self::select($state, $owner, $facts, $local, $sampled);
             $grants = DynamicPolicy::grants($state, $entry);
-            // A confirmed new session invalidates the old rules even while the new
-            // family is unreadable. An incomplete binding alone proves no change.
+            // A confirmed reboot or device reassignment invalidates the old
+            // rules even when this family's address set is unreadable.
             foreach (DynamicRows::children($records, $key) as $id => $child) {
                 if (in_array($owner['phase'], ['Deleting', 'Stopped'], true)) {
                     continue;
@@ -157,7 +169,7 @@ final class DynamicFollow
         $ip = $entry['externalAddress'];
         $selected = self::select($state, $owner, $facts, $facts['local']);
         return ($selected[$ip] ?? null) === 'Available'
-            && $row['binding'] === self::binding($facts, $entry['family'])
+            && self::matchesBinding($row['binding'], $facts)
             && DeviceCapabilities::dynamic($state, $entry)
             && DnatConflict::inspect($facts['nat'], $facts['device'], $ip, $entry['externalPort'], $entry['protocol']) === 'Clear';
     }
@@ -210,7 +222,7 @@ final class DynamicFollow
     {
         $id = '@' . $entry['mappingId'];
         $previous = $state['records'][DynamicRows::key($entry)] ?? [];
-        $row = ['entry' => $entry, 'parent' => $id, 'binding' => self::binding($facts, $entry['family'])]
+        $row = ['entry' => $entry, 'parent' => $id, 'binding' => self::binding($facts)]
             + array_intersect_key($previous, ['retry' => null]) + $state['records'][$id];
         unset($row['reset']);
         return $row;

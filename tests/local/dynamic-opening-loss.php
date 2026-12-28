@@ -36,9 +36,6 @@ InterfaceFacts::$monotonic += 60000;
 $loseAfterLoad();
 InterfaceFacts::$addresses = ['10.40.0.2'];
 $service->inspectCycle();
-verify(!StaticAnchor::$live);
-InterfaceFacts::$monotonic += 60000;
-$service->inspectCycle();
 verify(isset(StaticAnchor::$live[$key]) && $store->mappings()['records'][$key]['result'] === 'Succeeded');
 // Force same-version repair and lose the address on that load as well.
 StaticAnchor::$live = [];

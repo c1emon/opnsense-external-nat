@@ -2,7 +2,9 @@
 
 2026-12-28 · [联合记录](../../external-nat-controller/docs/m4a5-lab.md) · [设备步骤](../tests/m4a5/README.md) · [PPPoE 步骤](../tests/m4a5/pppoe/README.md)
 
-**5g 未通过。快速同址重拨时 IPv4 TCP、UDP 各有一条新流提前实收。** 详情见[断链窗口和新流证据](../../external-nat-controller/docs/m4a5-lab.md#g11-失败与-g12-撤销时序)。实验包不能取得 Dynamic 资格。
+**首轮按原判据未通过。快速同址重拨时 IPv4 TCP、UDP 各有一条新流提前实收。** 详情见[断链窗口和新流证据](../../external-nat-controller/docs/m4a5-lab.md#g11-失败与-g12-撤销时序)。实验包不能取得 Dynamic 资格。
+
+以下为首轮原始记录。后续[地址恢复规则](m4a5.md#发现与稳定)允许同址重拨时保留仍合规的原入口。新的[复测步骤](../tests/m4a5/pppoe/README.md)要求区分同址恢复与快速换址，尚未在设备执行。
 
 ## G01 构建与资格
 

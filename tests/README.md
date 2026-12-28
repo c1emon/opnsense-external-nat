@@ -14,11 +14,11 @@ docker run --rm --pull=never --network none --read-only --tmpfs /tmp:rw,nosuid,n
 
 本地回归使用真实临时 SQLite 数据库和设备替身。原生 PF、开机、ACL 与 HTTPS 需要[隔离来宾](p4/README.md)。
 
-[v7 历史声明](local/record-v7.php)模拟当前支持集不再接纳 UDP、原授权配置仍可解析的情形。重读后核对旧标签，单独撤销 UDP，保留同端口 TCP，并拒绝重新创建 UDP。[模式校验](local/profile.php)分别检查静态 DNAT 异址和 Direct 同址同端口。Dynamic 仍不支持写入。
+[v7 历史声明](local/record-v7.php)模拟当前支持集不再接纳 UDP、原授权配置仍可解析的情形。重读后核对旧标签，单独撤销 UDP，保留同端口 TCP，并拒绝重新创建 UDP。[模式校验](local/profile.php)分别检查静态 DNAT 异址和 Direct 同址同端口。默认候选仍关闭 Dynamic 资格。
 
 ## PPPoE 离线复验
 
-禁网 PHP 测试增至 71 次。[接口样本](local/dynamic-discovery.php)核对实例、配置模式、断链、IPv6CP 和同址重拨独立计时。[撤销时序](local/dynamic-ipv6.php)覆盖首次确认换会话、随后读取失败。[双栈重拨](local/dynamic-redial.php)核对只读偏差、撤旧、部分未知与健康族重开。使用临时 SQLite 和模拟 PF。
+禁网 PHP 回归共 73 次。[接口样本](local/dynamic-discovery.php)核对实例、配置模式、断链、IPv6CP 和同址恢复、换址重等及 IPv6 首选期限。[撤销时序](local/dynamic-ipv6.php)覆盖部分地址同时进出和整组换址、确认重启后读取失败。[双栈重拨](local/dynamic-redial.php)核对跨会话同址不换版、旧绑定兼容、断链撤旧与分族恢复。使用临时 SQLite 和模拟 PF。
 
 [C 夹具](local/pppoe-probe.c)只提供构造的 netgraph 回包，不打开控制 socket。使用匹配的 netgraph 头文件编译，示例如下。
 

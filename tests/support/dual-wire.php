@@ -8,6 +8,14 @@ if (PHP_SAPI !== 'cli' || is_dir('/usr/local/opnsense') || getenv('ENAT_DISPOSAB
 }
 $multiple = ($argv[1] ?? '') === 'multiple';
 $dynamic = in_array($argv[1] ?? '', ['dynamic4', 'dynamic6'], true);
+if ($dynamic) {
+    // Give commit evidence the same clock as the scripted address events. Two
+    // simulated minutes can pass within a single second on the test host.
+    function gmdate(string $format, ?int $timestamp = null): string
+    {
+        return \gmdate($format, $timestamp ?? (1767225600 + intdiv(InterfaceFacts::$monotonic, 1000)));
+    }
+}
 require __DIR__ . '/sharing.php';
 
 InterfaceFacts::$addresses = ['10.40.0.2'];

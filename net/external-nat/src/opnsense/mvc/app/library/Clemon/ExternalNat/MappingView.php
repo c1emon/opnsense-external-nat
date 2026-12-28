@@ -143,7 +143,6 @@ final class MappingView
             }
         }
         unset($mapping, $endpoint);
-        unset($facts['observedAt'], $facts['local'], $facts['monotonic'], $facts['deadlines']);
-        return [$sample, $facts, $local, array_column($pf['reports'], 'conflict')];
+        return [$sample, OperationFacts::bindingSample($facts), $local, array_column($pf['reports'], 'conflict')];
     }
 }

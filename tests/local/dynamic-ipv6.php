@@ -40,11 +40,30 @@ InterfaceFacts::$addresses6 = [$b];
 $poll(1000);
 verify(array_keys($endpoints()) === [$b] && count(StaticAnchor::$live) === 1);
 InterfaceFacts::$addresses6[] = $a;
+// The remaining B never changed. A read alone cannot reopen A, but its
+// completed wait can be reused on the first trusted recovery poll.
+verify(array_keys($endpoints()) === [$b]);
 $poll();
-$poll(60000);
 $back = $endpoints();
 verify(count($back) === 2 && $back[$a]['endpointVersion'] > $both[$a]['endpointVersion']
     && $back[$b]['endpointVersion'] === $both[$b]['endpointVersion'] && $back[$b]['commit'] === $both[$b]['commit']);
+// Losing A and gaining C in one observation does not replace the entire set.
+$c = '2606:4700::20';
+InterfaceFacts::$addresses6 = [$b, $c];
+$poll(1000);
+verify(array_keys($endpoints()) === [$b] && $observe()['reasons'] === ['Stabilizing']);
+InterfaceFacts::$addresses6[] = $a;
+$poll(1000);
+$mixed = $endpoints();
+verify(count($mixed) === 2 && $mixed[$a]['endpointVersion'] > $back[$a]['endpointVersion']
+    && $mixed[$b]['endpointVersion'] === $both[$b]['endpointVersion'] && $mixed[$b]['commit'] === $both[$b]['commit']
+    && $observe()['reasons'] === ['Stabilizing']);
+$poll(58999);
+verify(count($endpoints()) === 2 && $observe()['reasons'] === ['Stabilizing']);
+$poll(1);
+verify($observe()['waiting'] === [['address' => $c, 'reason' => 'CapacityExceeded']]);
+InterfaceFacts::$addresses6 = [$a, $b];
+$poll();
 // A partially revoked rule keeps the other address, then full revocation stops the declaration.
 configure($store, $service, ['rules' => [['externalCIDRs' => ["$b/128"]] + $rule]]);
 verify(array_keys($endpoints()) === [$b] && count(StaticAnchor::$live) === 1);
@@ -56,15 +75,17 @@ verify(!StaticAnchor::$live && $observe()['phase'] === 'Stopped');
 verify(applyBatch($store, $service, [['intent' => 'Restore'] + $op])['results'][0]['outcome'] === 'Accepted');
 $poll(60000);
 verify(count(StaticAnchor::$live) === 2);
-// An unreadable family alone proves no loss. A new binding independently
-// invalidates both old endpoints even if IPv6 has not come up yet.
+// Even a new session cannot turn an unreadable address family into proven loss.
 $prior = $endpoints();
 InterfaceFacts::$addresses6 = null;
 verify($service->execute('inspect', (object)[])['failure']);
 verify(count(StaticAnchor::$live) === 2);
 InterfaceFacts::$instance = 'redial';
+verify($service->execute('inspect', (object)[])['failure']);
+verify(count(StaticAnchor::$live) === 2);
+// A reboot independently invalidates the old pairs, even if the second probe fails.
+InterfaceFacts::$boot = 'boot2';
 StaticAnchor::$onRead = static function (): void {
-    // The poll proved the binding change, but the subsequent probe fails.
     StaticAnchor::$onRead = null;
     InterfaceFacts::$link = 'Unknown';
 };
@@ -85,3 +106,16 @@ verify($stopped['phase'] === 'Stopped' && !StaticAnchor::$live
     && $stopped['deviations'][0]['targetAddress'] === 'fd92::41' && $stopped['deviations'][0]['withdrawal'] === 'Verified');
 verify(applyBatch($store, $service, [], ['multi'])['results'][0]['outcome'] === 'Deleted');
 verify(!$store->mappings()['records']);
+
+// Replacing the whole IPv6 group is different from a partial loss.
+InterfaceFacts::$addresses6 = [$a];
+$poll();
+$poll(60000);
+foreach ([$b, $a] as $ip) {
+    InterfaceFacts::$addresses6 = [$ip];
+    $poll(1);
+    $discover = static fn() => InterfaceQuery::snapshot($store)['interfaces'][0]['addresses'];
+    verify(array_column($discover(), 'state', 'address') === [$ip => 'Stabilizing']);
+    $poll(60000);
+    verify(array_column($discover(), 'state', 'address') === [$ip => 'Available']);
+}

@@ -8,8 +8,6 @@ use RuntimeException;
 final class AddressStability
 {
     public const WAIT_MS = 60000;
-    // One minute between scheduled polls plus worker jitter. Do not bridge a missed cycle.
-    private const MAX_GAP_MS = 90000;
     private bool $invalid = false;
 
     public function __construct(private readonly string $path)
@@ -37,7 +35,7 @@ final class AddressStability
             return null;
         }
         $facts = $collect($state['interface']);
-        [$facts['dynamic'], $next] = self::evaluate($state, $facts, $previous, true);
+        [$facts['dynamic'], $next] = AddressHistory::evaluate($state, $facts, $previous, true);
         $observed = $facts;
         $this->save($next);
         return $facts;
@@ -148,71 +146,13 @@ final class AddressStability
     {
         $observed = null;
         $previous = $this->load();
-        [$facts['dynamic'], $next] = self::evaluate($state, $facts, $previous, false);
+        [$facts['dynamic'], $next] = AddressHistory::evaluate($state, $facts, $previous, false);
         $observed = $facts;
         if ($previous && $previous !== $next) {
             $this->invalidate();
             $this->save($next);
         }
         return $facts;
-    }
-
-    private static function evaluate(array $state, array $facts, array $previous, bool $poll): array
-    {
-        $now = $facts['monotonic'] ?? null;
-        $boot = $facts['boot'] ?? null;
-        $interface = $state['interface'];
-        $device = $facts['device'];
-        $instances = $facts['instances'] ?? [];
-        $last = $previous['now'] ?? null;
-        if (($previous['boot'] ?? null) !== $boot || ($previous['interface'] ?? null) !== $interface
-            || ($previous['device'] ?? null) !== $device
-            || !is_int($last) || !is_int($now) || $last < 0 || $last > $now || $now - $last > self::MAX_GAP_MS) {
-            $previous = [];
-            $last = $now;
-        }
-
-        $since = $deadlines = $dynamic = [];
-        $candidates = $facts['dynamicAddresses'] ?? $facts['addresses'];
-        foreach (StaticProfile::FAMILIES as $family) {
-            $instance = $instances[$family] ?? null;
-            if (!is_int($now) || $now < 0 || !is_string($boot) || $boot === ''
-                || !is_string($instance) || $instance === '' || !is_array($candidates[$family] ?? null)
-                || !in_array($facts['link'] ?? null, ['Up', 'Down'], true)) {
-                $dynamic[$family] = null;
-                continue;
-            }
-            $dynamic[$family] = [];
-            if ($facts['link'] === 'Down') {
-                continue;
-            }
-            $same = ($previous['instances'][$family] ?? null) === $instance;
-            foreach ($candidates[$family] as $ip) {
-                if (!self::allowed($state['rules'], $family, $ip)) {
-                    continue;
-                }
-                $start = $previous['since'][$ip] ?? null;
-                $expiry = $previous['deadlines'][$ip] ?? null;
-                if (!$same || !is_int($start) || $start < 0 || $start > $last || !is_int($expiry)
-                    || ($expiry !== -1 && $expiry <= intdiv($now, 1000))) {
-                    if (!$poll) {
-                        $dynamic[$family][$ip] = 'Stabilizing';
-                        continue;
-                    }
-                    $start = $now;
-                }
-                $since[$ip] = $start;
-                $limit = $facts['deadlines'][$ip] ?? -1;
-                $deadlines[$ip] = !$poll && $expiry !== -1 && ($limit === -1 || $expiry < $limit) ? $expiry : $limit;
-                $dynamic[$family][$ip] = $last - $start >= self::WAIT_MS
-                    ? 'Available' : 'Stabilizing';
-            }
-        }
-        if (!$poll) {
-            $now = $last;
-            $instances = $previous['instances'] ?? [];
-        }
-        return [$dynamic, compact('boot', 'interface', 'device', 'instances', 'now', 'since', 'deadlines')];
     }
 
     public static function allowed(array $rules, string $family, string $ip): bool

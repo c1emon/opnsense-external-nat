@@ -20,43 +20,78 @@ InterfaceFacts::$monotonic += 60000;
 $service->inspectCycle();
 verify(count(StaticAnchor::$live) === 2);
 $original = StaticAnchor::$live;
+$writes = StaticAnchor::$writes;
+// Both formats can coexist after an upgrade. The legacy instance is irrelevant
+// only if the boot and device match. Neither format should force a PF rewrite.
+$state = $store->mappings();
+$key = '@v4/10.40.0.2';
+verify(json_decode($state['records'][$key]['binding']) === ['boot1', 'pppoe0']);
+$state['records'][$key]['binding'] = json_encode(['boot1', 'pppoe0', 'pppoe0/10/old/pppoe']);
+$state = $store->locked(fn() => $store->saveMappings($state));
+$facts = InterfaceFacts::current('wan');
+foreach ([['boot' => 'boot2'], ['device' => 'pppoe1']] as $change) {
+    verify(DynamicFollow::bindingChanged($state['records'][$key], $change + $facts));
+}
+verify(DynamicFollow::bindingChanged(['binding' => '["boot1","pppoe0",null]'] + $state['records'][$key], $facts));
+$before = $service->execute('observe', (object)[]);
+verify($before['changeToken'] !== null);
 InterfaceFacts::$instance = 'next';
 $console = $service->execute('mappings', (object)[]);
-verify(!$console['coverage']['runtime'] && StaticAnchor::$live === $original);
+verify($console['coverage']['runtime'] && $console['changeToken'] === $before['changeToken']);
 foreach ($console['mappings'] as $row) {
-    verify($row['endpoints'][0]['runtime']['result'] === 'Mismatch');
+    verify($row['endpoints'][0]['runtime']['result'] === 'Match');
 }
-
-// Old pairs are withdrawn together. With no unresolved effects, a missing
-// IPv6 observation must not strand a healthy, independently rechecked IPv4.
-InterfaceFacts::$addresses6 = null;
-$partial = static function (int $advance) use ($service): void {
-    InterfaceFacts::$monotonic += $advance;
-    try {
-        $service->inspectCycle();
-        verify(false, 'incomplete family must remain visible');
-    } catch (\RuntimeException $error) {
-        verify($error->getMessage() === 'Incomplete inspection');
-    }
-    $view = $service->execute('observe', (object)[]);
-    verify(!$view['coverage']['runtime'] && $view['changeToken'] === null && !$view['risks']);
+InterfaceFacts::$monotonic += 1000;
+$service->inspectCycle();
+$after = $service->execute('observe', (object)[]);
+verify($after['changeToken'] === $before['changeToken'] && $store->mappings() === $state
+    && StaticAnchor::$live === $original && StaticAnchor::$writes === $writes);
+// A missing PF pair can still be repaired at its old version. The reload
+// rechecks both pairs under a fresh session before and after the write.
+unset(StaticAnchor::$live[$key]);
+StaticAnchor::$afterLoad = static function (): void {
+    InterfaceFacts::$instance = 'after-repair';
 };
-$partial(0);
-verify(!StaticAnchor::$live);
-$partial(59999);
-verify(!StaticAnchor::$live);
-$partial(1);
-verify(array_keys(StaticAnchor::$live) === ['@v4/10.40.0.2']);
-$kept = StaticAnchor::$live['@v4/10.40.0.2']['endpointVersion'];
-verify($kept > $original['@v4/10.40.0.2']['endpointVersion']);
+$service->inspectCycle();
+verify(!StaticAnchor::$afterLoad && StaticAnchor::$live[$key] === $original[$key]
+    && $store->mappings() === $state && StaticAnchor::$writes === $writes + 1);
+
+// A confirmed link loss still withdraws both. Only a poll can reauthorize
+// the same address. An unreadable IPv6 family need not strand healthy IPv4.
+InterfaceFacts::$link = 'Down';
+$service->inspectCycle();
+verify(!StaticAnchor::$live && array_keys($store->mappings()['records']) === ['@v4', '@v6']);
+InterfaceFacts::$link = 'Up';
+InterfaceFacts::$instance = 'reconnected';
+verify(!$service->execute('observe', (object)[])['mappings'][0]['endpoints'] && !StaticAnchor::$live);
+InterfaceFacts::$addresses6 = null;
+InterfaceFacts::$monotonic++;
+try {
+    $service->inspectCycle();
+    verify(false, 'incomplete family must remain visible');
+} catch (\RuntimeException $error) {
+    verify($error->getMessage() === 'Incomplete inspection');
+}
+$view = $service->execute('observe', (object)[]);
+verify(!$view['coverage']['runtime'] && $view['changeToken'] === null && !$view['risks']);
+verify(array_keys(StaticAnchor::$live) === [$key]);
+$kept = StaticAnchor::$live[$key]['endpointVersion'];
+verify($kept > $original[$key]['endpointVersion']);
 InterfaceFacts::$addresses6 = ['2606:4700::2'];
 $service->inspectCycle();
 verify(count(StaticAnchor::$live) === 1);
 InterfaceFacts::$monotonic += 60000;
 $service->inspectCycle();
-verify(count(StaticAnchor::$live) === 2 && StaticAnchor::$live['@v4/10.40.0.2']['endpointVersion'] === $kept);
+verify(count(StaticAnchor::$live) === 2 && StaticAnchor::$live[$key]['endpointVersion'] === $kept
+    && StaticAnchor::$live['@v6/2606:4700::2']['endpointVersion'] > $original['@v6/2606:4700::2']['endpointVersion']);
 // Losing sight of a family with a live pair is not the empty-family exception.
+$oldPair = $store->mappings()['records'][$key];
+$partial = ['device' => InterfaceFacts::$device, 'instances' => ['IPv4' => null]];
+verify(!DynamicFollow::bindingChanged($oldPair, $partial));
+verify(!DynamicFollow::bindingChanged($oldPair, $partial + ['boot' => InterfaceFacts::$boot]));
+verify(DynamicFollow::bindingChanged($oldPair, $partial + ['boot' => 'next-boot']));
 InterfaceFacts::$addresses6 = null;
+InterfaceFacts::$instance = 'another-session';
 verify($service->execute('inspect', (object)[])['failure'] && !$service->needsRebind());
 verify(count(StaticAnchor::$live) === 2);
 InterfaceFacts::$addresses6 = ['2606:4700::2'];

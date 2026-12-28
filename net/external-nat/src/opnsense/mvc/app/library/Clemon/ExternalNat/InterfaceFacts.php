@@ -101,9 +101,11 @@ final class InterfaceFacts
             $eligible = $last->link === 'Down' ? []
                 : self::eligible($before, $after, $family, $first, $last, $ipv6Enabled, $deadlines);
             $addresses[$family] = $dynamicMode && $last->link !== 'Down' ? null : $eligible;
-            $instances[$family] = $trusted && $mode === ($after[$family] ?? '')
+            // The instance attests only to the consistency of this pair of reads.
+            $verified = $trusted && $mode === ($after[$family] ?? '');
+            $instances[$family] = $verified
                 ? implode('/', [$before['device'], $last->index, $last->instance, $mode]) : null;
-            $dynamic[$family] = $instances[$family] === null ? null : $eligible;
+            $dynamic[$family] = $verified ? $eligible : null;
         }
         return [
             'device' => $before['device'], 'link' => $last->link,
@@ -177,13 +179,14 @@ final class InterfaceFacts
         }
         $eligible = [];
         foreach ($addresses as $address => $record) {
+            // A shortened lifetime also limits reuse of a previously eligible address.
+            if ($family === 'IPv6' && $record['preferredUntil'] !== -1) {
+                $deadlines[$address] = $record['preferredUntil'];
+            }
             if ($family === 'IPv6' && (in_array(true, $record['flags'], true)
                 || ($record['preferredUntil'] !== -1 && $record['preferredUntil'] <= $last->now)
                 || ($record['validUntil'] !== -1 && $record['validUntil'] <= $last->now))) {
                 continue;
-            }
-            if ($family === 'IPv6' && $record['preferredUntil'] !== -1) {
-                $deadlines[$address] = $record['preferredUntil'];
             }
             $eligible[] = $address;
         }

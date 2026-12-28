@@ -50,16 +50,86 @@ InterfaceFacts::$addresses = ['10.40.0.3'];
 InterfaceFacts::$monotonic += 60000;
 $service->inspectCycle();
 verify(array_column($discover()['addresses'], 'state') === ['Available']);
-foreach (['Unknown', 'Down'] as $link) {
-    InterfaceFacts::$link = $link;
-    $observe();
-    InterfaceFacts::$link = 'Up';
-    verify(!file_exists($path) && $discover()['state'] === 'NotReady');
-    $service->inspectCycle();
+InterfaceFacts::$link = 'Unknown';
+$observe();
+InterfaceFacts::$link = 'Up';
+verify(!file_exists($path) && $discover()['state'] === 'NotReady');
+$service->inspectCycle();
+InterfaceFacts::$monotonic += 60000;
+$service->inspectCycle();
+verify($discover()['state'] === 'Ready');
+
+// An observed outage may span many patrols. A read cannot reopen even a mature address.
+InterfaceFacts::$link = 'Down';
+$observe();
+for ($i = 0; $i < 4; $i++) {
     InterfaceFacts::$monotonic += 60000;
+    $service->inspectCycle();
+    verify($discover()['reasons'] === ['LinkDown']);
+}
+InterfaceFacts::$link = 'Up';
+InterfaceFacts::$instance = 'new-link';
+verify($discover()['state'] === 'NotReady');
+$service->inspectCycle();
+verify($discover()['state'] === 'Ready');
+
+// An observed replacement invalidates the old wait even if B never opens.
+$a = '10.40.0.3';
+$b = '10.40.0.2';
+foreach ([[$b], ['10.41.0.1']] as $other) {
+    InterfaceFacts::$addresses = [];
+    $service->inspectCycle();
+    InterfaceFacts::$addresses = $other;
+    $discover();
+    InterfaceFacts::$addresses = [$a];
+    $service->inspectCycle();
+    InterfaceFacts::$monotonic += 59999;
+    $service->inspectCycle();
+    verify($discover()['state'] === 'NotReady');
+    InterfaceFacts::$monotonic++;
     $service->inspectCycle();
     verify($discover()['state'] === 'Ready');
 }
+// A persistent alias is not a replacement. Once it disappears, even a read
+// which sees it alone must invalidate the old A before the next poll.
+$ungranted = '10.41.0.1';
+InterfaceFacts::$addresses = [$a, $ungranted];
+$service->inspectCycle();
+InterfaceFacts::$addresses = [$ungranted];
+$service->inspectCycle();
+InterfaceFacts::$addresses = [$a, $ungranted];
+$service->inspectCycle();
+verify($discover()['state'] === 'Ready');
+InterfaceFacts::$addresses = [$a];
+$discover();
+InterfaceFacts::$addresses = [$ungranted];
+$discover();
+InterfaceFacts::$addresses = [$a];
+$service->inspectCycle();
+verify($discover()['state'] === 'NotReady');
+InterfaceFacts::$monotonic += 60000;
+$service->inspectCycle();
+verify($discover()['state'] === 'Ready');
+// A -> B -> A with a fully stable B also resets A. A partial wait cannot survive loss.
+InterfaceFacts::$addresses = [$b];
+$service->inspectCycle();
+InterfaceFacts::$monotonic += 60000;
+$service->inspectCycle();
+verify($discover()['state'] === 'Ready');
+InterfaceFacts::$addresses = [$a];
+$service->inspectCycle();
+verify($discover()['state'] === 'NotReady');
+InterfaceFacts::$monotonic += 59000;
+$service->inspectCycle();
+InterfaceFacts::$addresses = [];
+$service->inspectCycle();
+InterfaceFacts::$monotonic += 2000;
+InterfaceFacts::$addresses = [$a];
+$service->inspectCycle();
+verify($discover()['state'] === 'NotReady');
+InterfaceFacts::$monotonic += 60000;
+$service->inspectCycle();
+verify($discover()['state'] === 'Ready');
 $refuseUnlink = $path;
 $store->locked(static function ($lock) use ($store, $state) {
     $run = new MappingOperation($store, $lock, []);

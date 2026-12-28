@@ -49,7 +49,7 @@ verify(StaticAnchor::$live[$key]['endpointVersion'] === $before['records'][$key]
 InterfaceFacts::$monotonic += 60000;
 $service->inspectCycle();
 
-foreach (['pf', 'interfaces', 'duplicate', 'cache-unlink', 'cache-create', 'rollback-instance', 'rollback-ambiguous'] as $source) {
+foreach (['pf', 'interfaces', 'duplicate', 'cache-unlink', 'cache-create', 'rollback-boot', 'rollback-ambiguous'] as $source) {
     $old = StaticAnchor::$live[$key]['endpointVersion'];
     $writes = StaticAnchor::$writes;
     if ($source === 'pf') {
@@ -78,8 +78,8 @@ foreach (['pf', 'interfaces', 'duplicate', 'cache-unlink', 'cache-create', 'roll
         $id = $state['rollbackId'] = bin2hex(random_bytes(16));
         $state['audit'] = str_repeat('1', 64);
         $state = $store->locked(fn() => $store->saveMappings($state));
-        if ($source === 'rollback-instance') {
-            InterfaceFacts::$instance = 'replacement';
+        if ($source === 'rollback-boot') {
+            InterfaceFacts::$boot = 'boot2';
         } else {
             InterfaceFacts::$addresses[] = '10.40.0.3';
         }
@@ -89,7 +89,7 @@ foreach (['pf', 'interfaces', 'duplicate', 'cache-unlink', 'cache-create', 'roll
     verify(StaticAnchor::$writes === $writes && $store->mappings()['records'][$key]['exiting'] === true, $source);
     // Restore A before any PF worker gets the lock. Restarts cannot erase the exit.
     InterfaceFacts::$addresses = ['10.40.0.2'];
-    InterfaceFacts::$instance = 'instance1';
+    InterfaceFacts::$boot = 'boot1';
     InterfaceFacts::$monotonic += 1000;
     $store = new StateStore($dir, "$dir.lock");
     $service = new MappingService($store);
@@ -100,6 +100,13 @@ foreach (['pf', 'interfaces', 'duplicate', 'cache-unlink', 'cache-create', 'roll
     verify($console['mappings'][0]['endpoints'][0]['runtime']['result'] === 'Mismatch');
     verify(StaticAnchor::$writes === $writes);
     $service->inspectCycle();
+    if (in_array($source, ['pf', 'interfaces'], true)) {
+        // A trusted same-address poll can reopen immediately, but must first
+        // withdraw the latched pair and commit a distinct endpoint version.
+        verify(StaticAnchor::$writes === $writes + 2 && StaticAnchor::$live[$key]['endpointVersion'] > $old
+            && $store->mappings()['records'][$key]['mappingVersion'] === $version, $source);
+        continue;
+    }
     verify(!StaticAnchor::$live && !isset($store->mappings()['records'][$key]));
     $state = $store->mappings();
     if ($state['rollbackId']) {
@@ -123,6 +130,7 @@ SimulatedBuild::$readable = false;
 rejects(fn() => $service->acknowledgeRollback($state['revision'], $id));
 SimulatedBuild::$readable = true;
 verify($store->mappings() === $state);
+InterfaceFacts::$instance = 'same-address-session';
 verify($service->acknowledgeRollback($state['revision'], $id)['acknowledged'] === $id);
 verify(StaticAnchor::$writes === $writes);
 

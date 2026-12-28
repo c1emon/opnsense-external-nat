@@ -102,9 +102,18 @@ final class OperationFacts
             }
             self::track($run, 'device', $facts ? [$facts['device']] : null);
             self::track($run, 'interfaces', $items);
-            unset($facts['observedAt'], $facts['local'], $facts['monotonic'], $facts['deadlines']);
-            self::track($run, 'binding', $facts);
+            self::track($run, 'binding', $facts === null ? null : self::bindingSample($facts));
         }
+    }
+
+    /** Hints reflect whether each family is trusted, not which runtime session supplied the sample. */
+    public static function bindingSample(array $facts): array
+    {
+        unset($facts['observedAt'], $facts['local'], $facts['monotonic'], $facts['deadlines']);
+        if (isset($facts['instances'])) {
+            $facts['instances'] = array_map(static fn($instance) => $instance !== null, $facts['instances']);
+        }
+        return $facts;
     }
 
     public static function localAddresses(MappingOperation $run): array

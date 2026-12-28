@@ -19,9 +19,14 @@ $sample = ['index' => 4, 'now' => 10, 'monotonic' => 10000, 'observed' => 12, 'l
     'carrier' => 'Ethernet', 'boot' => 'boot1', 'instance' => 'link1', 'ipv6Enabled' => true,
     'IPv4' => [['address' => '10.40.0.2', 'prefixLength' => 24], ['address' => '10.41.0.2', 'prefixLength' => 24]],
     'IPv6' => [$a, $b, ['address' => 'fd40::3'] + $b, ['address' => 'fe80::2'] + $b]];
-$probe = static function (array $values = [], array $config = [], array $last = []) use ($sample, $binding) {
+$probe = static function (
+    array $values = [], array $config = [], array $last = [], array $after = []
+) use ($sample, $binding) {
     $samples = [$values + $sample, $last + $values + $sample];
-    return InterfaceFacts::collect(static fn() => $config + $binding, static function () use (&$samples) {
+    $bindings = [$config + $binding, $after + $config + $binding];
+    return InterfaceFacts::collect(static function () use (&$bindings) {
+        return array_shift($bindings);
+    }, static function () use (&$samples) {
         return json_encode(array_shift($samples), JSON_THROW_ON_ERROR);
     });
 };
@@ -73,6 +78,11 @@ $poll($due);
 // A renewal seen only after the last confirmed deadline cannot bridge the gap for A.
 $renewed = $probe($at(80000) + ['IPv6' => [['preferredUntil' => 89] + $a, $b]]);
 verify($poll($renewed)['IPv6'] === ['2606:4700::1' => 'Stabilizing', '2606:4700::2' => 'Available']);
+// A confirmed loss cannot extend a previous preferred lifetime.
+$poll($initial);
+$poll($due);
+verify($poll($probe($at(79000) + ['IPv6' => []]))['IPv6'] === []);
+verify($poll($renewed)['IPv6'] === ['2606:4700::1' => 'Stabilizing', '2606:4700::2' => 'Available']);
 $mixed = $discover($renewed);
 verify(InterfaceQuery::response($raw($mixed), [])['interfaces'][1]->state === 'Ready');
 foreach (array_keys($flags) as $flag) {
@@ -87,19 +97,26 @@ foreach ([['flags' => null], ['preferredUntil' => null], ['validUntil' => null],
 verify($poll($missing)['IPv6'] === null);
 $recovered = $poll($probe($at(82000)));
 verify($recovered['IPv6'] === ['2606:4700::2' => 'Stabilizing'] && $recovered['IPv4'] === $ready['IPv4']);
-foreach (['index' => 5, 'instance' => 'link2', 'boot' => 'boot2', 'carrier' => 'PPP'] as $key => $other) {
+foreach (['index' => 5, 'instance' => 'link2', 'boot' => 'boot2', 'carrier' => 'PPP', 'link' => 'Down'] as $key => $other) {
     rejects(static fn() => $probe([], [], [$key => $other]));
 }
-// Old PPPoE carrier addresses do not attest to either IPCP or IPv6CP for a new session.
+rejects(static fn() => $probe([], [], [], ['device' => 'vtnet2']));
+$modeChange = $probe([], [], [], ['IPv6' => 'slaac']);
+verify($modeChange['instances']['IPv6'] === null && $modeChange['dynamicAddresses']['IPv6'] === null);
+verify($modeChange['dynamicAddresses']['IPv4'] === $initial['dynamicAddresses']['IPv4']);
+$rebuilt = $poll($probe($at(83000) + ['instance' => 'link2']));
+verify($rebuilt === $recovered);
+$down = $probe($at(84000) + ['link' => 'Down']);
+verify($poll($down) === ['IPv4' => [], 'IPv6' => []]);
+verify($discover($down)[0]['reasons'] === ['LinkDown']);
+$up = $probe($at(85000));
+verify($discover($up)[0]['state'] === 'NotReady');
+verify($poll($up)['IPv4'] === $ready['IPv4']);
+// Carrier addresses alone do not attest to either IPCP or IPv6CP.
 foreach ([['carrier' => 'PPP'], ['instance' => null], ['boot' => null], []] as $bad) {
     $unknown = $probe($bad, $bad ? [] : ['device' => 'pppoe0', 'IPv4' => 'pppoe']);
     verify(array_column($discover($unknown), 'state') === ['Unknown', 'Unknown']);
 }
-$rebuilt = $poll($probe($at(83000) + ['instance' => 'link2']));
-verify($rebuilt['IPv4'] === ['10.40.0.2' => 'Stabilizing']);
-$down = $probe(['link' => 'Down']);
-verify($poll($down) === ['IPv4' => [], 'IPv6' => []] && !file_exists($path));
-verify($discover($down)[0]['reasons'] === ['LinkDown']);
 foreach ([$at(9000), $at(71000) + ['boot' => 'boot2'], $at(161000)] as $break) {
     $poll($initial);
     $poll($due);
@@ -122,27 +139,50 @@ foreach ([['IPv4' => 'dhcp'], ['device' => 'ppp0'], ['device' => 'vtnet1']] as $
     verify(array_column($discover($probe($session, $wrong + $wan)), 'state') === ['Unknown', 'Unknown']);
 }
 rejects(static fn() => $ppp(10000, [], $again));
+// IPv6CP does not make a tentative or expired host address eligible.
+foreach ([['flags' => ['tentative' => true] + $flags] + $b, $a] as $residual) {
+    verify($ppp(80000, ['IPv6' => [$residual]])['dynamicAddresses']['IPv6'] === []);
+}
+verify($ppp(10000, [], ['IPv6' => []])['dynamicAddresses']['IPv6'] === null);
 $static6 = $probe($session, ['IPv6' => '2606:4700::ff'] + $wan);
 verify($static6['dynamicAddresses']['IPv6'] === null && $static6['dynamicAddresses']['IPv4'] !== null);
 $old = $ppp(10000);
 verify($old['addresses'] === ['IPv4' => null, 'IPv6' => null] && $old['ipv6Enabled'] === null);
 $poll($old);
+verify($poll($ppp(69999, $again)) === [
+    'IPv4' => ['10.40.0.2' => 'Stabilizing'], 'IPv6' => ['2606:4700::2' => 'Stabilizing'],
+]);
 $poll($ppp(70000));
 $view = $discover($ppp(70000));
 verify(array_column($view, 'state') === ['Ready', 'Ready']);
 verify(!str_contains($raw($view), $session['instance']) && !str_contains($raw($view), 'pppoe0'));
-$redial = $ppp(71000, $again + ['pppIPv6' => false]);
-verify($poll($redial) === ['IPv4' => ['10.40.0.2' => 'Stabilizing'], 'IPv6' => []]);
+$same = $ppp(71000, $again);
+verify($same['instances'] !== $old['instances'] && $same['dynamicAddresses'] === $old['dynamicAddresses']);
+verify(OperationFacts::bindingSample($old) === OperationFacts::bindingSample($same));
+verify(array_column($discover($same), 'state') === ['Ready', 'Ready']);
+verify($poll($same) === ['IPv4' => $ready['IPv4'], 'IPv6' => ['2606:4700::2' => 'Available']]);
+$redial = $ppp(72000, $again + ['pppIPv6' => false]);
+verify($poll($redial) === ['IPv4' => $ready['IPv4'], 'IPv6' => []]);
+verify($discover($ppp(73000, $again))[1]['state'] === 'NotReady');
+verify($poll($ppp(74000, $again))['IPv6'] === ['2606:4700::2' => 'Available']);
 // A partial NCP transition never reuses residual IPv6 or interrupts healthy IPv4.
-verify($poll($ppp(75000, $again, ['pppIPv6' => false]))['IPv6'] === null);
+verify($poll($ppp(75000, $again, ['pppIPv6' => false])) === ['IPv4' => $ready['IPv4'], 'IPv6' => null]);
 verify($poll($ppp(76000, $again + ['pppIPv6' => null]))['IPv6'] === null);
 verify($poll($ppp(77000, $again))['IPv6'] === ['2606:4700::2' => 'Stabilizing']);
-verify($poll($ppp(130999, $again))['IPv4'] === ['10.40.0.2' => 'Stabilizing']);
-verify($poll($ppp(131000, $again)) === [
+verify($poll($ppp(136999, $again)) === [
     'IPv4' => ['10.40.0.2' => 'Available'], 'IPv6' => ['2606:4700::2' => 'Stabilizing'],
 ]);
 verify($poll($ppp(137000, $again))['IPv6'] === ['2606:4700::2' => 'Available']);
 $offline = $ppp(138000, ['instance' => 'down', 'link' => 'Down', 'pppIPv6' => null]);
-verify($poll($offline) === ['IPv4' => [], 'IPv6' => []] && !file_exists($path));
+verify($poll($offline) === ['IPv4' => [], 'IPv6' => []]);
 verify(array_column($discover($offline), 'reasons') === [['LinkDown'], ['LinkDown']]);
+$back = $ppp(139000);
+verify(array_column($discover($back), 'state') === ['NotReady', 'NotReady']);
+verify($poll($back) === ['IPv4' => $ready['IPv4'], 'IPv6' => ['2606:4700::2' => 'Available']]);
+// A lease shortened to expire now supersedes the earlier infinite lifetime, even on a read.
+$expired = $ppp(140000, ['IPv6' => [['preferredUntil' => 140] + $b]]);
+verify($expired['dynamicAddresses']['IPv6'] === [] && $expired['deadlines'] === ['2606:4700::2' => 140]);
+verify($discover($expired)[1]['state'] === 'NotReady');
+verify($poll($ppp(141000)) === ['IPv4' => $ready['IPv4'], 'IPv6' => ['2606:4700::2' => 'Stabilizing']]);
+unlink($path);
 echo "Dynamic native samples, binding, lifetimes and monotonic continuity passed\n";

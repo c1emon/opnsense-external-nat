@@ -36,6 +36,18 @@ verify(!$read()['endpoints'] && $read()['reasons'] === ['AddressAmbiguous'] && !
 array_pop(InterfaceFacts::$addresses);
 verify($read()['reasons'] === ['Stabilizing'] && $store->mappings()['records']['@m-a']['reset'] === true);
 $poll(1000);
+// A v10 reset survives a session change, never a change in boot or configured device.
+$state = $store->mappings();
+$state['records']['@m-a']['reset']['binding'] = json_encode(['boot1', 'vtnet2', 'vtnet2/instance1']);
+$store->locked(fn() => $store->saveMappings($state));
+$facts = InterfaceFacts::current('wan') + ['dynamic' => ['IPv4' => ['10.40.0.2' => 'Available']]];
+$facts['monotonic'] += 60000;
+foreach ([['boot' => 'boot2'], ['device' => 'vtnet3']] as $change) {
+    $copy = $state['records']['@m-a'];
+    verify(DynamicFollow::select($state, $copy, $change + $facts, [], true) === ['10.40.0.2' => 'Stabilizing']);
+    verify($copy['reset']['since'] === $facts['monotonic']);
+}
+InterfaceFacts::$instance = 'during-ambiguity-recovery';
 $poll(59000);
 verify(!$read()['endpoints'] && $read()['reasons'] === ['Stabilizing']);
 $poll(1000);
@@ -44,9 +56,33 @@ verify($back['mappingVersion'] === $one['mappingVersion']
     && $back['endpoints'][0]['endpointVersion'] > $one['endpoints'][0]['endpointVersion']);
 InterfaceFacts::$instance = 'rebuilt';
 $poll();
-verify(!StaticAnchor::$live);
+verify($read()['endpoints'][0]['endpointVersion'] === $back['endpoints'][0]['endpointVersion']);
+// Even when both addresses once matured together, switching the sole address
+// cannot revive either from the previous ambiguous set.
+InterfaceFacts::$addresses[] = '10.40.0.3';
+$poll();
+$poll(60000);
+verify($read()['reasons'] === ['AddressAmbiguous']);
+InterfaceFacts::$addresses = ['10.40.0.2'];
+$poll();
 $poll(60000);
 verify(count(StaticAnchor::$live) === 1);
+foreach (['10.40.0.3', '10.40.0.2'] as $ip) {
+    InterfaceFacts::$addresses = [$ip];
+    $poll(1000);
+    verify(!StaticAnchor::$live && $read()['reasons'] === ['Stabilizing']);
+    $poll(59999);
+    verify(!StaticAnchor::$live);
+    $poll(1);
+    verify($read()['endpoints'][0]['address'] === $ip);
+}
+$back = $read();
+InterfaceFacts::$boot = 'boot2';
+$poll();
+verify(!StaticAnchor::$live && $read()['reasons'] === ['Stabilizing']);
+$poll(60000);
+verify(count(StaticAnchor::$live) === 1
+    && $read()['endpoints'][0]['endpointVersion'] > $back['endpoints'][0]['endpointVersion']);
 verify(applyBatch($store, $service, [], ['m-a'])['results'][0]['outcome'] === 'Deleted');
 verify(!StaticAnchor::$live && !$store->mappings()['records']);
 // A new mapping may reuse the proven stable interval. No observation triggers a load.
