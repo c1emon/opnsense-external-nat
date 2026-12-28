@@ -16,6 +16,10 @@ docker run --rm --pull=never --network none --read-only --tmpfs /tmp:rw,nosuid,n
 
 [v7 历史声明](local/record-v7.php)模拟当前支持集不再接纳 UDP、原授权配置仍可解析的情形。重读后核对旧标签，单独撤销 UDP，保留同端口 TCP，并拒绝重新创建 UDP。[模式校验](local/profile.php)分别检查静态 DNAT 异址和 Direct 同址同端口。Dynamic 仍不支持写入。
 
+## M4A.5a 本地范围
+
+脚本共 60 次运行。[动态契约](local/dynamic-contract.php)用插件解析器读取同级 Controller 的 `discovery` 和 `dynamic-follow` 请求，核对接口查询及 Dynamic 声明省略外部地址的要求。显式地址、空串和 null 均须拒绝。样例响应覆盖 IPv6 无地址接纳、单址等待、部分退出和同址重现。`dynamic-ipv4-ambiguity` 验证 IPv4 多址时保留 Active 声明并撤净端点，恢复唯一地址后先等待稳定，再以新版本和新提交时间开放。响应来自离线脚本，未启用插件 Dynamic 能力，也未验证设备或 PF。
+
 ## M4A.4 本地范围
 
 脚本共 59 次运行。[共用契约](local/multiple-entries-contract.php)和[批次仲裁](local/sharing-batch.php)使用逻辑额度 4、实际额度 3 的离线样例。[能力开关](local/sharing-policy.php)、[存储升级](local/record-v9.php)、[失去资格与恢复](local/sharing-cycle.php)和[PF 标签核对](local/sharing-pf.php)覆盖独立撤销和失败时保留责任。

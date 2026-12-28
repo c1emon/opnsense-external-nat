@@ -8,7 +8,9 @@ if [ -n "${ENAT_DISPOSABLE_LAB:-}" ] || [ -d /usr/local/opnsense ]; then
 fi
 : "${ENAT_EXAMPLES:=../external-nat-controller/contracts/gateway/v1/examples}"
 export ENAT_EXAMPLES
-test -r "$ENAT_EXAMPLES/create-delete.json"
+for scenario in create-delete discovery dynamic-follow dynamic-ipv4-ambiguity; do
+    test -r "$ENAT_EXAMPLES/$scenario.json" || { echo "Missing example: $scenario" >&2; exit 2; }
+done
 php -r 'exit(class_exists("SQLite3") && class_exists("SimpleXMLElement") ? 0 : 1);'
 
 for f in $(find net/external-nat/src tests -type f \( -name '*.php' -o -name '*.inc' -o -name '*-external-nat' \)); do
