@@ -14,6 +14,12 @@ docker run --rm --network none --read-only --tmpfs /tmp:rw,nosuid,nodev \
 
 本地回归使用真实临时 SQLite 数据库和设备替身。原生 PF、开机、ACL 与 HTTPS 需要[隔离来宾](p4/README.md)。
 
+## M4A.2 本地范围
+
+本轮共 46 次本地运行。[接口事实](local/dual-facts.php)和[本地授权](local/dual-policy.php)验证两族独立取值、地址资格及精确能力组合。[四项闭环](local/dual-cycle.php)与[规则回读](local/dual-pf.php)覆盖单族失址、Unknown、共享 Anchor 保护、实际偏差和重建。原生探针、PF 文本及转发效果仍待隔离来宾验证。
+
+跨仓回归由 [Controller 的 TestDualStackPHP](../../external-nat-controller/docs/m4a2.md) 单独启动，不计入上述 46 次。[标准输入输出适配器](support/dual-wire.php)只在无网络容器中使用，模拟平台版本、完整设备资格、接口与 PF。请求解析、策略、映射服务和临时 SQLite 走插件实现，退出前检查声明和模拟规则均已撤净。设备构建的能力开关保持关闭。
+
 ## M4A.1 本地范围
 
 [同号回归](local/udp-loop.php)使用共用 56301 样例验证 TCP 单独授权、双协议共存、同协议竞争、丢弃删除回包后重读 SQLite、反向撤销和验空。[策略测试](local/udp-policy.php)覆盖管理员规则与本地授权。[观察测试](local/udp-observation.php)覆盖异协议偏差、失效后的核清和旧事件兼容。[M4A.1 来宾复验](../docs/m4a1-device.md)将实际 PF 文本、新流收发与本地模拟结果分开记录。
