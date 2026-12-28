@@ -27,7 +27,7 @@ configure($store, $service, ['maxMappings' => 4, 'maxEndpoints' => 4, 'rules' =>
 ]]);
 $service->inspectCycle();
 
-function dispatch(StateStore $store, string $action, string $raw): array
+function query(StateStore $store, string $action, string $raw): array
 {
     if ($action === 'capabilities' || $action === 'status') {
         $data = Snapshot::local($store);
@@ -47,17 +47,41 @@ function dispatch(StateStore $store, string $action, string $raw): array
             json_encode($snapshot, JSON_THROW_ON_ERROR), InterfaceQuery::queries($raw)
         );
     }
-    verify(in_array($action, ['check', 'apply', 'observe'], true));
-    $body = MappingRequest::parse($action, $raw === '' ? '{}' : $raw);
-    return (new MappingService($store))->execute($action, $body);
+    throw new \InvalidArgumentException('Unknown test query');
 }
 
-while (($line = fgets(STDIN)) !== false) {
-    [$action, $raw] = json_decode($line, true, 4, JSON_THROW_ON_ERROR);
-    $body = dispatch($store, $action, $raw);
+function reply(array $body): void
+{
     $status = match ($body['error']['code'] ?? null) {
         null => 200, 'RevisionConflict' => 409, 'LocalDenied' => 403,
     };
-    echo json_encode(compact('status', 'body'), JSON_THROW_ON_ERROR), "\n";
+    $line = json_encode(compact('status', 'body'), JSON_THROW_ON_ERROR) . "\n";
+    verify(fwrite(STDOUT, $line) === strlen($line) && fflush(STDOUT));
+}
+
+while (($line = fgets(STDIN)) !== false) {
+    [$action, $raw, $fixture] = json_decode($line, true, 4, JSON_THROW_ON_ERROR) + [2 => null];
+    if (!in_array($action, ['check', 'apply', 'observe'], true)) {
+        reply(query($store, $action, $raw));
+        continue;
+    }
+    // Only the direct stdio regression supplies a third field. HTTP never controls the fixture.
+    if ($fixture !== null) {
+        verify(in_array($fixture, ['no4', 'unknown6', 'up', 'failAfterReply'], true));
+        InterfaceFacts::$addresses = $fixture === 'no4' ? [] : ['10.40.0.2'];
+        InterfaceFacts::$addresses6 = $fixture === 'unknown6' ? null : ['fd40::2'];
+    }
+    $send = static function (array $body) use ($store, $fixture) {
+        if ($fixture !== null) {
+            // The request lock has been released. The reply still describes the current revision.
+            verify($store->locked($store->snapshot(...))['revision'] === $body['revision']);
+        }
+        reply($body);
+        if ($fixture === 'failAfterReply') {
+            StaticAnchor::$disabledOnce = true;
+        }
+    };
+    (new MappingService($store))->dispatch($action, $raw === '' ? '{}' : $raw, $send);
+    verify(!StaticAnchor::$disabledOnce, 'post-reply PF read skipped');
 }
 verify(!$store->mappings()['records'] && !StaticAnchor::$live, 'unreleased mappings');

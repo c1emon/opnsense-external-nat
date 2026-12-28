@@ -38,9 +38,19 @@ verify($receipt['results'][0]['reason'] === 'CapacityExceeded');
 configure($store, $service, ['maxEndpoints' => 1]);
 verify($service->needsRebind());
 $other = new MappingService($store);
-configure($store, $other, ['rules' => []]);
 $writes = StaticAnchor::$writes;
-$service->execute('rebind', (object)[]);
+rejects(fn() => $service->dispatch('observe', '{}', static function () {
+    throw new \RuntimeException('Reply transport unavailable');
+}));
+verify($service->needsRebind() && StaticAnchor::$writes === $writes);
+$sent = [];
+$service->dispatch('observe', '{}', static function (array $reply) use ($store, $other, &$sent) {
+    $sent[] = $reply['revision'];
+    verify($reply['revision'] === $store->snapshot()['revision']);
+    // A competing request takes the released lock and revokes the old authorization.
+    configure($store, $other, ['rules' => []]);
+});
+verify(count($sent) === 1 && $sent[0] !== $store->snapshot()['revision']);
 verify(!$service->needsRebind() && StaticAnchor::$writes === $writes);
 verify($store->mappings()['records']['@m-a']['phase'] === 'Stopped');
 

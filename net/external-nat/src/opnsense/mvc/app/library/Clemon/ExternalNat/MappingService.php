@@ -36,6 +36,29 @@ final class MappingService
         return $this->locked(static fn($run) => $run->execute($action, $body), $action === 'rebind');
     }
 
+    /** The reply must be delivered outside the request lock, before any autonomous work. */
+    public function dispatch(string $action, string $raw, callable $reply): void
+    {
+        if (in_array($action, MappingRequest::MAINTENANCE, true)) {
+            try {
+                $result = $this->maintenance($action, $raw);
+            } catch (\DomainException $error) {
+                $result = ['error' => ['code' => $error->getMessage()]];
+            }
+        } else {
+            $result = $this->execute($action, MappingRequest::parse($action, $raw));
+        }
+        $reply($result);
+        if (in_array($action, ['observe', 'apply'], true) && $this->needsRebind()) {
+            try {
+                // Reacquire the lock and read fresh declarations, interface facts and PF.
+                $this->execute('rebind', (object)[]);
+            } catch (Throwable) {
+                syslog(LOG_ERR, 'External NAT post-reply recalculation failed');
+            }
+        }
+    }
+
     public function maintenance(string $action, string $raw): array
     {
         if (!in_array($action, MappingRequest::MAINTENANCE, true)) {

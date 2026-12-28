@@ -27,23 +27,12 @@ try {
     if (!is_string($raw) || !feof($socket) || stream_get_meta_data($socket)['timed_out']) {
         throw new RuntimeException();
     }
-    $body = MappingRequest::parse($action, $raw);
-    $service = new MappingService(new StateStore());
-    if (in_array($action, MappingRequest::MAINTENANCE, true)) {
-        try {
-            $result = $service->maintenance($action, $raw);
-        } catch (DomainException $error) {
-            $result = ['error' => ['code' => $error->getMessage()]];
+    (new MappingService(new StateStore()))->dispatch($action, $raw, static function (array $result) use ($socket, $nonce, $action) {
+        $reply = json_encode(compact('nonce', 'action', 'result'), JSON_THROW_ON_ERROR);
+        if (fwrite($socket, $reply) !== strlen($reply) || !fclose($socket)) {
+            throw new RuntimeException();
         }
-    } else {
-        $result = $service->execute($action, $body);
-    }
-    fwrite($socket, json_encode(compact('nonce', 'action', 'result'), JSON_THROW_ON_ERROR));
-    fclose($socket);
-    // A separate operation re-reads the state and binding under a new lock.
-    if (in_array($action, ['observe', 'apply'], true) && $service->needsRebind()) {
-        $service->execute('rebind', (object)[]);
-    }
+    });
 } catch (Throwable $error) {
     syslog(LOG_ERR, 'External NAT mapping operation unconfirmed');
     exit(1);
