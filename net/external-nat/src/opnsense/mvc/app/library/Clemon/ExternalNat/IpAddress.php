@@ -26,7 +26,7 @@ final class IpAddress
         return self::canonical($ip) === null ? null : (str_contains($ip, ':') ? 'IPv6' : 'IPv4');
     }
 
-    /** Address classes recognized by v7. Apply any narrower grants in StaticPolicy. */
+    /** Apply narrower grants in StaticPolicy. */
     public static function category(string $ip): ?string
     {
         $family = self::family($ip);

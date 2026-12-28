@@ -10,7 +10,7 @@ final class StateStore
 {
     public readonly RuntimeHint $hint;
     public readonly AddressStability $stability;
-    private const SHARING = 'CREATE TABLE sharing (id INTEGER PRIMARY KEY CHECK (id = 1), profiles TEXT NOT NULL) STRICT';
+    private const SCHEMA_VERSION = 10;
     private const TABLES = [
         'gateway' => 'CREATE TABLE gateway (
             id INTEGER PRIMARY KEY CHECK (id = 1),
@@ -26,14 +26,16 @@ final class StateStore
             emergency INTEGER NOT NULL CHECK (emergency IN (0, 1)),
             retiring INTEGER NOT NULL CHECK (retiring IN (0, 1)), orphans TEXT NOT NULL
         ) STRICT',
-    ];
-    private const LEGACY_MAPPING_TABLES = [
+        'sharing' => 'CREATE TABLE sharing (id INTEGER PRIMARY KEY CHECK (id = 1), profiles TEXT NOT NULL) STRICT',
         'declarations' => 'CREATE TABLE declarations (
             mapping_id TEXT PRIMARY KEY, mapping_version INTEGER NOT NULL,
-            endpoint_version INTEGER, payload TEXT NOT NULL, UNIQUE(mapping_id, mapping_version)
+            attempt_count INTEGER NOT NULL CHECK (attempt_count >= 0), payload TEXT NOT NULL,
+            UNIQUE(mapping_id, mapping_version)
         ) STRICT',
         'attempts' => 'CREATE TABLE attempts (
-            mapping_id TEXT PRIMARY KEY, mapping_version INTEGER NOT NULL, payload TEXT NOT NULL,
+            mapping_id TEXT NOT NULL, mapping_version INTEGER NOT NULL,
+            address TEXT NOT NULL, endpoint_version INTEGER NOT NULL, payload TEXT NOT NULL,
+            PRIMARY KEY(mapping_id, mapping_version, address, endpoint_version),
             FOREIGN KEY(mapping_id, mapping_version) REFERENCES declarations(mapping_id, mapping_version)
         ) STRICT',
     ];
@@ -146,8 +148,8 @@ final class StateStore
                 $db->exec("INSERT INTO gateway VALUES (1, 0, 'wan', 0, 0, 0)");
                 $db->exec("INSERT INTO authorization VALUES (1, '[]')");
                 $db->exec("INSERT INTO protection VALUES (1, '[]', NULL, NULL, 0, 0, '[]')");
-                self::installSharing($db);
-                MappingStorage::install($db);
+                $db->exec("INSERT INTO sharing VALUES (1, '[]')");
+                $db->exec('PRAGMA user_version = ' . self::SCHEMA_VERSION);
                 $db->exec('COMMIT');
             } finally {
                 $db->close();
@@ -162,30 +164,19 @@ final class StateStore
         return array_intersect_key($state, array_flip(['revision', 'interface', 'maxMappings', 'maxEndpoints', 'rules', 'sharing']));
     }
 
-    private static function installSharing(SQLite3 $db): void
+    private function readGateway(SQLite3 $db, bool $cleanup = false): array
     {
-        $db->exec(self::SHARING);
-        $db->exec("INSERT INTO sharing VALUES (1, '[]')");
-    }
-
-    private function readGateway(SQLite3 $db, bool $cleanup = false, ?int &$format = null): array
-    {
-        $format = $db->querySingle('PRAGMA user_version');
-        if (!in_array($format, [7, 8, 9, 10], true) || $db->querySingle('PRAGMA quick_check(1)') !== 'ok') {
+        if ($db->querySingle('PRAGMA user_version') !== self::SCHEMA_VERSION || $db->querySingle('PRAGMA quick_check(1)') !== 'ok') {
             throw new RuntimeException('Invalid state database');
         }
-        $mappingTables = $format === 10 ? MappingStorage::TABLES : self::LEGACY_MAPPING_TABLES;
-        foreach (self::TABLES + $mappingTables as $name => $ddl) {
+        foreach (self::TABLES as $name => $ddl) {
             if ($db->querySingle("SELECT sql FROM sqlite_schema WHERE name='$name'") !== $ddl) {
                 throw new RuntimeException('Unexpected schema');
             }
         }
         $row = $db->querySingle('SELECT * FROM gateway WHERE id=1', true);
         $rules = $db->querySingle('SELECT rules FROM authorization WHERE id=1');
-        if ($db->querySingle("SELECT sql FROM sqlite_schema WHERE name='sharing'") !== ($format >= 9 ? self::SHARING : null)) {
-            throw new RuntimeException('Unexpected sharing schema');
-        }
-        $sharing = $format >= 9 ? $db->querySingle('SELECT profiles FROM sharing WHERE id=1') : '[]';
+        $sharing = $db->querySingle('SELECT profiles FROM sharing WHERE id=1');
         if (!$row || !in_array($row['register_anchors'], [0, 1], true)
             || ($row['revision'] === 0 && ($row['register_anchors'] || $row['interface'] !== 'wan'
                 || $row['max_mappings'] || $row['max_endpoints'] || $rules !== '[]' || $sharing !== '[]'))) {
@@ -199,13 +190,6 @@ final class StateStore
             $config['rules'] = MappingRequest::decodeList((string)$rules);
             $config['sharing'] = MappingRequest::decodeList((string)$sharing);
             $config = StaticPolicy::decoded($config);
-            if ($format === 7) {
-                foreach ($config['rules'] as $rule) {
-                    if (in_array('Firewall', $rule['modes'], true)) {
-                        throw new \InvalidArgumentException('Unexpected v7 authorization');
-                    }
-                }
-            }
         } catch (\JsonException | \InvalidArgumentException $error) {
             if (!$cleanup) {
                 throw $error;
@@ -263,6 +247,7 @@ final class StateStore
                 $associated = MappingRequest::id($item['mappingId'] ?? null)
                     && MappingRecord::version($item['mappingVersion'] ?? null) && MappingRecord::version($item['endpointVersion'] ?? null)
                     && is_string($expected['device'] ?? null)
+                    && in_array($expected['protocol'] ?? null, MappingEntry::PROTOCOLS, true)
                     && IncidentEvidence::validEndpoint($expected['address'] ?? null, $expected['port'] ?? null)
                     && IncidentEvidence::validEndpoint($expected['target'] ?? null, $expected['targetPort'] ?? null)
                     && IpAddress::family($expected['address']) === IpAddress::family($expected['target']);
@@ -270,8 +255,7 @@ final class StateStore
                         || !array_key_exists('mappingId', $item)
                         || $item['mappingId'] !== null || ($item['mappingVersion'] ?? $item['endpointVersion'] ?? null) !== null))
                     || !is_bool($item['verified'] ?? null) || !is_string($actual['device'] ?? null)
-                    || (isset($actual['protocol']) && !in_array($actual['protocol'], MappingEntry::PROTOCOLS, true))
-                    || (isset($expected['protocol']) && !in_array($expected['protocol'], MappingEntry::PROTOCOLS, true))
+                    || !in_array($actual['protocol'] ?? null, MappingEntry::PROTOCOLS, true)
                     || (isset($item['pass']) && ($item['pass']['protocol'] ?? null) !== ($actual['protocol'] ?? null))
                     || !in_array($actual['kind'] ?? null, ['Rdr', 'Filter'], true)
                     || !IncidentEvidence::validEndpoint($actual['destination'] ?? null, $actual['destinationPort'] ?? null)
@@ -358,29 +342,19 @@ final class StateStore
         $db = $this->open(SQLITE3_OPEN_READONLY);
         try {
             $db->exec('BEGIN');
-            $state = $this->readGateway($db, $cleanup, $format);
-            return $state + ['records' => self::readRecords($db, $state, $format)];
+            $state = $this->readGateway($db, $cleanup);
+            return $state + ['records' => self::readRecords($db, $state)];
         } finally {
             $db->close();
         }
     }
 
-    private static function readRecords(SQLite3 $db, array $state, int $format): array
+    private static function readRecords(SQLite3 $db, array $state): array
     {
         if ($db->querySingle('PRAGMA foreign_key_check') !== null) {
             throw new RuntimeException('Unbound attempt');
         }
-        $records = [];
-        if ($format === 10) {
-            return DynamicRows::expand(MappingStorage::read($db, $state));
-        }
-        $rows = $db->query('SELECT d.*, a.payload AS attempt FROM declarations d
-            LEFT JOIN attempts a USING(mapping_id, mapping_version) ORDER BY d.rowid');
-        while ($data = $rows->fetchArray(SQLITE3_ASSOC)) {
-            $key = '@' . $data['mapping_id'];
-            $records[$key] = MappingRecord::decode($key, $data, $state, $format);
-        }
-        return $records;
+        return DynamicRows::expand(MappingStorage::read($db, $state));
     }
 
     /** Called under the operation lock. Keep PF outside this transaction. */
@@ -390,7 +364,7 @@ final class StateStore
         try {
             $db->exec('BEGIN IMMEDIATE');
             $cleanup = !empty($state['policyUnreadable']);
-            $current = $this->readGateway($db, $cleanup, $format);
+            $current = $this->readGateway($db, $cleanup);
             if (!isset($state['sharing']) || ($cleanup && empty($current['policyUnreadable']))
                 || (($cleanup || $cleanupOnly) && self::configuration($current) !== self::configuration($state))) {
                 throw new RuntimeException('Policy changed');
@@ -398,19 +372,8 @@ final class StateStore
             if ($current['revision'] !== $state['revision'] || (int)$state['revision'] === PHP_INT_MAX) {
                 throw new RuntimeException('Stale state');
             }
-            // Validate ownership under the original format before migrating. A pure
-            // withdrawal must work without installing a new policy or rewriting grants.
-            self::readRecords($db, $current, $format);
-            $migrating = $format < 10 && !$cleanup && !$cleanupOnly;
-            if ($migrating) {
-                if ($format < 9) {
-                    self::installSharing($db);
-                }
-                $db->exec('DROP TABLE attempts');
-                $db->exec('DROP TABLE declarations');
-                MappingStorage::install($db);
-                $format = 10;
-            }
+            // Never overwrite invalid ownership, even with an intact caller snapshot.
+            self::readRecords($db, $current);
             $state['revision'] = (string)((int)$state['revision'] + 1);
             StaticPolicy::config(self::configuration($state));
             $stmt = $db->prepare('UPDATE gateway SET revision=revision+1, interface=?, max_mappings=?, max_endpoints=?, register_anchors=?');
@@ -444,22 +407,9 @@ final class StateStore
             $stmt->bindValue(5, (int)$state['retiring'], SQLITE3_INTEGER);
             $stmt->bindValue(6, json_encode($state['orphans'], JSON_THROW_ON_ERROR), SQLITE3_TEXT);
             $stmt->execute()->finalize();
-            if ($format === 10) {
-                DynamicRows::sync($state['records']);
-                $declarations = DynamicRows::collapse($state['records'], $state);
-                MappingStorage::replace($db, $state, $declarations);
-            } else {
-                self::writeLegacy($db, $state, $format);
-            }
-            if ($migrating) {
-                // Confirm conversion before committing the schema change. The independent
-                // post-commit read still covers an uncertain COMMIT on every format.
-                $converted = $this->readGateway($db, false, $loaded);
-                $converted['records'] = self::readRecords($db, $converted, $loaded);
-                if ($loaded !== 10 || !MappingRecord::confirms($converted, $state)) {
-                    throw new RuntimeException('Unconfirmed mapping migration');
-                }
-            }
+            DynamicRows::sync($state['records']);
+            $declarations = DynamicRows::collapse($state['records'], $state);
+            MappingStorage::replace($db, $state, $declarations);
             $db->exec('COMMIT');
         } finally {
             $db->close();
@@ -469,28 +419,6 @@ final class StateStore
             throw new RuntimeException('Unconfirmed mappings');
         }
         return $confirmed;
-    }
-
-    /** Pure cleanup remains readable by the installed v7/v8/v9 owner. */
-    private static function writeLegacy(SQLite3 $db, array $state, int $format): void
-    {
-        $db->exec('DELETE FROM attempts');
-        $db->exec('DELETE FROM declarations');
-        $logical = $db->prepare('INSERT INTO declarations (mapping_id, mapping_version, payload, endpoint_version) VALUES(?, ?, ?, ?)');
-        $actual = $db->prepare('INSERT INTO attempts VALUES(?, ?, ?)');
-        foreach ($state['records'] as $key => $row) {
-            foreach (MappingRecord::encode($key, $row, $state, $format) as $index => $payload) {
-                $stmt = $index ? $actual : $logical;
-                $stmt->reset();
-                $stmt->bindValue(1, $row['entry']['mappingId'], SQLITE3_TEXT);
-                $stmt->bindValue(2, (int)$row['mappingVersion'], SQLITE3_INTEGER);
-                $stmt->bindValue(3, json_encode($payload, JSON_THROW_ON_ERROR), SQLITE3_TEXT);
-                if (!$index) {
-                    $stmt->bindValue(4, $row['endpointVersion'], $row['endpointVersion'] === null ? SQLITE3_NULL : SQLITE3_INTEGER);
-                }
-                $stmt->execute()->finalize();
-            }
-        }
     }
 
     public function enableAnchors(string $revision): array

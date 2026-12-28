@@ -18,24 +18,21 @@ trait InterfaceSample
         } catch (\OutOfBoundsException $error) {
             throw new RuntimeException('Interface disappeared during observation', 0, $error);
         }
-        if ($after['device'] !== $before['device'] || $first->index !== $last->index || $last->now < $first->now
+        if ($after['device'] !== $before['device'] || $first->index !== $last->index || $last->monotonic < $first->monotonic
             || ($first->carrier ?? null) !== ($last->carrier ?? null)
             || ($first->instance ?? null) !== ($last->instance ?? null)
             || ($first->boot ?? null) !== ($last->boot ?? null)
             || $first->link !== $last->link || $last->link === 'Unknown') {
             throw new RuntimeException('Observation changed');
         }
-        // Old probes can still serve Static. Never infer a Dynamic binding from index alone.
+        // The current probe emits carrier identity only for supported Dynamic links.
         $ppp = ($last->carrier ?? null) === 'PPPoE';
         $carrierKnown = $ppp ? self::pppoeBinding($before, $after, $last)
             : (($last->carrier ?? null) === 'Ethernet' && !preg_match('/^ppp/i', $before['device'])
                 && ($before['IPv4'] ?? '') !== 'pppoe' && ($after['IPv4'] ?? '') !== 'pppoe');
         $trusted = $carrierKnown
             && is_string($last->instance ?? null) && $last->instance !== ''
-            && is_string($last->boot ?? null) && $last->boot !== ''
-            && is_int($first->monotonic ?? null) && is_int($last->monotonic ?? null)
-            && intdiv($first->monotonic, 1000) === $first->now && intdiv($last->monotonic, 1000) === $last->now
-            && $first->monotonic >= 0 && $last->monotonic >= $first->monotonic;
+            && is_string($last->boot ?? null) && $last->boot !== '';
         // Routed VIPs require IPv6 on the ingress device, independently of WAN addresses.
         $ipv6Enabled = is_bool($first->ipv6Enabled ?? null) && $first->ipv6Enabled === ($last->ipv6Enabled ?? null)
             ? $first->ipv6Enabled : null;
@@ -94,6 +91,8 @@ trait InterfaceSample
         if (
             !is_int($sample->index ?? null) || $sample->index <= 0
             || !is_int($sample->now ?? null) || $sample->now < 0
+            || !is_int($sample->monotonic ?? null) || $sample->monotonic < 0
+            || intdiv($sample->monotonic, 1000) !== $sample->now
             || !is_int($sample->observed ?? null) || $sample->observed <= 0
             || !in_array($sample->link ?? null, ['Up', 'Down', 'Unknown'], true)
         ) {

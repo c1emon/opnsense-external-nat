@@ -62,15 +62,7 @@ function rule(): array
 
 function classes(string $lib): void
 {
-    if (is_file("$lib/autoload.php")) {
-        require_once "$lib/autoload.php";
-        return;
-    }
-    // Only historical guest packages up to 0.6.6 lack the standalone loader.
-    foreach (['MappingRequest', 'StaticPolicy', 'StateStore', 'MappingService', 'StaticAnchor',
-        'PfObservation', 'DnatConflict', 'RuntimeReader', 'InterfaceFacts', 'InterfaceQuery'] as $class) {
-        require_once "$lib/$class.php";
-    }
+    require_once "$lib/autoload.php";
 }
 
 function guest(): array

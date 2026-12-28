@@ -5,31 +5,9 @@ namespace Clemon\ExternalNat;
 use RuntimeException;
 use SQLite3;
 
-/** v10 mapping tables. StateStore owns the lock, revision and SQLite transaction. */
+/** StateStore owns the schema, lock, revision and SQLite transaction. */
 final class MappingStorage
 {
-    public const TABLES = [
-        'declarations' => 'CREATE TABLE declarations (
-            mapping_id TEXT PRIMARY KEY, mapping_version INTEGER NOT NULL,
-            attempt_count INTEGER NOT NULL CHECK (attempt_count >= 0), payload TEXT NOT NULL,
-            UNIQUE(mapping_id, mapping_version)
-        ) STRICT',
-        'attempts' => 'CREATE TABLE attempts (
-            mapping_id TEXT NOT NULL, mapping_version INTEGER NOT NULL,
-            address TEXT NOT NULL, endpoint_version INTEGER NOT NULL, payload TEXT NOT NULL,
-            PRIMARY KEY(mapping_id, mapping_version, address, endpoint_version),
-            FOREIGN KEY(mapping_id, mapping_version) REFERENCES declarations(mapping_id, mapping_version)
-        ) STRICT',
-    ];
-
-    public static function install(SQLite3 $db): void
-    {
-        foreach (self::TABLES as $ddl) {
-            $db->exec($ddl);
-        }
-        $db->exec('PRAGMA user_version = 10');
-    }
-
     /** Separate result sets preserve both list orders without repeating each declaration. */
     public static function read(SQLite3 $db, array $state): array
     {

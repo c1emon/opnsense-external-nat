@@ -6,28 +6,15 @@ namespace Clemon\ExternalNat;
 final class DynamicFollow
 {
     /** The declaration fixes interface and family. Each attempt or reset already owns its canonical address. */
-    private static function binding(array $facts): string
+    private static function binding(array $facts): array
     {
-        return json_encode([$facts['boot'], $facts['device']], JSON_THROW_ON_ERROR);
-    }
-
-    private static function matchesBinding(string $stored, array $facts): bool
-    {
-        if ($stored === self::binding($facts)) {
-            return true;
-        }
-        // Older v10 rows include the runtime instance. Accept only the original
-        // three-string encoding on the same boot and configured device.
-        $legacy = json_decode($stored, false, 3);
-        return is_array($legacy) && count($legacy) === 3 && is_string($legacy[2]) && $legacy[2] !== ''
-            && $legacy[0] === $facts['boot'] && $legacy[1] === $facts['device']
-            && json_encode($legacy) === $stored;
+        return [$facts['boot'], $facts['device']];
     }
 
     public static function bindingChanged(array $row, ?array $facts): bool
     {
         return isset($facts['boot'], $facts['device'])
-            && !self::matchesBinding($row['binding'], $facts);
+            && $row['binding'] !== self::binding($facts);
     }
 
     /** Mutate only the supplied copy for observation, or the durable owner during reconciliation. */
@@ -76,7 +63,7 @@ final class DynamicFollow
         if (isset($owner['reset'])) {
             $ip = array_key_first($set);
             $reset = $owner['reset'];
-            if ($reset === true || $reset['address'] !== $ip || !self::matchesBinding($reset['binding'], $facts)
+            if ($reset === true || $reset['address'] !== $ip || $reset['binding'] !== self::binding($facts)
                 || $reset['since'] > $facts['monotonic']) {
                 $reset = ['address' => $ip, 'binding' => self::binding($facts), 'since' => $facts['monotonic']];
                 $owner['reset'] = $sampled ? $reset : true;
@@ -169,7 +156,7 @@ final class DynamicFollow
         $ip = $entry['externalAddress'];
         $selected = self::select($state, $owner, $facts, $facts['local']);
         return ($selected[$ip] ?? null) === 'Available'
-            && self::matchesBinding($row['binding'], $facts)
+            && $row['binding'] === self::binding($facts)
             && DeviceCapabilities::dynamic($state, $entry)
             && DnatConflict::inspect($facts['nat'], $facts['device'], $ip, $entry['externalPort'], $entry['protocol']) === 'Clear';
     }

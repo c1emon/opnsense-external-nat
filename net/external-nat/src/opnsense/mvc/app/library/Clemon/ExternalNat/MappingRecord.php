@@ -4,7 +4,7 @@ namespace Clemon\ExternalNat;
 
 use RuntimeException;
 
-/** SQLite v9 retains v8 identities and tags. v7 predates routed IPv6 VIPs. */
+/** Validate the executor projection and stored evidence independently of current grants. */
 final class MappingRecord
 {
     public const ATTEMPT = ['endpointVersion' => null, 'device' => null, 'result' => null, 'appliedAt' => null];
@@ -15,6 +15,10 @@ final class MappingRecord
         $row = (array)MappingRequest::decode($json);
         if (isset($row['deviations']) && !is_array($row['deviations'])) {
             throw new RuntimeException('Invalid stored deviation list');
+        }
+        // Preserve the JSON array requirement before numeric object keys become list indexes.
+        if (is_object($row['binding'] ?? null) || is_object($row['reset']->binding ?? null)) {
+            throw new RuntimeException('Invalid binding');
         }
         return self::asArray($row);
     }
@@ -30,39 +34,13 @@ final class MappingRecord
         return $row;
     }
 
-    public static function decode(string $key, array $data, array $state, int $format): array
-    {
-        $row = self::payload($data['payload']);
-        $attempt = $data['attempt'] === null ? self::ATTEMPT : self::payload($data['attempt']);
-        if ($data['endpoint_version'] !== (isset($attempt['endpointVersion']) ? (int)$attempt['endpointVersion'] : null)
-            || ($row['mappingVersion'] ?? null) !== (string)$data['mapping_version']
-            || array_intersect_key($row, self::ATTEMPT) || array_diff_key($attempt, self::ATTEMPT)
-            || ($data['attempt'] !== null) !== isset($attempt['endpointVersion'])) {
-            throw new RuntimeException('Invalid mapping identity');
-        }
-        $row += $attempt;
-        self::validate($key, $row, $state, $format);
-        return $row;
-    }
-
-    public static function encode(string $key, array $row, array $state, int $format = 9): array
-    {
-        self::validate($key, $row, $state, $format);
-        $pieces = [array_diff_key($row, self::ATTEMPT)];
-        if ($row['endpointVersion'] !== null) {
-            $pieces[] = array_intersect_key($row, self::ATTEMPT);
-        }
-        return $pieces;
-    }
-
     /** Compare a fresh read with the planned state. Preserve types and all list ordering. */
     public static function confirms(array $actual, array $expected): bool
     {
         if ($actual === $expected) {
             return true;
         }
-        // A JOIN appends the attempt fields. With no attempt, their nulls come from
-        // ATTEMPT in schema order. Ignore only the field order of each joined row.
+        // Ignore only field order within individual projected records.
         foreach ($expected['records'] as $key => $row) {
             if (!isset($actual['records'][$key])) {
                 return false;
@@ -102,25 +80,19 @@ final class MappingRecord
     }
 
     /** Validate identity and history independently of present authorization and limits. */
-    public static function validate(string $key, array $row, array $state, int $format): void
+    public static function validateStatic(string $key, array $row, array $state): void
     {
         self::validateHeader($key, $row, $state);
-        // The five declaration fields, three status fields and four joined
-        // columns are required. Never discard unknown fields during migration.
         if (count($row) !== 12 + (int)isset($row['retry'])) {
             throw new RuntimeException('Unexpected static record fields');
         }
-        if (!match ($format) {
-            7 => MappingEntry::validV7($row['entry']),
-            8, 9 => MappingEntry::validV8($row['entry']),
-            default => false,
-        }) {
+        if (!MappingEntry::validConcrete($row['entry'])) {
             throw new RuntimeException('Invalid mapping entry');
         }
         self::validateEvidence($row, $row['mappingVersion'], $state);
     }
 
-    /** Shared identity and lifecycle checks. Each format supplies its own network grammar. */
+    /** Shared identity and lifecycle checks. Static and Dynamic declarations validate their own network fields. */
     public static function validateHeader(string $key, array $row, array $state): void
     {
         $entry = $row['entry'] ?? null;

@@ -38,8 +38,11 @@ verify($read()['reasons'] === ['Stabilizing'] && $store->mappings()['records']['
 $poll(1000);
 // A v10 reset survives a session change, never a change in boot or configured device.
 $state = $store->mappings();
-$state['records']['@m-a']['reset']['binding'] = json_encode(['boot1', 'vtnet2', 'vtnet2/instance1']);
-$store->locked(fn() => $store->saveMappings($state));
+verify($state['records']['@m-a']['reset']['binding'] === ['boot1', 'vtnet2']);
+$bad = $state;
+$bad['records']['@m-a']['reset']['binding'] = json_encode(['boot1', 'vtnet2', 'vtnet2/instance1']);
+rejects(fn() => $store->locked(fn() => $store->saveMappings($bad)));
+verify($store->mappings() === $state);
 $facts = InterfaceFacts::current('wan') + ['dynamic' => ['IPv4' => ['10.40.0.2' => 'Available']]];
 $facts['monotonic'] += 60000;
 foreach ([['boot' => 'boot2'], ['device' => 'vtnet3']] as $change) {

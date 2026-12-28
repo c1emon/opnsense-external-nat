@@ -2,7 +2,6 @@
 namespace Clemon\ExternalNat;
 
 require __DIR__ . '/../support/simulation.php';
-require __DIR__ . '/../support/legacy.php';
 
 $steps = example('ipv6-firewall');
 [$tcp, $udp] = $steps[3]->request->body->upsert;
@@ -88,10 +87,6 @@ verify(StaticAllocation::usage($records) === ['mappings' => 2, 'endpoints' => 0]
 $db = new \SQLite3("$dir/state.sqlite");
 $db->enableExceptions(true);
 verify($db->querySingle('PRAGMA user_version') === 10);
-installLegacy($db, $store->mappings(), 7);
-rejects(fn() => $store->snapshot());
-rejects(fn() => $store->mappings(true)); // Even cleanup cannot reinterpret a v7 row as Direct.
-$db->exec('PRAGMA user_version=8');
 $db->close();
 verify($store->mappings()['records'] === $records);
 verify(!$service->maintenance('disable', '{}')['risks']);
@@ -104,15 +99,6 @@ rejects(fn() => $clean(['mapping' => ['protocol' => 'UDP'] + $entry] + $identity
 verify($clean($identity)['accepted']);
 verify(array_keys($store->mappings()['records']) === ['@' . $udp->mapping->mappingId] && !StaticAnchor::$writes);
 
-// A v7 rule that could accidentally grant Direct under v8 remains unreadable even after cleanup.
 verify($clean(['expectedRevision' => $store->mappings()['revision'], 'mapping' => (array)$udp->mapping,
     'mappingVersion' => $records['@' . $udp->mapping->mappingId]['mappingVersion']])['accepted']);
-$db = new \SQLite3("$dir/state.sqlite");
-verify($db->querySingle('PRAGMA user_version') === 8);
-$db->exec('PRAGMA user_version=7');
-$unreadable = $store->mappings(true);
-verify($unreadable['policyUnreadable'] && !$unreadable['rules']);
-$store->locked(fn() => $store->saveMappings($unreadable));
-verify($db->querySingle('PRAGMA user_version') === 7);
-rejects(fn() => $store->snapshot());
-$db->close();
+verify(!$store->mappings()['records']);

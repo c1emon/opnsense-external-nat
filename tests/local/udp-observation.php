@@ -8,16 +8,26 @@ $state = $store->mappings();
 $row = $state['records']['@m-a'];
 $live = &StaticAnchor::$live['@m-a'];
 $tcp = StaticAnchor::read($state['records'])['reports']['@m-a']['runtime']['rules'];
-// A 0.6.7 TCP incident survives the upgrade without a duplicate event.
+// Only an exact match, including both protocols, can deduplicate an event.
 $store->locked(function ($lock) use ($store, $row, $tcp) {
     $run = new MappingOperation($store, $lock, []);
     $run->state = $store->mappings();
     $bad = [['destinationPort' => 9443] + $tcp[0]];
     [$type, $evidence] = IncidentEvidence::associated($row, $bad)['findings'][0];
-    unset($evidence['expected']['protocol']);
     $run->state['incidents'] = [str_repeat('a', 32) => ['reason' => $type, 'items' => [$evidence]]];
     $original = $run->state['incidents'];
     StateStore::publicIncidents($original);
+    foreach (['expected', 'observed'] as $side) {
+        $invalid = $original;
+        unset($invalid[str_repeat('a', 32)]['items'][0][$side]['protocol']);
+        $marker = fopen('php://memory', 'w+');
+        fwrite($marker, json_encode(['incidents' => $invalid], JSON_THROW_ON_ERROR));
+        rejects(fn() => StateStore::markers($marker));
+        fclose($marker);
+        $snapshot = $store->mappings();
+        rejects(fn() => $store->saveMappings(['incidents' => $invalid] + $snapshot));
+        verify($store->mappings() === $snapshot);
+    }
     $batch = [];
     IncidentRecorder::incident($run, $row, $bad, $batch);
     verify(!$batch && $run->state['incidents'] === $original);
@@ -69,14 +79,10 @@ $event = array_values($clean['incidents'])[0];
 verify($event['items'][0]['expected']['protocol'] === 'TCP' && $event['items'][0]['observed']['protocol'] === 'UDP');
 
 // An unrelated pending TCP row cannot block a UDP-only event on the same port.
-// Missing protocol on historical evidence keeps both protocols in scope.
 $pending = ['entry' => $row['entry'], 'withdraw' => true, 'deviations' => []];
 $check = ['orphans' => [], 'records' => ['@m-a' => $pending]];
 $sample = ['complete' => true, 'hooks' => true, 'live' => [], 'reports' => []];
 $event = ['items' => [array_replace($foreign['findings'][0][1], ['verified' => true])]];
 verify(IncidentResolution::resolved($check, $event, $sample));
 $check['records']['@m-a']['entry']['protocol'] = 'UDP';
-verify(!IncidentResolution::resolved($check, $event, $sample));
-$check['records']['@m-a'] = $pending;
-unset($event['items'][0]['observed']['protocol'], $event['items'][0]['pass']['protocol']);
 verify(!IncidentResolution::resolved($check, $event, $sample));

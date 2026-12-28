@@ -41,12 +41,10 @@ function fileperms($path)
     global $mode;
     if (in_array($mode, ['guarded', 'released'], true) && str_ends_with($path, '/state.sqlite')) {
         $db = new \SQLite3($path, SQLITE3_OPEN_READONLY);
-        $format = $db->querySingle('PRAGMA user_version');
-        $line = $db->querySingle("SELECT d.payload AS declaration, a.payload AS attempt
-            FROM declarations d JOIN attempts a USING(mapping_id, mapping_version) WHERE d.mapping_id='m-a'", true);
+        $payload = $db->querySingle("SELECT payload FROM attempts WHERE mapping_id='m-a'");
         $db->close();
-        if ($line && json_decode($line['attempt'])->result === 'Succeeded'
-            && json_decode($line[$format === 10 ? 'attempt' : 'declaration'])->confirming === ($mode === 'guarded')) {
+        $attempt = is_string($payload) ? json_decode($payload, false, 16, JSON_THROW_ON_ERROR) : null;
+        if ($attempt && $attempt->result === 'Succeeded' && $attempt->confirming === ($mode === 'guarded')) {
             pauseWorker();
         }
     }

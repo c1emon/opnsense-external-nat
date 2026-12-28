@@ -38,17 +38,11 @@ final class IncidentResolution
         $expected = $item['expected'];
         $observed = $item['observed'];
         $target = $observed['translation'] ?? ['address' => $observed['destination'], 'port' => $observed['destinationPort']];
-        // Older events may not carry a protocol. Keep both in scope in that case.
-        $entrances = $targets = [];
-        foreach (MappingEntry::PROTOCOLS as $protocol) {
-            if (($observed['protocol'] ?? $protocol) === $protocol) {
-                $entrances[] = [$protocol, $observed['destination'], $observed['destinationPort']];
-                $targets[] = [$protocol, $target['address'], $target['port']];
-            }
-            if (isset($expected['address']) && ($expected['protocol'] ?? $protocol) === $protocol) {
-                $entrances[] = [$protocol, $expected['address'], $expected['port']];
-                $targets[] = [$protocol, $expected['target'], $expected['targetPort']];
-            }
+        $entrances = [[$observed['protocol'], $observed['destination'], $observed['destinationPort']]];
+        $targets = [[$observed['protocol'], $target['address'], $target['port']]];
+        if (isset($expected['address'])) {
+            $entrances[] = [$expected['protocol'], $expected['address'], $expected['port']];
+            $targets[] = [$expected['protocol'], $expected['target'], $expected['targetPort']];
         }
         // A PF shrink can finish before its verification is committed.
         foreach ($state['records'] as $row) {

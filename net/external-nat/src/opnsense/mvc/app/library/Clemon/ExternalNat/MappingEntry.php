@@ -35,8 +35,7 @@ final class MappingEntry
         };
     }
 
-    /** Only canonical, historically eligible static DNAT pairs have v7 PF ownership tags. */
-    public static function validV7(array $entry): bool
+    private static function validStaticDnat(array $entry): bool
     {
         return ($entry['mode'] ?? null) === 'DNAT' && ($entry['addressType'] ?? null) === 'Static'
             && self::valid((object)$entry)
@@ -45,9 +44,9 @@ final class MappingEntry
             && IpAddress::category($entry['externalAddress']) !== null && IpAddress::category($entry['targetAddress']) !== null;
     }
 
-    public static function validV8(array $entry): bool
+    public static function validConcrete(array $entry): bool
     {
-        return self::validV7($entry) || (($entry['mode'] ?? null) === 'Firewall' && self::valid((object)$entry)
+        return self::validStaticDnat($entry) || (($entry['mode'] ?? null) === 'Firewall' && self::valid((object)$entry)
             && $entry['externalAddress'] === $entry['targetAddress']
             && IpAddress::canonical($entry['targetAddress']) === $entry['targetAddress']);
     }

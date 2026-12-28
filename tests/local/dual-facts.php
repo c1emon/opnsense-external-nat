@@ -6,7 +6,7 @@ classes(__DIR__ . '/../../net/external-nat/src/opnsense/mvc/app/library/Clemon/E
 
 $flags = array_fill_keys(['temporary', 'deprecated', 'tentative', 'duplicated', 'detached', 'anycast'], false);
 $address = ['address' => 'FD40:0:0::2', 'prefixLength' => 64, 'flags' => $flags, 'preferredUntil' => -1, 'validUntil' => -1];
-$sample = ['index' => 3, 'now' => 10, 'observed' => 12, 'link' => 'Up', 'ipv6Enabled' => true,
+$sample = ['index' => 3, 'now' => 10, 'monotonic' => 10000, 'observed' => 12, 'link' => 'Up', 'ipv6Enabled' => true,
     'IPv4' => [['address' => '10.40.0.2', 'prefixLength' => 24]], 'IPv6' => [$address]];
 $binding = ['device' => 'vtnet1', 'IPv4' => 'dhcp', 'IPv6' => 'fd40::2'];
 $probe = static function (array $first, ?array $last = null, array $config = []) use ($binding) {
@@ -15,6 +15,10 @@ $probe = static function (array $first, ?array $last = null, array $config = [])
         return json_encode(array_shift($samples), JSON_THROW_ON_ERROR);
     });
 };
+// Every current probe reports monotonic time, even without a Dynamic carrier identity.
+rejects(fn() => $probe(array_diff_key($sample, ['monotonic' => null])));
+rejects(fn() => $probe(['monotonic' => 11000] + $sample));
+rejects(fn() => $probe(['monotonic' => 10001] + $sample, $sample));
 $both = $probe($sample);
 verify($both['addresses'] === ['IPv4' => ['10.40.0.2'], 'IPv6' => ['fd40::2']]);
 verify($probe($sample, null, ['IPv4' => ''])['addresses'] === ['IPv4' => null, 'IPv6' => ['fd40::2']]);
@@ -26,7 +30,7 @@ foreach (array_keys($flags) as $flag) {
 $finite = ['preferredUntil' => 11, 'validUntil' => 14] + $address;
 $before = ['IPv6' => [$finite]] + $sample;
 verify($probe($before)['addresses']['IPv6'] === ['fd40::2']);
-verify($probe($before, ['now' => 11] + $before)['addresses']['IPv6'] === []);
+verify($probe($before, ['now' => 11, 'monotonic' => 11000] + $before)['addresses']['IPv6'] === []);
 verify($probe(['ipv6Enabled' => false] + $sample)['addresses']['IPv6'] === []);
 verify($probe(['link' => 'Down'] + $sample)['addresses'] === ['IPv4' => [], 'IPv6' => []]);
 foreach ([['ipv6Enabled' => null], ['ipv6Enabled' => 0], ['ipv6Enabled' => '0'], ['IPv6' => [['flags' => null] + $address]],

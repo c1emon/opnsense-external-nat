@@ -14,11 +14,11 @@ final class MappingDeclaration
     /** Convert the validated flat representation used by the static executor. */
     public static function fromStatic(string $key, array $row, array $state): array
     {
-        MappingRecord::validate($key, $row, $state, 9);
+        MappingRecord::validateStatic($key, $row, $state);
         $declaration = array_intersect_key($row, self::HEADER);
         $evidence = array_diff_key($row, self::HEADER);
         if ($row['endpointVersion'] === null) {
-            // Legacy cleanup can mark even an unattempted declaration for withdrawal.
+            // Cleanup can mark even an unattempted declaration for withdrawal.
             if ($row['withdraw']) {
                 $declaration['withdraw'] = true;
             }
@@ -39,9 +39,16 @@ final class MappingDeclaration
             throw new RuntimeException('Dynamic declaration requires per-address execution');
         }
         $evidence = $declaration['attempts'][0] ?? $declaration;
-        // Preserve the v9 JOIN order, including retry before the four joined columns.
         $row = self::HEADER + self::STATUS + array_intersect_key($evidence, ['retry' => null]) + MappingRecord::ATTEMPT;
         return array_replace($row, array_intersect_key($declaration + $evidence, $row));
+    }
+
+    private static function validBinding(mixed $pair, mixed $device = null): bool
+    {
+        return is_array($pair) && array_is_list($pair) && count($pair) === 2
+            && is_string($pair[0]) && $pair[0] !== '' && is_string($pair[1])
+            && preg_match('/^[a-zA-Z][a-zA-Z0-9_.-]{0,14}$/D', $pair[1])
+            && ($device === null || $pair[1] === $device);
     }
 
     private static function validDynamicEntry(array $entry): bool
@@ -69,7 +76,7 @@ final class MappingDeclaration
         $dynamic = ($entry['addressType'] ?? null) === 'Dynamic';
         $attempts = $declaration['attempts'] ?? null;
         if (!is_array($attempts) || !array_is_list($attempts)
-            || ($dynamic ? !self::validDynamicEntry($entry) : !MappingEntry::validV8($entry))
+            || ($dynamic ? !self::validDynamicEntry($entry) : !MappingEntry::validConcrete($entry))
             || (count($attempts) > 1 && (!$dynamic || $entry['family'] !== 'IPv6'))) {
             throw new RuntimeException('Invalid mapping declaration');
         }
@@ -79,7 +86,7 @@ final class MappingDeclaration
             if ($entry['family'] !== 'IPv4' || ($reset !== true && (!is_array($reset) || count($reset) !== 3
                 || !is_string($reset['address'] ?? null) || !self::validAddress($entry, $reset['address'])
                 || !is_int($reset['since'] ?? null) || $reset['since'] < 0
-                || !is_string($reset['binding'] ?? null) || $reset['binding'] === ''))) {
+                || !self::validBinding($reset['binding'] ?? null)))) {
                 throw new RuntimeException('Invalid stability reset');
             }
             unset($extra['reset']);
@@ -98,7 +105,7 @@ final class MappingDeclaration
                 || !isset($attempt['endpointVersion'])
                 || array_diff_key($attempt, self::STATUS + MappingRecord::ATTEMPT
                     + ['address' => null, 'retry' => null] + ($dynamic ? ['binding' => null, 'exiting' => null] : []))
-                || ($dynamic && (!is_string($attempt['binding'] ?? null) || $attempt['binding'] === ''))
+                || ($dynamic && !self::validBinding($attempt['binding'] ?? null, $attempt['device'] ?? null))
                 || (array_key_exists('exiting', $attempt) && ($attempt['exiting'] !== true || !$attempt['withdraw']))
                 || !self::validAddress($entry, $address)) {
                 throw new RuntimeException('Invalid actual address or attempt');

@@ -12,7 +12,7 @@ $entry = ['mappingId' => 'multi', 'interface' => 'wan', 'family' => 'IPv6', 'mod
 $empty = ['entry' => $entry, 'baseRevision' => '0', 'mappingVersion' => '1',
     'phase' => 'Active', 'reason' => 'WaitingForAddress', 'attempts' => []];
 $a = ['address' => '2606:4700::1', 'endpointVersion' => $version, 'device' => 'vtnet0',
-    'binding' => '["boot","vtnet0","instance"]',
+    'binding' => ['boot', 'vtnet0'],
     'result' => 'Succeeded', 'appliedAt' => '2026-12-28T03:04:05Z', 'withdraw' => false,
     'confirming' => false, 'deviations' => []];
 $b = ['address' => '2606:4700::2', 'result' => 'Failed', 'appliedAt' => null,
@@ -39,6 +39,8 @@ $store->locked(static function () use ($state, $path, $records, $empty, $a, $b):
         [$a, $a], [['address' => 'fd92::1'] + $a], [['address' => '10.40.0.2'] + $a],
         [['address' => '2606:4700:0::1'] + $a], [['endpointVersion' => '0'] + $a],
         [['endpointVersion' => '90'] + $a], [['result' => 'Pending'] + $a],
+        [['binding' => ['boot', 'vtnet1']] + $a], [['binding' => ['boot', 'vtnet0', 'instance']] + $a],
+        [['binding' => '["boot","vtnet0"]'] + $a],
         [['withdraw' => 'yes'] + $a], [['deviations' => [['withdrawal' => 'Pending']]] + $a],
     ] as $bad) {
         rejects(fn() => MappingDeclaration::validate('@multi', $records($bad)['@multi'], $state));
@@ -53,6 +55,8 @@ $store->locked(static function () use ($state, $path, $records, $empty, $a, $b):
         "DELETE FROM attempts WHERE address='2606:4700::2'",
         "UPDATE attempts SET address='2606:4700::3' WHERE address='2606:4700::2'",
         'UPDATE attempts SET endpoint_version=1',
+        "UPDATE attempts SET payload=json_set(payload, '$.binding', '[\"boot\",\"vtnet0\",\"instance\"]')",
+        "UPDATE attempts SET payload=json_set(payload, '$.binding', json_object('0', 'boot', '1', 'vtnet0'))",
         "UPDATE attempts SET payload=json_remove(payload, '$.binding')",
         "UPDATE attempts SET payload='{\"withdraw\":true,' || substr(payload, 2)",
         "UPDATE attempts SET payload=json_set(payload, '$.deviations', json('{}'))",

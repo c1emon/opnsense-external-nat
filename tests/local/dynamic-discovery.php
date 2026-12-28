@@ -62,7 +62,7 @@ foreach ([['state' => 'Ready', 'reasons' => []], ['addresses' => []], ['reasons'
 }
 $overlap = $discover($initial, [rule()]);
 verify($overlap[0]['state'] === 'Ready' && array_column($overlap[0]['addresses'], 'state') === ['Available']);
-verify($initial['addresses']['IPv6'] === null); // DHCPv6 does not widen the legacy Static profile.
+verify($initial['addresses']['IPv6'] === null); // DHCPv6 does not widen the Static profile.
 $poll($initial);
 $at = static fn($millis) => ['now' => intdiv($millis, 1000), 'monotonic' => $millis];
 $before = $poll($probe($at(69999)));

@@ -137,16 +137,8 @@ final class IncidentRecorder
     {
         $events = &$run->state['incidents'];
         $events += StateStore::markers($run->lock)['incidents'] ?? [];
-        // The 0.6.7 observer only handled TCP and omitted the expected
-        // protocol. Match that exact legacy shape without rewriting history.
-        $legacy = null;
-        if (($evidence['expected']['protocol'] ?? null) === 'TCP' && $evidence['observed']['protocol'] === 'TCP') {
-            $legacy = $evidence;
-            unset($legacy['expected']['protocol']);
-        }
         foreach ($events as $event) {
-            if ($event['reason'] === $type && (in_array($evidence, $event['items'], true)
-                || ($legacy !== null && in_array($legacy, $event['items'], true)))) {
+            if ($event['reason'] === $type && in_array($evidence, $event['items'], true)) {
                 return;
             }
         }

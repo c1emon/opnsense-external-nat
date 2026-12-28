@@ -2,7 +2,6 @@
 namespace Clemon\ExternalNat;
 
 require __DIR__ . '/../support/sharing.php';
-require __DIR__ . '/../support/legacy.php';
 
 $steps = example('static-multiple-entries');
 sharedConfig($store, $service, $steps[0]->response->body);
@@ -51,31 +50,20 @@ foreach (['@m-a' => 'enat_', '@direct-tcp' => 'enat_fw_'] as $key => $prefix) {
 $db = new \SQLite3("$dir/state.sqlite");
 $db->enableExceptions(true);
 $version = fn() => $db->querySingle('PRAGMA user_version');
-$upgrade = fn() => $store->locked(fn() => $store->saveMappings($before));
-installLegacy($db, $before, 9);
-verify($store->mappings() === $before && $version() === 9);
-
-// An ambiguous withdrawal flag must not be silently collapsed during conversion.
-$db->exec("UPDATE declarations SET payload='{\"withdraw\":true,' || substr(payload, 2) WHERE mapping_id='m-a'");
-rejects(fn() => $store->mappings(true));
-rejects($upgrade);
-verify($version() === 9);
-installLegacy($db, $before, 9);
-
-// A stale but intact caller snapshot cannot overwrite a broken original association.
-$db->exec("UPDATE declarations SET endpoint_version=NULL WHERE mapping_id='m-c'");
-rejects(fn() => $store->mappings(true));
-rejects($upgrade);
-verify($version() === 9 && $db->querySingle("SELECT endpoint_version IS NULL FROM declarations WHERE mapping_id='m-c'") === 1);
-installLegacy($db, $before, 9);
-
-// A write can succeed at SQL level but fail verification. The entire migration,
-// including its DDL and revision bump, must still be reversible at this point.
-$db->exec('CREATE TRIGGER drift AFTER UPDATE ON protection BEGIN UPDATE gateway SET revision=revision+1; END');
-rejects($upgrade);
-verify($version() === 9 && $store->mappings() === $before);
-$db->exec('DROP TRIGGER drift');
-$after = $upgrade();
+$save = fn() => $store->locked(fn() => $store->saveMappings($before));
+// A stale caller snapshot must not overwrite corrupt ownership or ambiguous evidence.
+$db->exec('CREATE TEMP TABLE original AS SELECT * FROM declarations');
+foreach ([
+    "UPDATE declarations SET payload='{\"entry\":{},' || substr(payload, 2) WHERE mapping_id='m-a'",
+    "UPDATE declarations SET attempt_count=0 WHERE mapping_id='m-c'",
+] as $corrupt) {
+    $db->exec($corrupt);
+    rejects(fn() => $store->mappings(true));
+    rejects($save);
+    $db->exec('UPDATE declarations SET (payload, attempt_count) =
+        (SELECT payload, attempt_count FROM original WHERE original.mapping_id=declarations.mapping_id)');
+}
+$after = $save();
 $reopened = (new StateStore($dir, "$dir.lock"))->mappings();
 verify($version() === 10 && $after === $reopened);
 verify(MappingRecord::confirms($after, ['revision' => (string)((int)$before['revision'] + 1)] + $before));

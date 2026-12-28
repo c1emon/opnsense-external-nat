@@ -22,13 +22,14 @@ $service->inspectCycle();
 verify(count(StaticAnchor::$live) === 2);
 $original = StaticAnchor::$live;
 $writes = StaticAnchor::$writes;
-// Both formats can coexist after an upgrade. The legacy instance is irrelevant
-// only if the boot and device match. Neither format should force a PF rewrite.
+// Session identity is evidence for the current sample only.
 $state = $store->mappings();
 $key = '@v4/10.40.0.2';
-verify(json_decode($state['records'][$key]['binding']) === ['boot1', 'pppoe0']);
-$state['records'][$key]['binding'] = json_encode(['boot1', 'pppoe0', 'pppoe0/10/old/pppoe']);
-$state = $store->locked(fn() => $store->saveMappings($state));
+verify($state['records'][$key]['binding'] === ['boot1', 'pppoe0']);
+$bad = $state;
+$bad['records'][$key]['binding'] = json_encode(['boot1', 'pppoe0', 'pppoe0/10/old/pppoe']);
+rejects(fn() => $store->locked(fn() => $store->saveMappings($bad)));
+verify($store->mappings() === $state);
 $facts = InterfaceFacts::current('wan');
 foreach ([['boot' => 'boot2'], ['device' => 'pppoe1']] as $change) {
     verify(DynamicFollow::bindingChanged($state['records'][$key], $change + $facts));

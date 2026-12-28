@@ -3,7 +3,7 @@ namespace Clemon\ExternalNat;
 require __DIR__ . '/../support/common.php';
 classes(__DIR__ . '/../../net/external-nat/src/opnsense/mvc/app/library/Clemon/ExternalNat');
 
-$sample = ['index' => 7, 'link' => 'Up', 'now' => 10, 'observed' => 12, 'ipv6Enabled' => null,
+$sample = ['index' => 7, 'link' => 'Up', 'now' => 10, 'monotonic' => 10000, 'observed' => 12, 'ipv6Enabled' => null,
     'IPv4' => array_map(fn($ip) => ['address' => $ip, 'prefixLength' => 24], ['10.40.0.2', '10.40.0.3', '10.41.0.2'])];
 $binding = fn() => ['device' => 'vtnet1', 'IPv4' => 'dhcp'];
 $collect = fn($data) => InterfaceFacts::collect($binding, fn() => json_encode($data));

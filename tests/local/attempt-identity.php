@@ -11,7 +11,7 @@ $declaration = ['entry' => $entry, 'baseRevision' => '1', 'mappingVersion' => '2
     'phase' => 'Active', 'reason' => null, 'attempts' => []];
 $attempt = ['endpointVersion' => '3', 'device' => 'vtnet2', 'result' => 'Succeeded',
     'appliedAt' => '2026-01-01T00:00:00Z', 'withdraw' => false, 'confirming' => false, 'deviations' => []];
-$binding = ['binding' => '["boot","vtnet2","instance"]'];
+$binding = ['binding' => ['boot', 'vtnet2']];
 $a = ['address' => '2606:4700::1'] + $binding + $attempt;
 $b = ['address' => '2606:4700::2'] + $binding + $attempt;
 $state = static fn(array $attempts) => ['@follow' => ['attempts' => $attempts] + $declaration];
@@ -32,7 +32,7 @@ MappingDeclaration::validate('@follow', $state([$a, $b])['@follow'], $gateway);
 rejects(fn() => MappingDeclaration::validate('@follow', $state([$a, ['endpointVersion' => '4'] + $a])['@follow'], $gateway));
 rejects(fn() => MappingDeclaration::validate('@follow', $state([array_diff_key($a, $binding)])['@follow'], $gateway));
 
-// Independent pfctl output. The address is part of the legacy tag even when
+// Independent pfctl output. The address is part of the ownership tag even when
 // multiple endpoints were committed in the same revision.
 $sample = static function (array $attempts, string $id = 'follow'): array {
     $rdrRules = $filterRules = [];
@@ -66,7 +66,7 @@ $pf = StaticAnchor::reconcile($back, $sample([$a, $b]));
 verify(!$pf['complete'] && count($pf['foreign']) === 2 && $pf['live'] === $left);
 verify(StaticAnchor::reconcile($back, $sample([$new, $b]))['live'] === DynamicRows::children($back, '@follow'));
 
-// A legacy static row retains both its key and tag through the projection.
+// A static row retains both its key and tag through the projection.
 $fixed = ['mappingId' => 'fixed', 'addressType' => 'Static', 'externalAddress' => $a['address']] + $entry;
 $static = ['@fixed' => ['entry' => $fixed, 'attempts' => [array_diff_key($a, $binding)]] + $declaration];
 $flat = DynamicRows::expand($static);
@@ -75,7 +75,7 @@ verify(StaticAnchor::render($flat) === StaticAnchor::render([['entry' => $fixed]
 verify(StaticAnchor::reconcile($flat, $sample([$a], 'fixed'))['live'] === $flat);
 
 // A single version can require both confirmation and several withdrawals.
-// Use the same validated evidence for dynamic usage and legacy static allocation.
+// Use the same validated evidence for dynamic usage and static allocation.
 $drift = ['address' => $a['address'], 'externalPort' => 8443, 'protocol' => 'TCP',
     'targetAddress' => 'fd92::99', 'targetPort' => 443, 'endpointVersion' => '3'];
 $verified = ['withdrawal' => 'Verified'] + $drift;

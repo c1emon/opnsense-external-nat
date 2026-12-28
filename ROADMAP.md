@@ -116,13 +116,13 @@ M4A.2a 至 2e 已在本地核对[双栈静态入口](docs/design.md#p5-双栈静
 
 [M4A.3 本地验证](docs/m4a3.md) 覆盖 IPv6 Firewall 直连与双向模式切换。[0.9.0 设备联测](docs/m4a3-device.md)验证候选盘原生 pass、偏差撤回、同批冲突及最终实验包与正式 LB 的双向切换。限定单网关、静态单入口和隔离路由。
 
-[M4A.4 静态多入口](docs/m4a4.md)沿用 v1-d2。Controller 展开范围和列表，核对 Service UID 与保留责任。插件 4d 实现本地共享配置、资格交集、使用中禁降和 SQLite v7、v8 到 v9 的事务升级。4e 对同一目标的整组入口仲裁，再分配逻辑和实际额度，按入口回读、恢复和撤销。0.10.0 候选版保持 `Unsupported` 和空 `profiles`。
+[M4A.4 静态多入口](docs/m4a4.md)沿用 v1-d2。Controller 展开范围和列表，核对 Service UID 与保留责任。插件 4d 实现本地共享配置、资格交集、使用中禁降和共享配置持久化。4e 对同一目标的整组入口仲裁，再分配逻辑和实际额度，按入口回读、恢复和撤销。0.10.0 候选版保持 `Unsupported` 和空 `profiles`。
 
 4g 对照 Controller 逐项状态和跨仓本地回归。[4h 固定设备与 4i 正式 LB 联测](docs/m4a4-device.md)使用 0.10.0 实验包验证 IPv4 TCP 静态 DNAT 的 Addresses、Ports 和 Combined，覆盖批内部分成功、独立撤销和最后一项清理。实验额度只用于触发边界，正式定额留 P8。
 
 ## P6 动态地址自主跟随
 
-按 [M4A.5 设计与分期验收](docs/m4a5.md)推进。5b 至 5f 已完成 SQLite v10 迁移、发现与稳定、逐址自主执行和 Controller 对接的本地验证。IPv4 按每条映射独立判唯一，IPv6 可逐址增减。[5g 初测](docs/m4a5-device.md)按原判据未通过。新规则已本地复验，[设备复测](tests/m4a5/pppoe/README.md)须分测同址保留、撤净后同址重建和快速换址后回送旧址。保持资格关闭，5h 正式 LB 未启动。
+按 [M4A.5 设计与分期验收](docs/m4a5.md)推进。5b 至 5f 已完成 SQLite v10 逐址存储、发现与稳定、逐址自主执行和 Controller 对接的本地验证。IPv4 按每条映射独立判唯一，IPv6 可逐址增减。[5g 初测](docs/m4a5-device.md)按原判据未通过。新规则已本地复验，[设备复测](tests/m4a5/pppoe/README.md)须分测同址保留、撤净后同址重建和快速换址后回送旧址。保持资格关闭，5h 正式 LB 未启动。
 
 ## P7 管理界面
 

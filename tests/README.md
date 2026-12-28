@@ -14,11 +14,11 @@ docker run --rm --pull=never --network none --read-only --tmpfs /tmp:rw,nosuid,n
 
 本地回归使用真实临时 SQLite 数据库和设备替身。原生 PF、开机、ACL 与 HTTPS 需要[隔离来宾](p4/README.md)。
 
-[v7 历史声明](local/record-v7.php)模拟当前支持集不再接纳 UDP、原授权配置仍可解析的情形。重读后核对旧标签，单独撤销 UDP，保留同端口 TCP，并拒绝重新创建 UDP。[模式校验](local/profile.php)分别检查静态 DNAT 异址和 Direct 同址同端口。默认候选仍关闭 Dynamic 资格。
+[已接纳声明](local/record-profile.php)模拟当前支持集不再接纳 UDP、原授权配置仍可解析的情形。重读后核对旧标签，单独撤销 UDP，保留同端口 TCP，并拒绝重新创建 UDP。[模式校验](local/profile.php)分别检查静态 DNAT 异址和 Direct 同址同端口。默认候选仍关闭 Dynamic 资格。
 
 ## PPPoE 离线复验
 
-禁网 PHP 回归共 73 次。[接口样本](local/dynamic-discovery.php)核对单次采集的实例一致性、配置模式、断链、IPv6CP 和同址恢复、换址重等及 IPv6 首选期限。[撤销时序](local/dynamic-ipv6.php)覆盖部分地址同时进出和整组换址、确认重启后读取失败。[双栈重拨](local/dynamic-redial.php)区分原入口持续匹配时保留版本、断链撤净后分族换版恢复，并核对旧绑定兼容。使用临时 SQLite 和模拟 PF。
+禁网 PHP 回归共 73 次。[接口样本](local/dynamic-discovery.php)核对单次采集的实例一致性、配置模式、断链、IPv6CP 和同址恢复、换址重等及 IPv6 首选期限。[撤销时序](local/dynamic-ipv6.php)覆盖部分地址同时进出和整组换址、确认重启后读取失败。[双栈重拨](local/dynamic-redial.php)区分原入口持续匹配时保留版本、断链撤净后分族换版恢复，并验证拒绝包含会话号的三项绑定。使用临时 SQLite 和模拟 PF。
 
 [C 夹具](local/pppoe-probe.c)只提供构造的 netgraph 回包，不打开控制 socket。使用匹配的 netgraph 头文件编译，示例如下。
 
@@ -43,7 +43,7 @@ cc -Wall -Wextra -Werror -O2 tests/local/pppoe-probe.c net/external-nat/contrib/
 
 ## M4A.5b 本地范围
 
-PHP 语法和 63 次本地运行通过。[旧库夹具](support/legacy.php)按旧格式建库，覆盖 [v7](local/record-v7.php)、[v8](local/record-v9.php) 和 [v9](local/record-v10.php) 的读取、纯清理、首次正常保存及失败回滚。检查未尝试、Pending、停止及未撤偏差、Direct 和静态标签、共享配置、重复字段与提交前回读不一致。
+仅使用当前 SQLite v10。[存储回读](local/record-v10.php)检查混合声明、实际版本和未决责任，[事务恢复](local/record-recovery.php)核对不支持的格式被拒绝、保存失败回滚及删除中断后的接续。[支持范围变化](local/record-profile.php)验证现有入口在失去资格后仍能清理。
 
 [逐址存储](local/dynamic-storage.php)在临时 SQLite 中验证零入口、同一声明下多址的增减及缺行拒读。[逐址计量与回读](local/attempt-identity.php)使用独立 PF 文本样本，覆盖同版不同地址、撤销及同址换版，以及多项未决责任只占一份额度。旧执行器不得将 Dynamic 声明压成单址或直接写入 PF。尚未验证真实接口、计时、PF 加载或失联跟随。
 
@@ -53,7 +53,7 @@ PHP 语法和 63 次本地运行通过。[旧库夹具](support/legacy.php)按�
 
 ## M4A.4 本地范围
 
-脚本共 59 次运行。[共用契约](local/multiple-entries-contract.php)和[批次仲裁](local/sharing-batch.php)使用逻辑额度 4、实际额度 3 的离线样例。[能力开关](local/sharing-policy.php)、[存储升级](local/record-v9.php)、[失去资格与恢复](local/sharing-cycle.php)和[PF 标签核对](local/sharing-pf.php)覆盖独立撤销和失败时保留责任。
+脚本共 59 次运行。[共用契约](local/multiple-entries-contract.php)和[批次仲裁](local/sharing-batch.php)使用逻辑额度 4、实际额度 3 的离线样例。[能力开关](local/sharing-policy.php)、[存储恢复](local/record-recovery.php)、[失去资格与恢复](local/sharing-cycle.php)和[PF 标签核对](local/sharing-pf.php)覆盖独立撤销和失败时保留责任。
 
 [平台资格](local/sharing-qualification.php)在测试进程内模拟版本变化、构建不匹配和版本不可读。使用连续两轮 `inspectCycle` 验证空 PF 下仅修复独立入口，使用 `dispatch` 验证删除核清后的等待排序及回执后重算。共享与跨仓测试通过[模拟构建](support/sharing.php)注入资格，能力响应和开放判断都使用插件的版本核对逻辑。
 
@@ -75,8 +75,8 @@ PHP 语法和 63 次本地运行通过。[旧库夹具](support/legacy.php)按�
 
 ## M4A.1 本地范围
 
-[同号回归](local/udp-loop.php)使用共用 56301 样例验证 TCP 单独授权、双协议共存、同协议竞争、丢弃删除回包后重读 SQLite、反向撤销和验空。[策略测试](local/udp-policy.php)覆盖管理员规则与本地授权。[观察测试](local/udp-observation.php)覆盖异协议偏差、失效后的核清和旧事件兼容。[M4A.1 来宾复验](../docs/m4a1-device.md)将实际 PF 文本、新流收发与本地模拟结果分开记录。
+[同号回归](local/udp-loop.php)使用共用 56301 样例验证 TCP 单独授权、双协议共存、同协议竞争、丢弃删除回包后重读 SQLite、反向撤销和验空。[策略测试](local/udp-policy.php)覆盖管理员规则与本地授权。[观察测试](local/udp-observation.php)覆盖异协议偏差、失效后的核清和事件的协议归属。[M4A.1 来宾复验](../docs/m4a1-device.md)将实际 PF 文本、新流收发与本地模拟结果分开记录。
 
 ## 历史版本
 
-历史实验使用对应版本的源码和测试。复验 0.6.6 时可直接使用 `9eadd6f`，其中 lab45 固定核对 0.6.6 和 Full。若使用当前测试目录，需将 support 一并带入隔离来宾。当前 lab45 默认复验 0.6.6。按 [P4.5 说明](p4/README.md#p45)复验 0.6.7 时，候选包使用 `--candidate=0.6.7`，最终包使用 `--full=0.6.7`。测试辅助代码保留旧包加载方式，插件入口只使用当前加载器。P2.1 的独立来宾脚本仍配合 0.4.0 使用，步骤在 [P2.1 验证记录](../docs/p21-validation.md)。
+历史实验使用对应版本的源码和测试。复验 0.6.6 可使用 `9eadd6f`。0.6.7 的候选包与最终包参数见 [P4.5 说明](p4/README.md#p45)。当前 `tests/support` 只使用随包提供的 `autoload.php`。P2.1 的独立来宾脚本仍配合 0.4.0 使用，步骤见 [P2.1 验证记录](../docs/p21-validation.md)。

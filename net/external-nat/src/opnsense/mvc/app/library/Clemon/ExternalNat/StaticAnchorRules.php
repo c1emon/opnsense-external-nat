@@ -13,10 +13,10 @@ trait StaticAnchorRules
         if (isset($row['parent'], $row['binding']) && $entry['addressType'] === 'Dynamic') {
             $entry['addressType'] = 'Static';
         }
-        if (!MappingEntry::validV8($entry)) {
+        if (!MappingEntry::validConcrete($entry)) {
             throw new RuntimeException('Unsupported anchor profile');
         }
-        // Preserve the v7 ownership tag across refactors and normal reboots.
+        // The same attempt retains its ownership tag across reboots.
         $prefix = $row['entry']['mode'] === 'Firewall' ? 'enat_fw_' : 'enat_';
         return $prefix . substr(hash('sha256', $row['entry']['mappingId'] . ':' . $row['entry']['externalAddress'] . ':' . $row['endpointVersion']), 0, 16);
     }
