@@ -32,6 +32,7 @@ final class StaticProfile
 }
 
 require __DIR__ . '/../support/simulation.php';
+require __DIR__ . '/../support/legacy.php';
 
 [$tcp, $udp] = example('static-tcp-udp')[1]->request->body->upsert;
 configure($store, $service, ['rules' => [['externalPorts' => ['56301'], 'protocols' => ['TCP', 'UDP']] + rule()]]);
@@ -41,8 +42,8 @@ $records = $store->mappings()['records'];
 $tcpPair = StaticAnchor::$live['@m-tcp'];
 
 $db = new \SQLite3("$dir/state.sqlite");
-$db->exec('DROP TABLE sharing');
-$db->exec('PRAGMA user_version = 7');
+$db->enableExceptions(true);
+installLegacy($db, $store->mappings(), 7);
 StaticProfile::$udp = false;
 $store = new StateStore($dir, "$dir.lock");
 $service = new MappingService($store);
@@ -78,7 +79,7 @@ $db->exec('DROP TRIGGER outage');
 verify(applyBatch($store, $service, [], ['m-udp'])['results'][0]['outcome'] === 'Deleted');
 verify($db->querySingle('PRAGMA user_version') === 7);
 configure($store, $service, ['maxEndpoints' => 3]);
-verify($db->querySingle('PRAGMA user_version') === 9);
+verify($db->querySingle('PRAGMA user_version') === 10);
 $db->close();
 verify(StaticAnchor::$live === ['@m-tcp' => $tcpPair] && $store->mappings()['records'] === ['@m-tcp' => $records['@m-tcp']]);
 verify(applyBatch($store, $service, [$udp])['results'][0]['reason'] === 'UnsupportedProfile');

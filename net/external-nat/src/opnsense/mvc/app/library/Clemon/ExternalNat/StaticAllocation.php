@@ -8,8 +8,7 @@ final class StaticAllocation
     {
         $endpoints = 0;
         foreach ($records as $row) {
-            if ($row['endpointVersion'] !== null && ($row['withdraw'] || $row['result'] === 'Pending'
-                || ($row['phase'] === 'Active' && $row['result'] === 'Succeeded'))) {
+            if (MappingAttempts::countsEndpoint($row['phase'], $row)) {
                 ++$endpoints;
             }
         }

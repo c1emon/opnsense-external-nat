@@ -19,9 +19,9 @@ applyBatch($store, $service, [], ['m-a']);
 
 // Reject only the release transaction. The previous committed success must survive.
 $db = new \SQLite3("$dir/state.sqlite");
-$db->exec("CREATE TRIGGER fail_release BEFORE INSERT ON declarations
+$db->exec("CREATE TRIGGER fail_release BEFORE INSERT ON attempts
     WHEN json_extract(NEW.payload, '$.confirming') = 0
-    AND json_extract(NEW.payload, '$.phase') = 'Active'
+    AND (SELECT json_extract(payload, '$.phase') FROM declarations WHERE mapping_id=NEW.mapping_id) = 'Active'
     AND (SELECT revision FROM gateway) > NEW.endpoint_version + 1
     BEGIN SELECT RAISE(ABORT, 'release'); END");
 applyBatch($store, $service, [$op]);

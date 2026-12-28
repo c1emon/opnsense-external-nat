@@ -1,5 +1,7 @@
 # External NAT for OPNsense
 
+**开发分支**　[M4A.5b](docs/m4a5.md#5b-存储与迁移) 已完成逐址存储的本地验证。新库和旧库首次正常保存使用 SQLite v10，旧插件无法直接读取升级后的库。Dynamic 仍关闭，未发布新包。
+
 **当前进度**　[0.10.0 候选版](docs/m4a4.md)已实现静态 DNAT 多地址、多端口、双额度和按入口独立撤销。共享默认关闭。候选版报告 `Unsupported`，`profiles` 为空，本地配置不能授予设备资格。[4h 固定设备和 4i 正式 LB 联测](docs/m4a4-device.md)使用同版本的独立实验包，已验证 IPv4 TCP 静态 DNAT 共享和独立 UDP 恢复。
 
 **已验证的 IPv6 直连基线**　[0.9.0 最终实验包](docs/m4a3-device.md)通过隔离来宾与正式 LB v0.4.0 联测。限定 OPNsense 26.7 CE amd64，按本地授权公布四项静态单入口 DNAT 和两项 [IPv6 Firewall 直连](docs/m4a3.md)。同版候选报告 `Unsupported`，profiles 为空。仅用于实验。

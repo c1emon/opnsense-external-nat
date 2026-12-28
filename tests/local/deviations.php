@@ -54,9 +54,9 @@ file_put_contents("$dir.lock", '');
 // Inject a truncated deviation directly into the disposable SQLite database.
 $db = new \SQLite3("$dir/state.sqlite", SQLITE3_OPEN_READWRITE);
 $db->enableExceptions(true);
-$payload = json_decode($db->querySingle("SELECT payload FROM declarations WHERE mapping_id='m-a'"), true, 12, JSON_THROW_ON_ERROR);
+$payload = json_decode($db->querySingle("SELECT payload FROM attempts WHERE mapping_id='m-a'"), true, 12, JSON_THROW_ON_ERROR);
 $payload['deviations'] = [$partial];
-$stmt = $db->prepare("UPDATE declarations SET payload=? WHERE mapping_id='m-a'");
+$stmt = $db->prepare("UPDATE attempts SET payload=? WHERE mapping_id='m-a'");
 $stmt->bindValue(1, json_encode($payload, JSON_THROW_ON_ERROR), SQLITE3_TEXT);
 $stmt->execute()->finalize();
 verify($db->changes() === 1);

@@ -41,7 +41,7 @@ trait StaticAnchorRules
         return $nat . $filter;
     }
 
-    /** Returns a subset of records actually present, and the evidence for each declaration. */
+    /** Returns a subset of records actually present, and the evidence for each attempt. */
     public static function reconcile(array $records, array $sets): array
     {
         if (!$sets['stable'] || $sets['children'] || !isset($sets['rdrRules'], $sets['filterRules'])) {
@@ -50,13 +50,23 @@ trait StaticAnchorRules
         $records = array_filter($records, static fn($row) => $row['endpointVersion'] !== null);
         $complete = true;
         $foreign = [];
-        $tags = $pairs = $live = $reports = [];
+        $tags = $expected = $pairs = $live = $reports = [];
         foreach ($records as $key => $row) {
+            if ($row['entry']['addressType'] === 'Dynamic') {
+                // Only the PF comparison uses the concrete DNAT tuple. The original
+                // row remains Dynamic and cannot pass render() or static admission.
+                if (!MappingEntry::valid((object)$row['entry'])) {
+                    throw new RuntimeException('Invalid dynamic declaration');
+                }
+                $row['entry']['addressType'] = 'Static';
+                $row['entry']['externalAddress'] = $row['address'] ?? null;
+            }
             $tag = self::tag($row);
             if (isset($tags[$tag])) {
                 throw new RuntimeException('Ambiguous identity');
             }
             $tags[$tag] = $key;
+            $expected[$key] = [$row['entry']['externalAddress'], $tag];
             $pairs[$key] = ['rdrRules' => [], 'filterRules' => []];
         }
         foreach (['rdrRules' => 'Rdr', 'filterRules' => 'Filter'] as $group => $kind) {
@@ -85,9 +95,10 @@ trait StaticAnchorRules
         }
         foreach ($records as $key => $row) {
             $item = $row['entry'];
+            [$address, $tag] = $expected[$key];
             $report = PfObservation::compare(
-                $pairs[$key] + $sets, $row['device'], $item['externalAddress'], $item['externalPort'],
-                $item['targetAddress'], $item['targetPort'], self::tag($row), $item['protocol'], $item['mode'] === 'Firewall'
+                $pairs[$key] + $sets, $row['device'], $address, $item['externalPort'],
+                $item['targetAddress'], $item['targetPort'], $tag, $item['protocol'], $item['mode'] === 'Firewall'
             );
             if ($report['runtime']['result'] === 'Match') {
                 $live[$key] = $row;

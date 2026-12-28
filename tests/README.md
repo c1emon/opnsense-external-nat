@@ -16,6 +16,12 @@ docker run --rm --pull=never --network none --read-only --tmpfs /tmp:rw,nosuid,n
 
 [v7 历史声明](local/record-v7.php)模拟当前支持集不再接纳 UDP、原授权配置仍可解析的情形。重读后核对旧标签，单独撤销 UDP，保留同端口 TCP，并拒绝重新创建 UDP。[模式校验](local/profile.php)分别检查静态 DNAT 异址和 Direct 同址同端口。Dynamic 仍不支持写入。
 
+## M4A.5b 本地范围
+
+PHP 语法和 63 次本地运行通过。[旧库夹具](support/legacy.php)按旧格式建库，覆盖 [v7](local/record-v7.php)、[v8](local/record-v9.php) 和 [v9](local/record-v10.php) 的读取、纯清理、首次正常保存及失败回滚。检查未尝试、Pending、停止及未撤偏差、Direct 和静态标签、共享配置、重复字段与提交前回读不一致。
+
+[逐址存储](local/dynamic-storage.php)在临时 SQLite 中验证零入口、同一声明下多址的增减及缺行拒读。[逐址计量与回读](local/attempt-identity.php)使用独立 PF 文本样本，覆盖同版不同地址、撤销及同址换版，以及多项未决责任只占一份额度。旧执行器不得将 Dynamic 声明压成单址或直接写入 PF。尚未验证真实接口、计时、PF 加载或失联跟随。
+
 ## M4A.5a 本地范围
 
 脚本共 60 次运行。[动态契约](local/dynamic-contract.php)用插件解析器读取同级 Controller 的 `discovery` 和 `dynamic-follow` 请求，核对接口查询及 Dynamic 声明省略外部地址的要求。显式地址、空串和 null 均须拒绝。样例响应覆盖 IPv6 无地址接纳、单址等待、部分退出和同址重现。`dynamic-ipv4-ambiguity` 验证 IPv4 多址时保留 Active 声明并撤净端点，恢复唯一地址后先等待稳定，再以新版本和新提交时间开放。响应来自离线脚本，未启用插件 Dynamic 能力，也未验证设备或 PF。

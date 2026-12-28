@@ -56,7 +56,7 @@ verify($observe() !== $token);
 echo "Shared outage latch, partial observations and failed hint writes passed\n";
 
 $db = new \SQLite3("$dir/state.sqlite");
-$db->exec("CREATE TRIGGER fail_retry BEFORE INSERT ON declarations WHEN instr(NEW.payload, 'retry') > 0
+$db->exec("CREATE TRIGGER fail_retry BEFORE INSERT ON attempts WHEN instr(NEW.payload, 'retry') > 0
     BEGIN SELECT RAISE(ABORT, 'retry'); END");
 StaticAnchor::$live = [];
 StaticAnchor::$failLoads = 1;

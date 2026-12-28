@@ -2,6 +2,7 @@
 namespace Clemon\ExternalNat;
 
 require __DIR__ . '/../support/simulation.php';
+require __DIR__ . '/../support/legacy.php';
 
 $steps = example('ipv6-firewall');
 [$tcp, $udp] = $steps[3]->request->body->upsert;
@@ -85,9 +86,9 @@ verify(array_column($reply['results'], 'reason') === ['CapacityExceeded', 'Capac
 $records = $store->mappings()['records'];
 verify(StaticAllocation::usage($records) === ['mappings' => 2, 'endpoints' => 0] && !StaticAnchor::$writes);
 $db = new \SQLite3("$dir/state.sqlite");
-verify($db->querySingle('PRAGMA user_version') === 9);
-$db->exec('DROP TABLE sharing');
-$db->exec('PRAGMA user_version=7');
+$db->enableExceptions(true);
+verify($db->querySingle('PRAGMA user_version') === 10);
+installLegacy($db, $store->mappings(), 7);
 rejects(fn() => $store->snapshot());
 rejects(fn() => $store->mappings(true)); // Even cleanup cannot reinterpret a v7 row as Direct.
 $db->exec('PRAGMA user_version=8');
