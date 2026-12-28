@@ -11,7 +11,15 @@ final class MappingView
         $blocked = false;
         $evidence = $facts && $local !== null && isset($pf['nat']) ? $facts + ['local' => $local, 'nat' => $pf['nat']] : null;
         $plan = StaticAllocation::plan($state, $evidence, $pf, $now, $sharing);
-        $dynamic = DynamicFollow::plan($state, $evidence, $sharing);
+        $dynamic = $plan['dynamic'];
+        foreach (array_intersect_key($plan['wait'], $dynamic['entries']) as $key => $reason) {
+            $entry = $dynamic['entries'][$key];
+            $id = '@' . $entry['mappingId'];
+            $dynamic['reasons'][$id] = $reason;
+            if (!isset($state['records'][$key]) && $reason !== 'EvidenceIncomplete') {
+                $dynamic['waiting'][$id][] = ['address' => $entry['externalAddress'], 'reason' => $reason];
+            }
+        }
         $sharingBlocked = (bool)$plan['blocked'];
         $runtimeKnown = !$pending && !$disabling;
         $familyGap = false;
@@ -72,9 +80,9 @@ final class MappingView
                 $row['deviations'] = $pending[$key]['deviations'];
             }
             $waiting = [];
-            if (isset($plan['open'][$key])) {
+            if (!isset($row['parent']) && isset($plan['open'][$key])) {
                 $reasons = [];
-            } elseif (isset($plan['wait'][$key])) {
+            } elseif (!isset($row['parent']) && isset($plan['wait'][$key])) {
                 $reason = $localTarget ? 'LocalDenied' : $plan['wait'][$key];
                 if ($reason === 'EvidenceIncomplete' && !isset($plan['blocked'][$key])) {
                     $runtimeKnown = false;

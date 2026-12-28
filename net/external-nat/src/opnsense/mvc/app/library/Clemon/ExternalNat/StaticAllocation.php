@@ -1,7 +1,7 @@
 <?php
 namespace Clemon\ExternalNat;
 
-/** One exact static endpoint per declaration. All keys include the StateStore '@' prefix. */
+/** Admit declarations, then allocate their concrete endpoints. All keys include the StateStore '@' prefix. */
 final class StaticAllocation
 {
     public static function usage(array $records): array
@@ -130,7 +130,7 @@ final class StaticAllocation
         foreach ($candidates as $id => $entry) {
             if ($room > 0) {
                 if ($entry['addressType'] !== 'Dynamic') {
-                    $eligible[$id] = true;
+                    $eligible[$id] = $entry;
                 } else {
                     $projected['records'][$id] = ['entry' => $entry, 'phase' => 'Active', 'reason' => null, 'endpointVersion' => null];
                 }
@@ -140,12 +140,12 @@ final class StaticAllocation
             }
         }
         foreach ($state['records'] as $id => $row) {
-            if (!self::waiting($row, isset($early[$id]), $now)) {
+            if (!self::waiting($row, ($early[$id] ?? null) === $row, $now)) {
                 continue;
             }
             $reason = isset($blocked[$id]) ? 'EvidenceIncomplete' : self::eligibility($state, $row['entry'], $facts);
             if ($reason === null) {
-                $eligible[$id] = true;
+                $eligible[$id] = $row['entry'];
             } else {
                 $wait[$id] = $reason;
             }
@@ -158,39 +158,18 @@ final class StaticAllocation
             }
             $reason = isset($restoreBlocked[$id]) ? 'EvidenceIncomplete' : self::eligibility($state, $entry, $facts);
             if ($reason === null) {
-                $eligible[$id] = true;
+                $eligible[$id] = $entry;
             } elseif (in_array($reason, ['NoAddress', 'LinkDown'], true)) {
                 $wait[$id] = $reason;
             } else {
                 $denied[$id] = $reason;
             }
         }
-        $slots = max(0, $state['maxEndpoints'] - $usage['endpoints']);
-        // Dynamic expansions run after declaration persistence. Reserve their places in
-        // the same ID order now, so an earlier static write cannot consume a lower ID's slot.
-        $order = [];
-        if ($eligible && array_filter($projected['records'], DynamicRows::parent(...))) {
-            $contenders = array_intersect_key($new, $eligible);
-            foreach ($eligible as $id => $_) {
-                if (($state['records'][$id]['reason'] ?? null) === 'EntryConflict') {
-                    $contenders[$id] = $state['records'][$id]['entry'];
-                }
-            }
-            $actual = DynamicFollow::plan($projected, $facts, $sharing, $contenders);
-            $eligible = array_diff_key($eligible, $actual['conflicts']);
-            $wait += $actual['conflicts'];
-            foreach ($actual['open'] as $key => $entry) {
-                $order[$key] = '@' . $entry['mappingId'];
-            }
-        }
-        foreach ($eligible as $id => $_) {
-            $order[$id] = $id;
-        }
-        asort($order, SORT_STRING);
-        $open = array_fill_keys(array_keys(array_intersect_key(array_slice($order, 0, $slots, true), $eligible)), true);
-        foreach (array_diff_key($eligible, $open) as $id => $_) {
-            $wait[$id] = 'CapacityExceeded';
-        }
+        $dynamic = DynamicFollow::candidates($projected, $facts, $blocked, $now);
+        $allocation = EndpointAllocation::plan($projected['records'], $sharing, $eligible,
+            $dynamic['entries'], $state['maxEndpoints'] - $usage['endpoints']);
+        $open = $allocation['open'];
+        $wait += $allocation['wait'];
         // A declaration waiting for capacity needs no PF change. Only gate actual attempts.
         if ($open && !self::canExpand($state, $pf, $facts, $blocked)) {
             foreach ($open as $id => $_) {
@@ -202,6 +181,6 @@ final class StaticAllocation
             }
             $open = [];
         }
-        return compact('open', 'denied', 'wait', 'blocked');
+        return compact('open', 'denied', 'wait', 'blocked', 'dynamic');
     }
 }

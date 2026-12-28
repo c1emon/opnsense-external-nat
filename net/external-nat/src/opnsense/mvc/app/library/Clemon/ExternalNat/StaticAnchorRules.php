@@ -59,15 +59,6 @@ trait StaticAnchorRules
         $foreign = [];
         $tags = $expected = $pairs = $live = $reports = [];
         foreach ($records as $key => $row) {
-            if ($row['entry']['addressType'] === 'Dynamic' && !isset($row['parent'])) {
-                // Only the PF comparison uses the concrete DNAT tuple. The original
-                // row remains Dynamic and cannot pass render() or static admission.
-                if (!MappingEntry::valid((object)$row['entry'])) {
-                    throw new RuntimeException('Invalid dynamic declaration');
-                }
-                $row['entry']['addressType'] = 'Static';
-                $row['entry']['externalAddress'] = $row['address'] ?? null;
-            }
             $tag = self::tag($row);
             if (isset($tags[$tag])) {
                 throw new RuntimeException('Ambiguous identity');

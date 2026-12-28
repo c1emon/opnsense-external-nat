@@ -98,7 +98,7 @@ final class MappingDeclaration
                 || !isset($attempt['endpointVersion'])
                 || array_diff_key($attempt, self::STATUS + MappingRecord::ATTEMPT
                     + ['address' => null, 'retry' => null] + ($dynamic ? ['binding' => null, 'exiting' => null] : []))
-                || (array_key_exists('binding', $attempt) && (!is_string($attempt['binding']) || $attempt['binding'] === ''))
+                || ($dynamic && (!is_string($attempt['binding'] ?? null) || $attempt['binding'] === ''))
                 || (array_key_exists('exiting', $attempt) && ($attempt['exiting'] !== true || !$attempt['withdraw']))
                 || !self::validAddress($entry, $address)) {
                 throw new RuntimeException('Invalid actual address or attempt');

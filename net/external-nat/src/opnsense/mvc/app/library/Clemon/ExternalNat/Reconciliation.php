@@ -78,20 +78,25 @@ final class Reconciliation
         $facts = OperationFacts::allocation($run, $pf);
         $sharing = DeviceCapabilities::sharing($run->state);
         $plan = StaticAllocation::plan($run->state, $facts, $pf, time(), $sharing, early: $run->early);
-        foreach ($plan['open'] as $key => $_) {
-            $row = $run->state['records'][$key];
-            if (!StaticAllocation::waiting($row, ($run->early[$key] ?? null) === $row) || MappingRecovery::refreshProtection($run)) {
-                continue;
+        foreach ($plan['open'] as $key => $entry) {
+            if ($run->halt || $run->blocked || $run->outage || MappingRecovery::refreshProtection($run)) {
+                break;
             }
-            $item = $row['entry'];
-            // Do not journal a new attempt while the shared anchor cannot be reloaded.
+            // Each attempt needs fresh evidence and a place in the current mixed queue.
             $pf = IncidentRecorder::inspectAndContain($run);
             $facts = OperationFacts::opening($run, $pf);
-            $blocked = DeviceCapabilities::sharing($run->state)->blocked($run->state['records']);
-            if (isset($blocked[$key])
-                || StaticAllocation::eligibility($run->state, $item, $facts) !== null
-                || !StaticAllocation::canExpand($run->state, $pf, $facts, $blocked)) {
+            $sharing = DeviceCapabilities::sharing($run->state);
+            $current = StaticAllocation::plan($run->state, $facts, $pf, time(), $sharing, early: $run->early);
+            if (($current['open'][$key] ?? null) !== $entry) {
                 continue;
+            }
+            if ($entry['addressType'] === 'Dynamic') {
+                if ($run->state['records']['@' . $entry['mappingId']]['phase'] !== 'Active') {
+                    continue;
+                }
+                $row = DynamicFollow::attempt($run->state, $entry, $facts);
+            } else {
+                $row = $run->state['records'][$key];
             }
             $row['device'] = $facts['device'];
             $row['phase'] = 'Active';
@@ -101,9 +106,6 @@ final class Reconciliation
             if (!MappingOpening::open($run, $key, $row) && ($run->halt || $run->blocked)) {
                 break;
             }
-        }
-        if (!$run->blocked && !$run->halt && array_filter($run->state['records'], DynamicRows::parent(...))) {
-            DynamicFollow::expand($run, $pf, $facts);
         }
         return ['risks' => $run->risks()];
     }

@@ -112,6 +112,8 @@ final class MappingBatch
             }
             $sharing = DeviceCapabilities::sharing($run->state);
             $plan = StaticAllocation::plan($run->state, $facts, $pf, time(), $sharing, $new, $prior, $restore, $run->early);
+            $new = array_diff_key($new, $plan['denied']);
+            $restore = array_diff_key($restore, $plan['denied']);
         }
         foreach ($body->upsert as $op) {
             $item = $op->mapping;
@@ -120,7 +122,8 @@ final class MappingBatch
                 continue;
             }
             try {
-                $results[] = $this->existing($op) ?? $this->admit($op, $body->expectedRevision, $plan, $restore);
+                $results[] = $this->existing($op) ?? $this->admit($op, $body->expectedRevision, $plan, $new, $restore);
+                unset($new['@' . $item->mappingId], $restore['@' . $item->mappingId]);
             } catch (Throwable) {
                 $run->blockBatch();
                 $results[] = $this->result($item->mappingId, $op->intent, 'Unknown', 'EvidenceIncomplete');
@@ -170,7 +173,7 @@ final class MappingBatch
         return $this->result($id, 'Update', 'Updated', null, ['MetadataSaved', 'RevisionAdvanced']);
     }
 
-    private function admit(object $op, string $base, array $plan, array $restore): array
+    private function admit(object $op, string $base, array $plan, array $new, array $restore): array
     {
         $run = $this->run;
         $intent = $op->intent;
@@ -210,7 +213,8 @@ final class MappingBatch
         // Recheck against the actual preceding admissions, including capacity-only
         // declarations. No attempt may proceed on the strength of a stale batch plan.
         $owners = [$key => ['entry' => (array)$item]] + $run->state['records'];
-        $blocked = DeviceCapabilities::sharing($run->state)->blocked($owners);
+        $sharing = DeviceCapabilities::sharing($run->state);
+        $blocked = $sharing->blocked($owners);
         if (isset($blocked[$key])) {
             return $this->result($id, $intent, 'Rejected', 'EntryConflict');
         }
@@ -233,8 +237,16 @@ final class MappingBatch
             }
         } elseif (in_array($plan['wait'][$key] ?? null, ['CapacityExceeded', 'EntryConflict'], true)) {
             $wait = $plan['wait'][$key];
-        } elseif (!isset($plan['open'][$key]) || !StaticAllocation::canExpand($run->state, $pf, $facts, $blocked)) {
-            return $this->result($id, $intent, 'Rejected', 'EvidenceIncomplete');
+        } else {
+            // Keep the batch decision as an upper bound. Include the remaining declarations
+            // when a fresh sample makes another address eligible before this static write.
+            $current = StaticAllocation::plan($run->state, $facts, $pf, time(), $sharing,
+                $new, restore: $restore, early: $run->early);
+            if (isset($current['wait'][$key])) {
+                $wait = $current['wait'][$key];
+            } elseif (!isset($plan['open'][$key], $current['open'][$key])) {
+                return $this->result($id, $intent, 'Rejected', 'EvidenceIncomplete');
+            }
         }
         $version = (string)((int)$run->state['revision'] + 1);
         $row = [

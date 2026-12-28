@@ -162,20 +162,13 @@ final class DynamicFollow
             && DnatConflict::inspect($facts['nat'], $facts['device'], $ip, $entry['externalPort'], $entry['protocol']) === 'Clear';
     }
 
-    /** Arbitrate concrete candidates from all owners together, including same-ID multi-address. */
-    public static function plan(array $state, ?array $facts, StaticSharing $sharing, array $contenders = []): array
+    /** Return eligible concrete entries and the evidence for owners that cannot compete. */
+    public static function candidates(array $state, ?array $facts, array $blocked, int $now): array
     {
-        $prior = $new = $waiting = $reasons = $open = $unknown = [];
+        $entries = $waiting = $reasons = $unknown = [];
         $records = $state['records'];
-        $blocked = $sharing->blocked($records);
         foreach ($records as $id => $row) {
-            if (!DynamicRows::parent($row)) {
-                if (!isset($contenders[$id]) && (!isset($row['parent']) || MappingAttempts::countsEndpoint($row['phase'], $row))) {
-                    $prior[$id] = $row;
-                }
-                continue;
-            }
-            if (in_array($row['phase'], ['Deleting', 'Stopped'], true)) {
+            if (!DynamicRows::parent($row) || in_array($row['phase'], ['Deleting', 'Stopped'], true)) {
                 continue;
             }
             $entry = $row['entry'];
@@ -193,7 +186,7 @@ final class DynamicFollow
                 $key = DynamicRows::key($actual);
                 $existing = $records[$key] ?? null;
                 if ($status !== 'Available' || ($existing && ($existing['result'] !== 'Failed' || $existing['withdraw']
-                    || !RetryDelay::due($existing)))) {
+                    || !RetryDelay::due($existing, $now)))) {
                     continue;
                 }
                 $conflict = DnatConflict::inspect($facts['nat'], $facts['device'], $ip, $entry['externalPort'], $entry['protocol']);
@@ -207,53 +200,19 @@ final class DynamicFollow
                     }
                     continue;
                 }
-                $new[$key] = $actual;
+                $entries[$key] = $actual;
             }
         }
-        $denied = $sharing->arbitrate($prior, $new + $contenders, []);
-        $conflicts = array_intersect_key($denied, $contenders);
-        uasort($new, static fn($a, $b) => strcmp($a['mappingId'], $b['mappingId'])
-            ?: strcmp(inet_pton($a['externalAddress']), inet_pton($b['externalAddress'])));
-        $room = $state['maxEndpoints'] - StaticAllocation::usage($records)['endpoints'];
-        foreach ($new as $key => $entry) {
-            $id = '@' . $entry['mappingId'];
-            $reason = $denied[$key] ?? ($room > 0 ? null : 'CapacityExceeded');
-            if ($reason) {
-                $reasons[$id] = $reason;
-                if (!isset($records[$key])) {
-                    $waiting[$id][] = ['address' => $entry['externalAddress'], 'reason' => $reason];
-                }
-                continue;
-            }
-            $open[$key] = $entry;
-            --$room;
-        }
-        return compact('open', 'reasons', 'waiting', 'unknown', 'conflicts');
+        return compact('entries', 'reasons', 'waiting', 'unknown');
     }
 
-    public static function expand(MappingOperation $run, array $pf, array $facts): void
+    public static function attempt(array $state, array $entry, array $facts): array
     {
-        $plan = self::plan($run->state, $facts, DeviceCapabilities::sharing($run->state));
-        foreach ($plan['open'] as $key => $entry) {
-            if ($run->halt || $run->blocked || $run->outage || MappingRecovery::refreshProtection($run)) {
-                break;
-            }
-            $pf = IncidentRecorder::inspectAndContain($run);
-            $facts = OperationFacts::opening($run, $pf);
-            $state = $run->state;
-            $sharing = DeviceCapabilities::sharing($state);
-            $id = '@' . $entry['mappingId'];
-            $owner = $state['records'][$id];
-            if ($owner['phase'] !== 'Active' || !isset(self::plan($state, $facts, $sharing)['open'][$key])
-                || !StaticAllocation::canExpand($state, $pf, $facts, $sharing->blocked($state['records']))) {
-                continue;
-            }
-            $row = ['entry' => $entry, 'parent' => $id, 'device' => $facts['device'],
-                'endpointVersion' => (string)((int)$state['revision'] + 1), 'result' => 'Pending',
-                'binding' => self::binding($facts, $entry['family'])]
-                + array_intersect_key($state['records'][$key] ?? [], ['retry' => null]) + $owner;
-            unset($row['reset']);
-            MappingOpening::open($run, $key, $row);
-        }
+        $id = '@' . $entry['mappingId'];
+        $previous = $state['records'][DynamicRows::key($entry)] ?? [];
+        $row = ['entry' => $entry, 'parent' => $id, 'binding' => self::binding($facts, $entry['family'])]
+            + array_intersect_key($previous, ['retry' => null]) + $state['records'][$id];
+        unset($row['reset']);
+        return $row;
     }
 }

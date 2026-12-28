@@ -3,7 +3,7 @@ namespace Clemon\ExternalNat;
 
 require __DIR__ . '/../support/simulation.php';
 
-// Exercise the v10 tables directly under the store lock. No Dynamic executor is enabled in 5b.
+// Exercise the v10 tables directly under the store lock.
 $state = $store->mappings();
 $version = $state['revision'];
 $entry = ['mappingId' => 'multi', 'interface' => 'wan', 'family' => 'IPv6', 'mode' => 'DNAT',
@@ -12,6 +12,7 @@ $entry = ['mappingId' => 'multi', 'interface' => 'wan', 'family' => 'IPv6', 'mod
 $empty = ['entry' => $entry, 'baseRevision' => '0', 'mappingVersion' => '1',
     'phase' => 'Active', 'reason' => 'WaitingForAddress', 'attempts' => []];
 $a = ['address' => '2606:4700::1', 'endpointVersion' => $version, 'device' => 'vtnet0',
+    'binding' => '["boot","vtnet0","instance"]',
     'result' => 'Succeeded', 'appliedAt' => '2026-12-28T03:04:05Z', 'withdraw' => false,
     'confirming' => false, 'deviations' => []];
 $b = ['address' => '2606:4700::2', 'result' => 'Failed', 'appliedAt' => null,
@@ -30,7 +31,9 @@ $store->locked(static function () use ($state, $path, $records, $empty, $a, $b):
         $actual = MappingStorage::read($reader, $state);
         $reader->close();
         verify($actual === $expected);
-        verify(MappingAttempts::usage($actual) === ['mappings' => 1, 'endpoints' => (int)in_array($a, $expected['@multi']['attempts'], true)]);
+        verify(StaticAllocation::usage(DynamicRows::expand($actual)) === [
+            'mappings' => 1, 'endpoints' => (int)in_array($a, $expected['@multi']['attempts'], true),
+        ]);
     }
     foreach ([
         [$a, $a], [['address' => 'fd92::1'] + $a], [['address' => '10.40.0.2'] + $a],
@@ -50,6 +53,7 @@ $store->locked(static function () use ($state, $path, $records, $empty, $a, $b):
         "DELETE FROM attempts WHERE address='2606:4700::2'",
         "UPDATE attempts SET address='2606:4700::3' WHERE address='2606:4700::2'",
         'UPDATE attempts SET endpoint_version=1',
+        "UPDATE attempts SET payload=json_remove(payload, '$.binding')",
         "UPDATE attempts SET payload='{\"withdraw\":true,' || substr(payload, 2)",
         "UPDATE attempts SET payload=json_set(payload, '$.deviations', json('{}'))",
         "UPDATE declarations SET payload=json_set(payload, '$.attempts', json('[]'))",
@@ -63,9 +67,9 @@ $store->locked(static function () use ($state, $path, $records, $empty, $a, $b):
     $db->close();
     return [];
 });
-// Even a valid set must not be silently flattened or overwritten by a legacy caller.
-rejects(fn() => $store->mappings(true));
-rejects(fn() => $store->locked(fn() => $store->saveMappings($state)));
+// Cleanup and normal reads use the same validated projection. Neither may flatten the set.
+$expected = DynamicRows::expand($records([$b, $a]));
+verify($store->mappings(true)['records'] === $expected && $store->mappings()['records'] === $expected);
 $reader = new \SQLite3($path, SQLITE3_OPEN_READONLY);
 verify(MappingStorage::read($reader, $state)['@multi']['attempts'] === [$b, $a]);
 verify($reader->querySingle('SELECT revision FROM gateway') === (int)$version && !StaticAnchor::$live);

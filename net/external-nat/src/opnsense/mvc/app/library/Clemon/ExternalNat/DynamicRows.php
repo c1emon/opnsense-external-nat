@@ -48,9 +48,6 @@ final class DynamicRows
             unset($declaration['attempts']);
             $records[$key] = $declaration + self::EMPTY;
             foreach ($attempts as $attempt) {
-                if (!isset($attempt['binding'])) {
-                    throw new RuntimeException('Missing dynamic binding');
-                }
                 $actual = array_intersect_key($declaration, self::HEADER);
                 $actual['entry']['externalAddress'] = $attempt['address'];
                 unset($attempt['address']);
