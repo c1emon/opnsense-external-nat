@@ -27,14 +27,17 @@ final class Reconciliation
     {
         $failure = 'EvidenceIncomplete';
         try {
+            $poll = $run->sample;
             self::recover($run);
-            $view = RuntimeObservation::inspect($run);
+            if ($poll !== null && ($run->missing || $run->state['rollbackId'] || !self::idleDynamic($run->state['records']))) {
+                $poll = null;
+            }
+            $view = RuntimeObservation::inspect($run, $poll);
             if (!$run->outage && $view['complete'] && !$view['risks']) {
                 $failure = null;
             } elseif ($run->outage || !$view['independent'] || $view['risks']) {
                 $run->followUp = false;
             }
-            return ['risks' => $view['risks'], 'failure' => $failure];
         } catch (PfUnavailable $error) {
             $run->outage = true;
             throw $error;
@@ -61,6 +64,26 @@ final class Reconciliation
             }
             $run->store->hint->set(['checkedAt' => gmdate('c'), 'failure' => $failure] + $hint);
         }
+        // Outage recovery above can give a failed attempt an early retry.
+        if (!$failure && $view['steady'] && !$run->early && empty($hint['failure'])) {
+            $signal = RestoreAudit::latest();
+            if (!$signal || $signal === $run->state['audit']) {
+                $run->followUp = false;
+            }
+        }
+        return ['risks' => $view['risks'], 'failure' => $failure];
+    }
+
+    private static function idleDynamic(array $records): bool
+    {
+        $dynamic = false;
+        foreach ($records as $row) {
+            if (isset($row['retry']) || isset($row['reset']) || isset($row['exiting'])) {
+                return false;
+            }
+            $dynamic = $dynamic || DynamicRows::parent($row);
+        }
+        return $dynamic;
     }
 
     public static function rebind(MappingOperation $run): array

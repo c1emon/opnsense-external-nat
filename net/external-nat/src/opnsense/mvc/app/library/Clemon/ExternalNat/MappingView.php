@@ -131,7 +131,9 @@ final class MappingView
         }
         $independent = $familyGap && $runtimeKnown;
         $runtimeKnown = $runtimeKnown && !$familyGap;
-        return compact('mappings', 'runtimeKnown', 'blocked', 'sharingBlocked', 'independent');
+        // A new IPv6 address can be ready to open while every existing endpoint matches.
+        $allocationPending = $plan['open'] || $plan['wait'] || $sharingBlocked;
+        return compact('mappings', 'runtimeKnown', 'blocked', 'sharingBlocked', 'independent', 'allocationPending');
     }
 
     public static function sample(array $view, array $facts, array $local, array $pf): array

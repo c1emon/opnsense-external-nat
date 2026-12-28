@@ -30,10 +30,38 @@ final class RuntimeObservation
     }
 
     /** Inspection already ran recovery. Never send its internal evidence gate on the wire. */
-    public static function inspect(MappingOperation $run): array
+    public static function inspect(MappingOperation $run, ?array $poll): array
     {
+        // Recovery has already sampled PF and invalidated stale hints. Only the
+        // final report below can issue a new token during this inspection.
+        $previous = $poll === null ? null : $run->store->hint->token($run->state['revision']);
         $report = self::read($run, inspection: true);
-        return ['complete' => $report['complete'], 'independent' => $report['independent'], 'risks' => $report['view']['risks']];
+        $view = $report['view'];
+        $steady = $previous !== null && $previous === $view['changeToken'] && !$report['allocationPending']
+            && OperationFacts::bindingSample($poll) === OperationFacts::bindingSample($report['facts'])
+            && self::settled($view);
+        return ['complete' => $report['complete'], 'independent' => $report['independent'],
+            'risks' => $view['risks'], 'steady' => $steady];
+    }
+
+    private static function settled(array $view): bool
+    {
+        $protection = $view['protection'];
+        if (!$protection['complete'] || $protection['emergencyDisabled'] || $protection['retiring'] || $protection['incidents']) {
+            return false;
+        }
+        foreach ($view['mappings'] as $mapping) {
+            if ($mapping['phase'] !== 'Active' || $mapping['reasons'] || $mapping['deviations']
+                || !empty($mapping['waiting']) || !$mapping['endpoints']) {
+                return false;
+            }
+            foreach ($mapping['endpoints'] as $endpoint) {
+                if ($endpoint['commit']['result'] !== 'Succeeded' || $endpoint['runtime']['result'] !== 'Match') {
+                    return false;
+                }
+            }
+        }
+        return true;
     }
 
     private static function read(MappingOperation $run, bool $inspection): array
@@ -107,7 +135,8 @@ final class RuntimeObservation
         $verified = $known && $runtimeKnown;
         $view['changeToken'] = $run->store->hint->sample($run->state['revision'], 'runtime',
             $verified && !$projection['sharingBlocked'] ? MappingView::sample($view, $facts, $local, $pf) : null);
-        return ['view' => $view, 'complete' => $verified, 'independent' => $known && $projection['independent']
+        return ['view' => $view, 'facts' => $facts, 'allocationPending' => $projection['allocationPending'],
+            'complete' => $verified, 'independent' => $known && $projection['independent']
             && $view['protection']['complete'] && !$projection['sharingBlocked'] && !empty($pf['hooks'])];
     }
 }
