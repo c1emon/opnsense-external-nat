@@ -79,6 +79,31 @@ foreach (['m6-tcp', 'm6-udp'] as $id) {
     verify($resumed[$id][0] === $first[$id][0] && $resumed[$id][1] > $first[$id][1]);
 }
 
+// IPv4 returns, but the live IPv6 pairs cannot yet be verified for a shared anchor reload.
+$addresses = InterfaceFacts::$addresses;
+InterfaceFacts::$addresses = [];
+$observe();
+$paused4 = $store->mappings();
+verify(count(StaticAnchor::$live) === 2 && $paused4['records']['@m4-tcp']['phase'] === 'Paused');
+$writes = StaticAnchor::$writes;
+InterfaceFacts::$addresses = $addresses;
+InterfaceFacts::$addresses6 = null;
+for ($i = 0; $i < 2; ++$i) {
+    $cycle = $again();
+    $pending = $cycle->execute('observe', (object)[]);
+    verify(!$pending['coverage']['runtime'] && $cycle->needsRebind());
+    $cycle->execute('rebind', (object)[]);
+    verify($store->mappings() === $paused4 && StaticAnchor::$writes === $writes);
+}
+InterfaceFacts::$addresses6 = ['fd40::2'];
+$again()->execute('rebind', (object)[]);
+$restored = $live(4);
+verify(array_diff_key($restored, $v4) === array_diff_key($resumed, $v4));
+foreach ($v4 as $id => [$mapping, $endpoint]) {
+    verify($restored[$id][0] === $mapping && $restored[$id][1] > $endpoint);
+}
+$v4 = array_intersect_key($restored, $v4);
+
 // Lose the reply for removal of one family. A new service checks persisted rows before any further writes.
 $delete = clone $steps[6]->request->body;
 $delete->expectedRevision = $store->snapshot()['revision'];
@@ -92,7 +117,11 @@ $v6 = array_diff_key($reopened, $v4);
 foreach ($v6 as $id => [$mapping, $endpoint]) {
     verify($mapping > $resumed[$id][0] && $endpoint > $resumed[$id][1]);
 }
-applyBatch($store, $again(), [], $steps[11]->request->body->delete);
+// Unknown IPv6 eligibility must not prevent a confirmed withdrawal of IPv4.
+InterfaceFacts::$addresses6 = null;
+$deleted = applyBatch($store, $again(), [], $steps[11]->request->body->delete);
+verify(array_column($deleted['results'], 'outcome') === ['Deleted', 'Deleted'] && count(StaticAnchor::$live) === 2);
+InterfaceFacts::$addresses6 = ['fd40::2'];
 verify($live(2) === $v6);
 applyBatch($store, $again(), [], $steps[13]->request->body->delete);
 verify(!$live(0));

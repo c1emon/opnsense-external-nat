@@ -10,10 +10,10 @@ ifconfig vtnet1 inet 10.40.0.2/24
 ifconfig vtnet1 inet6 -ifdisabled
 ifconfig vtnet1 inet6 fd40::2/64 alias
 (cd net/external-nat && make check && make package)
-pkg=net/external-nat/work/pkg/os-external-nat-0.8.0.pkg
+pkg=net/external-nat/work/pkg/os-external-nat-0.8.1.pkg
 sha256 "$pkg"
 pkg add "$pkg"
-test "$(pkg query %v os-external-nat)" = 0.8.0
+test "$(pkg query %v os-external-nat)" = 0.8.1
 pkg check -s os-external-nat
 a=/usr/local/opnsense/scripts/external-nat/admin.php
 php "$a" initialize-new

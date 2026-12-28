@@ -2,7 +2,7 @@
 set -eu
 test "${ENAT_DISPOSABLE_LAB:-}" = 1
 test "$(hostname)" = OPNsense.internal
-test "$(pkg query %v os-external-nat)" = 0.8.0
+test "$(pkg query %v os-external-nat)" = 0.8.1
 ifconfig vtnet1 | grep -q 'ether 52:54:00:00:77:01'
 ifconfig vtnet1 | grep -q 'inet 10.40.0.2 '
 test "$(sysctl -n net.inet.ip.forwarding)" = 1

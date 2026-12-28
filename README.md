@@ -1,6 +1,8 @@
 # External NAT for OPNsense
 
-**当前进度**　P5 的 [0.8.0 最终实验包](docs/m4a2-device.md)在 OPNsense 26.7 CE amd64 隔离来宾报告 `Full`，按本地授权公布 IPv4、IPv6 各自的静态 TCP、UDP 单入口 DNAT。相同版本的候选包为 `Unsupported`，profiles 为空。见[地址资格与恢复](docs/design.md#p5-双栈静态入口)。
+**当前进度**　0.8.1 候选修复了双栈共享 Anchor 观察不完整时的重复换版。仅完成本地回归，能力为 `Unsupported`，profiles 为空，待隔离复验。
+
+**已验证的双栈基线**　P5 的 [0.8.0 最终实验包](docs/m4a2-device.md)在 OPNsense 26.7 CE amd64 隔离来宾报告 `Full`，按本地授权公布 IPv4、IPv6 各自的静态 TCP、UDP 单入口 DNAT。相同版本的候选包为 `Unsupported`，profiles 为空。见[地址资格与恢复](docs/design.md#p5-双栈静态入口)。
 
 **已验证的 IPv4 基线**　[0.7.0 最终实验包](docs/m4a1-device.md)在 OPNsense 26.7 CE amd64 隔离来宾报告 `Full`，按本地授权公布静态 IPv4 单入口 DNAT 的 TCP、UDP 组合。保留 SQLite v7 和原 TCP 标签。
 

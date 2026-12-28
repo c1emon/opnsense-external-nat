@@ -43,6 +43,7 @@ php tests/p4/unit46.php --partial
 | `php tests/p4/lab45.php --full=0.7.0` | 26.7 | 0.7.0 | Full |
 | `php tests/p4/lab45.php --candidate=0.8.0` | 26.7 | 0.8.0 | Unsupported |
 | `php tests/p4/lab45.php --full=0.8.0` | 26.7 | 0.8.0 | Full |
+| `php tests/p4/lab45.php --candidate=0.8.1` | 26.7 | 0.8.1 | Unsupported |
 
 [0.7.0](../../docs/m4a1-device.md) 与 [0.8.0](../../docs/m4a2-device.md) 的设备复验分别使用全新来宾，lab45 开始时须无本地授权。
 

@@ -79,9 +79,11 @@ final class Reconciliation
                 continue;
             }
             $item = $row['entry'];
-            $device = OperationFacts::device($run, [$item['externalAddress']]);
-            if (in_array($item['targetAddress'], OperationFacts::localAddresses($run), true)
-                || DnatConflict::forEntry(IncidentRecorder::inspectAndContain($run)['nat'], $device, $item) !== 'Clear') {
+            // Do not journal a new attempt while the shared anchor cannot be reloaded.
+            $pf = IncidentRecorder::inspectAndContain($run);
+            $device = OperationFacts::device($run, $pf['live'], $item['externalAddress']);
+            if ($device === null || in_array($item['targetAddress'], OperationFacts::localAddresses($run), true)
+                || DnatConflict::forEntry($pf['nat'], $device, $item) !== 'Clear') {
                 continue;
             }
             $row['device'] = $device;

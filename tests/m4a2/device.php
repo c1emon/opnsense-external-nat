@@ -5,7 +5,7 @@ require __DIR__ . '/../support/common.php';
 verify(PHP_SAPI === 'cli' && getenv('ENAT_DISPOSABLE_LAB') === '1'
     && trim(shell_exec('hostname')) === 'OPNsense.internal'
     && trim(shell_exec('pkg query %v opnsense')) === '26.7'
-    && trim(shell_exec('pkg query %v os-external-nat')) === '0.8.0'
+    && trim(shell_exec('pkg query %v os-external-nat')) === '0.8.1'
     && str_contains(shell_exec('ifconfig vtnet1'), 'ether 52:54:00:00:77:01')
     && str_contains(shell_exec('ifconfig vtnet1'), 'inet 10.40.0.2 '));
 classes('/usr/local/opnsense/mvc/app/library/Clemon/ExternalNat');
@@ -27,8 +27,10 @@ foreach ($rows as $key => $row) {
     verify(isset($owned[$key]) && MappingIdentity::sameNetwork((array)$owned[$key]->mapping, $row['entry']));
 }
 switch ($action) {
-case 'fixed':
 case 'lb':
+    verify(Snapshot::capabilities(Snapshot::local($store))['compatibility'] === 'Full');
+    // Fall through.
+case 'fixed':
 case 'clear':
     verify(!$rows && PfObservation::emptyAnchor(RuntimeReader::pf(...)));
     $facts = InterfaceFacts::current('wan');

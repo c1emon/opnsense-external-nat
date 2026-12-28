@@ -26,12 +26,20 @@ final class OperationFacts
         return $addresses === null ? null : in_array($address, $addresses, true);
     }
 
-    public static function device(MappingOperation $run, array $addresses): string
+    /** A reload must retain every live binding. A waiting candidate may bind to the current device. */
+    public static function device(MappingOperation $run, array $live, ?string $candidate = null): ?string
     {
         $facts = self::interfaceFacts($run);
-        if (!$run->state['registerAnchors'] || $run->store->snapshot()['revision'] !== $run->state['revision']
-            || array_filter($addresses, static fn($address) => !self::available($facts, $address))) {
+        if (!$run->state['registerAnchors'] || $run->store->snapshot()['revision'] !== $run->state['revision']) {
             throw new RuntimeException('Interface unavailable');
+        }
+        foreach ($live as $row) {
+            if ($row['device'] !== $facts['device'] || !self::available($facts, $row['entry']['externalAddress'])) {
+                return null;
+            }
+        }
+        if ($candidate !== null && !self::available($facts, $candidate)) {
+            return null;
         }
         return $facts['device'];
     }
