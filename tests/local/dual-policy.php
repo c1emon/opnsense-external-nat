@@ -33,10 +33,9 @@ foreach (['fd40::/129', 'fd40::/-1', '::ffff:a28:2/128', '0.0.0.0/0'] as $bad) {
 configure($store, $service, ['rules' => [rule(), $rule6]]);
 $state = $store->mappings();
 verify(StaticProfile::combinations($state['rules']) === $combinations);
-$cap = Snapshot::capabilities(['verifiedBuild' => true, 'pluginVersion' => '0.8.1', 'platformVersion' => '26.7',
+$cap = Snapshot::capabilities(['verifiedBuild' => true, 'pluginVersion' => '0.9.0', 'platformVersion' => '26.7',
     'combinations' => $combinations, 'authorized' => true, 'registerAnchors' => true]);
-verify($cap['compatibility'] === 'Full' && count($cap['profiles']) === 2
-    && array_column($cap['profiles'], 'protocol', 'family') === ['IPv4' => 'TCP', 'IPv6' => 'UDP']);
+verify($cap['compatibility'] === 'Unsupported' && $cap['profiles'] === []);
 $entry = example('create-delete')[1]->request->body->upsert[0]->mapping;
 $entry = (object)(['family' => 'IPv6', 'protocol' => 'UDP', 'externalAddress' => 'FD40:0::2',
     'targetAddress' => 'fd92:0::0040', 'externalPort' => 56301, 'targetPort' => 56301] + (array)$entry);

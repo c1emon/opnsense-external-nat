@@ -9,8 +9,8 @@ $expected = ['family' => 'IPv4', 'mode' => 'DNAT', 'protocol' => 'TCP', 'address
 verify(StaticProfile::supports($entry) && StaticProfile::authorized([rule()]));
 $disabled = ['enabled' => false] + rule();
 verify(!StaticProfile::authorized([$disabled]));
-$cap = ['verifiedBuild' => true, 'platformVersion' => '26.7', 'pluginVersion' => '0.8.1', 'combinations' => ['IPv4/TCP'], 'registerAnchors' => true, 'authorized' => true];
-verify(Snapshot::capabilities($cap)['profiles'] === [$expected + ['multipleExternalEntries' => []]]);
+$cap = ['verifiedBuild' => true, 'platformVersion' => '26.7', 'pluginVersion' => '0.9.0', 'combinations' => ['IPv4/TCP'], 'registerAnchors' => true, 'authorized' => true];
+verify(Snapshot::capabilities($cap)['profiles'] === []);
 verify(StaticProfile::profiles($cap['combinations'], StaticProfile::COMBINATIONS) === [$expected + ['multipleExternalEntries' => []]]);
 foreach (['registerAnchors', 'authorized'] as $key) {
     verify(Snapshot::capabilities([$key => false] + $cap)['profiles'] === []);

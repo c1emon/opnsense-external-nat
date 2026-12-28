@@ -48,7 +48,11 @@ rejects(fn() => lab45ExpectedBuild(['--candidate=0.6.7', '--full=0.6.7']));
 foreach ([['platformVersion' => '26.7.1'], ['pluginVersion' => '0.6.6'], ['pluginVersion' => '0.6.8'], ['verifiedBuild' => false]] as $other) {
     verify(Snapshot::capabilities($other + $snapshot)['compatibility'] === 'Unsupported');
 }
-$current = Snapshot::capabilities(['pluginVersion' => '0.8.1'] + $snapshot);
+$preview = Snapshot::capabilities(['pluginVersion' => '0.9.0'] + $snapshot);
+verifyLab45Build($preview, lab45ExpectedBuild(['--candidate=0.9.0']));
+verify($preview['profiles'] === []);
+rejects(fn() => lab45ExpectedBuild(['--full=0.9.0']));
+$current = ['pluginVersion' => '0.8.1'] + $qualified;
 $currentCandidate = ['pluginVersion' => '0.8.1'] + $candidate;
 verifyLab45Build($current, lab45ExpectedBuild(['--full=0.8.1']));
 verifyLab45Build($currentCandidate, lab45ExpectedBuild(['--candidate=0.8.1']));
