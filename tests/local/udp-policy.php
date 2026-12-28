@@ -22,8 +22,11 @@ $cap = ['platformVersion' => '26.7', 'pluginVersion' => '0.8.1', 'registerAnchor
 $all = StaticProfile::profiles($cap['combinations'], StaticProfile::COMBINATIONS);
 verify(array_map(static fn($p) => $p['family'] . '/' . $p['protocol'], $all)
     === ['IPv4/TCP', 'IPv4/UDP', 'IPv6/TCP', 'IPv6/UDP']);
-foreach ([[], ['verifiedBuild' => false], ['platformVersion' => '26.7.1'], ['pluginVersion' => '0.6.7'],
-    ['pluginVersion' => '0.7.0'], ['pluginVersion' => '0.7.1'], ['pluginVersion' => '0.8.0']] as $change) {
+$full = Snapshot::capabilities($cap);
+verify($full['compatibility'] === 'Full' && $full['profiles'] === $all);
+foreach ([['verifiedBuild' => false], ['platformVersion' => '26.7.1'], ['pluginVersion' => '0.6.7'],
+    ['pluginVersion' => '0.7.0'], ['pluginVersion' => '0.7.1'], ['pluginVersion' => '0.8.0'],
+    ['pluginVersion' => '0.8.2']] as $change) {
     $result = Snapshot::capabilities($change + $cap);
     verify($result['compatibility'] === 'Unsupported' && !$result['profiles']);
 }

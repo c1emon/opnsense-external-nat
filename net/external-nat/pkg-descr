@@ -1,4 +1,5 @@
 External NAT Controller integration for an isolated OPNsense lab.
-Static IPv4 TCP/UDP DNAT requires explicit per-protocol console
-grants and a dedicated write privilege. This lab candidate reports
-Unsupported until device validation.
+Version 0.8.1 supports static IPv4 and IPv6 DNAT for TCP and UDP on
+OPNsense 26.7 amd64. Controller writes require firewall anchor
+registration, explicit console grants per address family and protocol,
+and a dedicated write privilege.

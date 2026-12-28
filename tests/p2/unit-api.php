@@ -57,7 +57,9 @@ Backend::$data['external-nat snapshot'] = [
     'pluginVersion' => '0.8.1', 'platformVersion' => '26.7', 'verifiedBuild' => true,
 ] + $snapshot;
 $caps = $api->capabilitiesAction();
-verify($caps['compatibility'] === 'Unsupported' && $caps['profiles'] === []);
+verify($caps['compatibility'] === 'Full' && $caps['profiles'] === [
+    ['family' => 'IPv4', 'mode' => 'DNAT', 'protocol' => 'TCP', 'addressType' => 'Static', 'multipleExternalEntries' => []],
+]);
 Backend::$data['external-nat snapshot']['authorized'] = false;
 Backend::$data['external-nat snapshot']['combinations'] = [];
 verify(!$api->capabilitiesAction()['profiles']);
