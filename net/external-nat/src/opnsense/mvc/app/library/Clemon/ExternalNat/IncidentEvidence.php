@@ -7,7 +7,8 @@ final class IncidentEvidence
 {
     public static function validEndpoint(mixed $ip, mixed $port): bool
     {
-        return is_string($ip) && filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4)
+        // A forbidden address may still be observed and must survive recovery.
+        return is_string($ip) && IpAddress::canonical($ip) === $ip
             && is_int($port) && $port > 0 && $port <= 65535;
     }
 
@@ -16,11 +17,12 @@ final class IncidentEvidence
     {
         return is_array($item) && count($item) === 7 && array_key_exists('address', $item)
             && array_key_exists('externalPort', $item) && array_key_exists('endpointVersion', $item)
-            && $item['endpointVersion'] === $version && in_array($item['protocol'] ?? null, StaticProfile::PROTOCOLS, true)
+            && $item['endpointVersion'] === $version && in_array($item['protocol'] ?? null, MappingEntry::PROTOCOLS, true)
             && in_array($item['withdrawal'] ?? null, $version === null ? ['Unknown'] : ['Pending', 'Verified', 'Unknown'], true)
+            && self::validEndpoint($item['targetAddress'] ?? null, $item['targetPort'] ?? null)
             && (($item['address'] === null && $item['externalPort'] === null)
-                || self::validEndpoint($item['address'], $item['externalPort']))
-            && self::validEndpoint($item['targetAddress'] ?? null, $item['targetPort'] ?? null);
+                || (self::validEndpoint($item['address'], $item['externalPort'])
+                    && IpAddress::family($item['address']) === IpAddress::family($item['targetAddress'])));
     }
 
     public static function foreign(array $pf, array $state, ?string $device, bool $classify): array

@@ -2,13 +2,15 @@
 
 namespace Clemon\ExternalNat;
 
-/** Static IPv4 DNAT has two independent single-entry execution profiles. */
+/** Single-entry static DNAT. Never combine unrelated grants across families. */
 final class StaticProfile
 {
-    public const CAPABILITY = ['family' => 'IPv4', 'mode' => 'DNAT', 'addressType' => 'Static'];
+    public const CAPABILITY = ['mode' => 'DNAT', 'addressType' => 'Static'];
+    public const FAMILIES = ['IPv4', 'IPv6'];
+    public const COMBINATIONS = ['IPv4/TCP', 'IPv4/UDP', 'IPv6/TCP', 'IPv6/UDP'];
     public const PROTOCOLS = ['TCP', 'UDP'];
     public const RULE_FIELDS = [
-        'families' => [self::CAPABILITY['family']], 'modes' => [self::CAPABILITY['mode']],
+        'families' => self::FAMILIES, 'modes' => [self::CAPABILITY['mode']],
         'protocols' => self::PROTOCOLS, 'addressTypes' => [self::CAPABILITY['addressType']],
     ];
 
@@ -19,7 +21,8 @@ final class StaticProfile
                 return false;
             }
         }
-        return in_array($entry['protocol'] ?? null, self::PROTOCOLS, true);
+        return in_array($entry['family'] ?? null, self::FAMILIES, true)
+            && in_array($entry['protocol'] ?? null, self::PROTOCOLS, true);
     }
 
     public static function enabled(array $rule): bool
@@ -41,32 +44,34 @@ final class StaticProfile
     }
 
     /** Canonical union for discovery only. Authorization still requires one complete rule. */
-    public static function protocols(array $rules): array
+    public static function combinations(array $rules): array
     {
         $enabled = [];
         foreach ($rules as $rule) {
-            if (self::enabled($rule)) {
+            if (!self::enabled($rule)) {
+                continue;
+            }
+            foreach ($rule['families'] as $family) {
                 foreach ($rule['protocols'] as $protocol) {
-                    $enabled[$protocol] = true;
+                    $enabled[$family . '/' . $protocol] = true;
                 }
             }
         }
-        return array_values(array_intersect(self::PROTOCOLS, array_keys($enabled)));
+        return array_values(array_intersect(self::COMBINATIONS, array_keys($enabled)));
     }
 
     public static function authorized(array $rules): bool
     {
-        return self::protocols($rules) !== [];
+        return self::combinations($rules) !== [];
     }
 
     public static function profiles(array $enabled, array $verified): array
     {
         $profiles = [];
-        foreach (self::PROTOCOLS as $protocol) {
-            if (in_array($protocol, $enabled, true) && in_array($protocol, $verified, true)) {
-                $profiles[] = ['family' => self::CAPABILITY['family'], 'mode' => self::CAPABILITY['mode'],
-                    'protocol' => $protocol, 'addressType' => self::CAPABILITY['addressType'], 'multipleExternalEntries' => []];
-            }
+        foreach (array_intersect(self::COMBINATIONS, $enabled, $verified) as $combination) {
+            [$family, $protocol] = explode('/', $combination);
+            $profiles[] = ['family' => $family, 'mode' => self::CAPABILITY['mode'],
+                'protocol' => $protocol, 'addressType' => self::CAPABILITY['addressType'], 'multipleExternalEntries' => []];
         }
         return $profiles;
     }

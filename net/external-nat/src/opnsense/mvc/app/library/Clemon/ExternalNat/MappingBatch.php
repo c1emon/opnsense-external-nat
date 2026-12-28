@@ -2,7 +2,6 @@
 
 namespace Clemon\ExternalNat;
 
-use RuntimeException;
 use Throwable;
 
 /** One request and its original versions. Delete first, then arbitrate and admit. */
@@ -100,7 +99,16 @@ final class MappingBatch
                 ? $this->result($id, 'Delete', 'Unknown', 'PendingOperation', $effects)
                 : $this->result($id, 'Delete', 'Deleted', null, $effects);
         }
-        $plan = ($new || $restore) && !$run->blocked ? $run->plan($new, $prior, $restore) : [];
+        $plan = [];
+        if (($new || $restore) && !$run->blocked) {
+            try {
+                $pf = IncidentRecorder::inspectAndContain($run);
+                $facts = OperationFacts::allocation($run, $pf);
+            } catch (Throwable) {
+                $pf = $facts = null;
+            }
+            $plan = StaticAllocation::plan($run->state, $facts, $pf, time(), $new, $prior, $restore, $run->early);
+        }
         foreach ($body->upsert as $op) {
             $item = $op->mapping;
             if ($run->halt || $run->blocked || $run->stopped() || !empty($run->state['policyUnreadable'])) {
@@ -181,37 +189,36 @@ final class MappingBatch
         if (empty($item->metadata)) {
             unset($item->metadata);
         }
-        if (in_array($item->targetAddress, OperationFacts::localAddresses($run), true)) {
-            return $this->result($id, $intent, 'Rejected', 'LocalDenied');
-        }
-        try {
-            $wait = null;
-            $facts = OperationFacts::interfaceFacts($run);
-            if (!in_array($item->externalAddress, $facts['addresses'], true)) {
-                if ($intent !== 'Restore') {
-                    return $this->result($id, $intent, 'Rejected', 'EvidenceIncomplete');
-                }
-                $wait = $facts['link'] === 'Down' ? 'LinkDown' : 'NoAddress';
-            }
-            $device = $facts['device'];
-            if (!$run->state['registerAnchors'] || $run->store->snapshot()['revision'] !== $run->state['revision']) {
-                throw new RuntimeException();
-            }
-        } catch (Throwable) {
-            return $this->result($id, $intent, 'Rejected', 'EvidenceIncomplete');
-        }
         try {
             $pf = IncidentRecorder::inspectAndContain($run);
         } catch (Throwable) {
             $run->blockBatch();
             return $this->result($id, $intent, 'Rejected', 'EvidenceIncomplete');
         }
+        try {
+            $facts = OperationFacts::opening($run, $pf);
+        } catch (Throwable) {
+            return $this->result($id, $intent, 'Rejected', 'EvidenceIncomplete');
+        }
         if ($intent === 'Restore' && !empty($pf['reports'][$key]['runtime']['rules'])) {
             return $this->result($id, $intent, 'Rejected', 'PendingOperation');
         }
-        $conflict = DnatConflict::forEntry($pf['nat'], $device, (array)$item);
-        if ($conflict !== 'Clear') {
-            return $this->result($id, $intent, 'Rejected', $conflict === 'AdminConflict' ? $conflict : 'EvidenceIncomplete');
+        $wait = StaticAllocation::eligibility($run->state, (array)$item, $facts);
+        if (in_array($wait, ['LinkDown', 'NoAddress'], true)) {
+            if ($intent !== 'Restore') {
+                return $this->result($id, $intent, 'Rejected', 'EvidenceIncomplete');
+            }
+            // An offline Restore still may not reserve an administrator's entry.
+            $conflict = DnatConflict::forEntry($pf['nat'], $facts['device'], (array)$item);
+            if ($conflict !== 'Clear') {
+                return $this->result($id, $intent, 'Rejected', $conflict === 'AdminConflict' ? $conflict : 'EvidenceIncomplete');
+            }
+        } elseif ($wait !== null) {
+            return $this->result($id, $intent, 'Rejected', $wait);
+        } elseif (($plan['wait'][$key] ?? null) === 'CapacityExceeded') {
+            $wait = 'CapacityExceeded';
+        } elseif (!isset($plan['open'][$key]) || !StaticAllocation::canExpand($run->state, $pf, $facts)) {
+            return $this->result($id, $intent, 'Rejected', 'EvidenceIncomplete');
         }
         $version = (string)((int)$run->state['revision'] + 1);
         $row = [
@@ -219,15 +226,15 @@ final class MappingBatch
             'phase' => 'Active', 'reason' => null, 'withdraw' => false, 'deviations' => [], 'confirming' => false,
             'endpointVersion' => null, 'device' => null, 'result' => null, 'appliedAt' => null,
         ];
-        if ($wait || !isset($plan['open'][$key])) {
-            $row['phase'] = $wait ? 'Paused' : 'Active';
-            $row['reason'] = $wait ?? 'CapacityExceeded';
+        if ($wait !== null) {
+            $row['phase'] = $wait === 'CapacityExceeded' ? 'Active' : 'Paused';
+            $row['reason'] = $wait;
             $run->state['records'][$key] = $row;
             $run->saveDeclaration();
             return $this->result($id, $intent, 'Accepted', $row['reason'], ['MappingSaved', 'RevisionAdvanced'], $version);
         }
         $row['endpointVersion'] = $version;
-        $row['device'] = $device;
+        $row['device'] = $facts['device'];
         $row['result'] = 'Pending';
         $effects = [];
         try {

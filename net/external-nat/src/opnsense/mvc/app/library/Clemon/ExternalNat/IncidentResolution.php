@@ -37,7 +37,7 @@ final class IncidentResolution
         $target = $observed['translation'] ?? ['address' => $observed['destination'], 'port' => $observed['destinationPort']];
         // Older events may not carry a protocol. Keep both in scope in that case.
         $entrances = $targets = [];
-        foreach (StaticProfile::PROTOCOLS as $protocol) {
+        foreach (MappingEntry::PROTOCOLS as $protocol) {
             if (($observed['protocol'] ?? $protocol) === $protocol) {
                 $entrances[] = [$protocol, $observed['destination'], $observed['destinationPort']];
                 $targets[] = [$protocol, $target['address'], $target['port']];

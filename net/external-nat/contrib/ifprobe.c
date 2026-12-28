@@ -103,7 +103,7 @@ main(int argc, char **argv)
     if (argc != 2 || !argv[1][0] || strlen(argv[1]) >= IFNAMSIZ)
         return 2;
     const char *dev = argv[1];
-    int local = !strcmp(dev, "--local4");
+    int local = !strcmp(dev, "--local");
     unsigned index = local ? 0 : if_nametoindex(dev);
     struct ifaddrs *head;
     if ((!index && !local) || getifaddrs(&head) != 0)
@@ -113,11 +113,15 @@ main(int argc, char **argv)
         putchar('[');
         for (const struct ifaddrs *i = head; i; i = i->ifa_next) {
             const struct sockaddr *sa = i->ifa_addr;
-            if (!sa || sa->sa_family != AF_INET)
+            if (!sa || (sa->sa_family != AF_INET && sa->sa_family != AF_INET6))
                 continue;
-            char ip[INET_ADDRSTRLEN];
-            if (sa->sa_len < sizeof(struct sockaddr_in) ||
-                !inet_ntop(AF_INET, &((const struct sockaddr_in *)sa)->sin_addr, ip, sizeof(ip)))
+            char ip[INET6_ADDRSTRLEN];
+            int v4 = sa->sa_family == AF_INET;
+            if (sa->sa_len < (v4 ? sizeof(struct sockaddr_in) : sizeof(struct sockaddr_in6)))
+                return 1;
+            const void *src = v4 ? (const void *)&((const struct sockaddr_in *)sa)->sin_addr
+                                 : (const void *)&((const struct sockaddr_in6 *)sa)->sin6_addr;
+            if (!inet_ntop(sa->sa_family, src, ip, sizeof(ip)))
                 return 1;
             printf("%s\"%s\"", count++ ? "," : "", ip);
         }

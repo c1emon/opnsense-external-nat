@@ -46,7 +46,7 @@ require "$root/controllers/Clemon/ExternalNat/Api/V1Controller.php";
 $api = new Api\V1Controller();
 $snapshot = ['emergencyDisabled' => false, 'retiring' => false, 'disabling' => false, 'saveFailed' => false,
     'policyUnreadable' => false, 'pending' => false, 'runtimeKnown' => true, 'incidents' => [],
-    'inspection' => ['ready' => true], 'revision' => '3', 'interface' => 'lan', 'authorized' => true, 'protocols' => ['TCP'], 'registerAnchors' => true,
+    'inspection' => ['ready' => true], 'revision' => '3', 'interface' => 'lan', 'authorized' => true, 'combinations' => ['IPv4/TCP'], 'registerAnchors' => true,
     'usage' => ['mappings' => 2, 'endpoints' => 1], 'maxMappings' => 0, 'maxEndpoints' => 0, 'pluginVersion' => 'lab', 'platformVersion' => 'lab'];
 Backend::$data['external-nat snapshot'] = $snapshot;
 $caps = $api->capabilitiesAction();
@@ -54,14 +54,14 @@ verify($api->statusAction()['usage'] === $snapshot['usage']);
 verify($caps['compatibility'] === 'Unsupported' && $caps['permissions'] === ['Read', 'Write']
     && $caps['profiles'] === []);
 Backend::$data['external-nat snapshot'] = [
-    'pluginVersion' => '0.7.0', 'platformVersion' => '26.7', 'verifiedBuild' => true,
+    'pluginVersion' => '0.8.1', 'platformVersion' => '26.7', 'verifiedBuild' => true,
 ] + $snapshot;
 $caps = $api->capabilitiesAction();
-verify($caps['compatibility'] === 'Full'
-    && $caps['profiles'] === [['family' => 'IPv4', 'mode' => 'DNAT', 'protocol' => 'TCP',
-        'addressType' => 'Static', 'multipleExternalEntries' => []]]);
+verify($caps['compatibility'] === 'Full' && $caps['profiles'] === [
+    ['family' => 'IPv4', 'mode' => 'DNAT', 'protocol' => 'TCP', 'addressType' => 'Static', 'multipleExternalEntries' => []],
+]);
 Backend::$data['external-nat snapshot']['authorized'] = false;
-Backend::$data['external-nat snapshot']['protocols'] = [];
+Backend::$data['external-nat snapshot']['combinations'] = [];
 verify(!$api->capabilitiesAction()['profiles']);
 Backend::$data['external-nat interfaces'] = ['revision' => '4', 'interfaces' => []];
 $api->body = '{}';

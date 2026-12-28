@@ -87,7 +87,7 @@ final class MappingWithdrawal
                 $row['withdraw'] = true;
             } elseif ($row['phase'] === 'Active' && $row['result'] === 'Succeeded'
                 && (($device !== null && $device !== $row['device'])
-                    || ($facts && !in_array($row['entry']['externalAddress'], $facts['addresses'], true)))) {
+                    || OperationFacts::available($facts, $row['entry']['externalAddress']) === false)) {
                 $row['phase'] = 'Paused';
                 $row['reason'] = $device !== $row['device'] ? 'BindingChanged'
                     : ($facts['link'] === 'Down' ? 'LinkDown' : 'NoAddress');
@@ -149,14 +149,17 @@ final class MappingWithdrawal
                 $row['reason'] = 'LocalDenied';
             } elseif ($current && empty($run->state['policyUnreadable'])) {
                 $reason = StaticAllocation::eligibility($run->state, $row['entry'], $current);
+                // A recovered candidate still needs the shared reload check. Leave its last
+                // journal entry intact until a new attempt or a confirmed restriction.
+                if ($reason === null && !$full) {
+                    continue;
+                }
                 if (in_array($reason, ['NoAddress', 'LinkDown'], true)) {
                     $row['phase'] = 'Paused';
                 } elseif ($row['endpointVersion'] === null) {
                     $row['phase'] = 'Active';
                 }
-                if ($row['endpointVersion'] === null || $reason !== null || $full) {
-                    $row['reason'] = $reason ?? 'CapacityExceeded';
-                }
+                $row['reason'] = $reason ?? 'CapacityExceeded';
             }
             $run->state['records'][$key] = $row;
         }

@@ -72,19 +72,23 @@ final class Reconciliation
                 return ['risks' => $run->risks()];
             }
         }
-        $plan = $run->plan([], $run->state['records']);
+        $pf = IncidentRecorder::inspectAndContain($run);
+        $facts = OperationFacts::allocation($run, $pf);
+        $plan = StaticAllocation::plan($run->state, $facts, $pf, time(), early: $run->early);
         foreach ($plan['open'] as $key => $_) {
             $row = $run->state['records'][$key];
             if (!StaticAllocation::waiting($row, ($run->early[$key] ?? null) === $row) || MappingRecovery::refreshProtection($run)) {
                 continue;
             }
             $item = $row['entry'];
-            $device = OperationFacts::device($run, [$item['externalAddress']]);
-            if (in_array($item['targetAddress'], OperationFacts::localAddresses($run), true)
-                || DnatConflict::forEntry(IncidentRecorder::inspectAndContain($run)['nat'], $device, $item) !== 'Clear') {
+            // Do not journal a new attempt while the shared anchor cannot be reloaded.
+            $pf = IncidentRecorder::inspectAndContain($run);
+            $facts = OperationFacts::opening($run, $pf);
+            if (StaticAllocation::eligibility($run->state, $item, $facts) !== null
+                || !StaticAllocation::canExpand($run->state, $pf, $facts)) {
                 continue;
             }
-            $row['device'] = $device;
+            $row['device'] = $facts['device'];
             $row['phase'] = 'Active';
             $row['result'] = 'Pending';
             $row['reason'] = $row['appliedAt'] = null;

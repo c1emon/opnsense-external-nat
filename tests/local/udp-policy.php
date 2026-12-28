@@ -10,23 +10,23 @@ $udp->mapping->mappingId = 'm-udp';
 $onlyUdp = ['name' => 'dns', 'protocols' => ['UDP']] + rule();
 $both = ['protocols' => ['UDP', 'TCP']] + rule();
 
-verify(StaticProfile::protocols([rule(), ['enabled' => false] + $onlyUdp]) === ['TCP']);
-verify(StaticProfile::protocols([$onlyUdp]) === ['UDP']);
-verify(StaticProfile::protocols([$both, $onlyUdp]) === ['TCP', 'UDP']);
-$profiles = StaticProfile::profiles(['TCP', 'UDP'], ['UDP', 'TCP']);
+verify(StaticProfile::combinations([rule(), ['enabled' => false] + $onlyUdp]) === ['IPv4/TCP']);
+verify(StaticProfile::combinations([$onlyUdp]) === ['IPv4/UDP']);
+verify(StaticProfile::combinations([$both, $onlyUdp]) === ['IPv4/TCP', 'IPv4/UDP']);
+$profiles = StaticProfile::profiles(['IPv4/TCP', 'IPv4/UDP'], ['IPv4/UDP', 'IPv4/TCP']);
 verify(array_column($profiles, 'protocol') === ['TCP', 'UDP']);
 verify(array_column($profiles, 'multipleExternalEntries') === [[], []]);
-verify(StaticProfile::profiles(['UDP'], ['TCP']) === []);
-$cap = ['platformVersion' => '26.7', 'pluginVersion' => '0.7.0', 'registerAnchors' => true,
-    'verifiedBuild' => true, 'authorized' => true];
-foreach ([['TCP'], ['UDP'], ['UDP', 'TCP']] as $protocols) {
-    $result = Snapshot::capabilities($cap + ['protocols' => $protocols]);
-    verify($result['compatibility'] === 'Full');
-    verify(array_column($result['profiles'], 'protocol') === array_values(array_intersect(['TCP', 'UDP'], $protocols)));
-}
-$cap['protocols'] = ['TCP', 'UDP'];
+verify(StaticProfile::profiles(['IPv4/UDP'], ['IPv4/TCP']) === []);
+$cap = ['platformVersion' => '26.7', 'pluginVersion' => '0.8.1', 'registerAnchors' => true,
+    'verifiedBuild' => true, 'authorized' => true, 'combinations' => StaticProfile::COMBINATIONS];
+$all = StaticProfile::profiles($cap['combinations'], StaticProfile::COMBINATIONS);
+verify(array_map(static fn($p) => $p['family'] . '/' . $p['protocol'], $all)
+    === ['IPv4/TCP', 'IPv4/UDP', 'IPv6/TCP', 'IPv6/UDP']);
+$full = Snapshot::capabilities($cap);
+verify($full['compatibility'] === 'Full' && $full['profiles'] === $all);
 foreach ([['verifiedBuild' => false], ['platformVersion' => '26.7.1'], ['pluginVersion' => '0.6.7'],
-    ['pluginVersion' => '0.7.1']] as $change) {
+    ['pluginVersion' => '0.7.0'], ['pluginVersion' => '0.7.1'], ['pluginVersion' => '0.8.0'],
+    ['pluginVersion' => '0.8.2']] as $change) {
     $result = Snapshot::capabilities($change + $cap);
     verify($result['compatibility'] === 'Unsupported' && !$result['profiles']);
 }

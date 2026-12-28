@@ -1,5 +1,19 @@
 # External NAT 插件技术设计
 
+## P5 双栈静态入口
+
+M4A.2 延续单逻辑 WAN 与同族精确 DNAT。以下设计更新后文 P2、P3 的 IPv4 实验限制。v1-d2 联合约定见[双栈样例](api.md#p5-双栈约定)。
+
+- 地址处理分两层。IpAddress 规范化主机地址并按二进制前缀比较，拒绝带区域标识或 IPv4 映射的 IPv6。StaticPolicy 另查地址类别、目标、协议和端口是否完整匹配一条授权。每条规则的 CIDR 必须属于它声明的族，IPv6 单机用 /128。外部默认仅 GlobalUnicast，静态 ULA 需要显式授权。外部类别不限定目标类别。
+- ifprobe 按设备采样两次，并用 `--local` 独立列举全机两族地址，防止转换到本机其他接口。当前 IPv6 仅识别 XML 中配置明确静态 IPv6 地址的以太网绑定，DHCPv6、SLAAC、6rd 等未核实绑定返回 Unknown。只认内核实际持有且通过逐址标志和寿命检查的地址。IPv4 保留原静态及 DHCP 路径。
+- 设备绑定和链路是共享事实。每族单独表示采集不可信、已知无可用地址和可用地址集合。读取失败不证明失址。按族检查活动项、首次开放、恢复和维护。接口过滤只向调用方返回所查询的获准组合，运行提示按完整授权视图计算，忽略顺序及采样时刻。
+- PF 按族生成 inet 或 inet6 的精确 rdr 和带标签的 pass，保留原有 IPv4 标签算法。回读独立核对地址族、设备、协议、转换前后的地址端口和标签。未知格式不得当作无冲突。偏差按实际看到的地址族和协议持久化，不能仅凭声明缩小清理范围。
+- 确认失址只撤对应族的实际规则，保留声明与原址，地址恢复后重新审核。活动项的地址资格 Unknown 时保留规则，另一族仍可独立报告 Match。此时整体运行覆盖不完整，共享 Anchor 禁止扩张，Controller 也不能据此确认清理。
+- 0.8.1 候选保持 Unsupported，profiles 为空。最终实验包限定在[已核对的平台与四种静态组合](api.md#p5-双栈约定)。StaticAllocation 根据传入的记录、采样和时间先判单项资格、占用与额度，再对有实际名额的候选检查共享 Anchor 能否扩张。需要保留的每对现存规则都要能按当前绑定、地址、授权和冲突事实重新加载。只读 MappingView 直接用这份判定组装结果，不采集或处置偏差。
+- 若 IPv4 地址恢复但活动 IPv6 地址资格仍为 Unknown，暂停项保留记录和版本，视图给声明级 EvidenceIncomplete。需要立即扩张的 Create、Restore 返回 Rejected / EvidenceIncomplete，不写 Pending。实际额度已满时仍可仅保存声明并报告 CapacityExceeded。共享事实恢复后重新分配。
+- MappingBatch、Reconciliation 在业务锁内显式调用 IncidentRecorder 检查 PF 并处置漂移，OperationFacts 负责采样。写入 Pending 前逐项重新采样，批次计划不能代替复核。写入后才出现的变化仍由加载前后复核和失败补偿处理。独立撤销优先，只收缩规则，不要求共享 Anchor 具备扩张条件。
+- [0.8.0 候选与最终包](m4a2-device.md)按摘要区分。候选为 Unsupported，profiles 为空。最终包在 OPNsense 26.7 CE amd64 按已验证组合与本地启用授权的交集公布能力，单个声明仍须由一条完整授权覆盖。
+
 2026-12-26 · [P4 隔离验证](p4-validation.md) · [P3 隔离验证](p3-validation.md) · [正式需求](requirements.md) · [API v1](api.md) · [路线图](../ROADMAP.md)
 
 P2 对齐 Controller `57be50b` 的[统一契约 v1-d2](../../external-nat-controller/docs/gateway-api.md)。本页描述目标设计，现行静态路径见 [P4 保护与恢复](#p4-保护与恢复)。M1.2 至 M1.4 段落仅记录当时的实验行为。

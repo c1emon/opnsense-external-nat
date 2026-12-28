@@ -6,20 +6,20 @@ use OPNsense\Core\Backend;
 
 final class Snapshot
 {
-    // Requalify the platform, plugin and protocols together before widening this gate.
-    private const FULL_VERSION = '0.7.0';
-    private const VERIFIED_PROTOCOLS = ['TCP', 'UDP'];
+    // Requalify the platform, plugin and combinations together before widening this gate.
+    private const FULL_VERSION = '0.8.1';
+    private const VERIFIED_COMBINATIONS = ['IPv4/TCP', 'IPv4/UDP', 'IPv6/TCP', 'IPv6/UDP'];
 
     public static function local(StateStore $store, bool $console = false): array
     {
         [$state, $pending, $hint, $disabling] = $store->locked(static fn($lock) => [
             $store->operationState(), StateStore::markers($lock), $store->hint->get(), $store->disabling(),
         ]);
-        $protocols = StaticProfile::protocols($state['rules']);
+        $combinations = StaticProfile::combinations($state['rules']);
         $data = [
             'revision' => $state['revision'], 'maxMappings' => $state['maxMappings'],
             'maxEndpoints' => $state['maxEndpoints'], 'registerAnchors' => $state['registerAnchors'],
-            'interface' => $state['interface'], 'authorized' => $protocols !== [], 'protocols' => $protocols,
+            'interface' => $state['interface'], 'authorized' => $combinations !== [], 'combinations' => $combinations,
             'usage' => StaticAllocation::usage($state['records']),
             'incidents' => StateStore::publicIncidents($state['incidents'] + ($pending['incidents'] ?? [])),
             'runtimeKnown' => isset($hint['pf'], $hint['binding'], $hint['local'], $hint['device'], $hint['runtime']),
@@ -62,13 +62,13 @@ final class Snapshot
 
     public static function capabilities(array $data): array
     {
-        $full = ($data['verifiedBuild'] ?? false) === true && $data['platformVersion'] === '26.7'
+        $full = self::FULL_VERSION !== null && ($data['verifiedBuild'] ?? false) === true && $data['platformVersion'] === '26.7'
             && $data['pluginVersion'] === self::FULL_VERSION;
         return [
             'pluginVersion' => $data['pluginVersion'], 'platformVersion' => $data['platformVersion'],
             'compatibility' => $full ? 'Full' : 'Unsupported',
             'profiles' => !$full || !$data['authorized'] || !$data['registerAnchors'] ? []
-                : StaticProfile::profiles($data['protocols'], self::VERIFIED_PROTOCOLS),
+                : StaticProfile::profiles($data['combinations'], self::VERIFIED_COMBINATIONS),
         ];
     }
 
@@ -117,9 +117,9 @@ final class Snapshot
             || !is_array($data['incidents'] ?? null) || !array_is_list($data['incidents'])
             || !is_array($data['inspection'] ?? null)
             || !is_string($data['interface'] ?? null) || !is_bool($data['authorized'] ?? null)
-            || !is_array($data['protocols'] ?? null) || !array_is_list($data['protocols'])
-            || $data['authorized'] !== (bool)$data['protocols']
-            || array_filter($data['protocols'], static fn($p) => !in_array($p, StaticProfile::PROTOCOLS, true))
+            || !is_array($data['combinations'] ?? null) || !array_is_list($data['combinations'])
+            || $data['authorized'] !== (bool)$data['combinations']
+            || array_filter($data['combinations'], static fn($p) => !in_array($p, StaticProfile::COMBINATIONS, true))
             || !is_string($data['pluginVersion'] ?? null) || $data['pluginVersion'] === ''
             || !is_string($data['platformVersion'] ?? null) || $data['platformVersion'] === ''
         ) {

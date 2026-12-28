@@ -4,7 +4,7 @@ namespace Clemon\ExternalNat;
 
 use RuntimeException;
 
-/** Ethernet IPv4. No Config singleton (it may restore an invalid XML). */
+/** Ethernet bindings. No Config singleton (it may restore an invalid XML). */
 final class InterfaceFacts
 {
     public static function binding(string $path, string $interface, string $pending = '/tmp/.interfaces.todo'): array
@@ -60,26 +60,26 @@ final class InterfaceFacts
     public static function collect(callable $binding, callable $read): array
     {
         $before = $binding();
-        $mode = $before['IPv4'];
-        if ($mode !== 'dhcp' && !filter_var($mode, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4)) {
-            throw new RuntimeException('Unverified interface mode');
-        }
         $first = self::decode($read($before['device']));
         $last = self::decode($read($before['device']));
-        $addresses = self::addresses($last->IPv4 ?? null);
         try {
             $after = $binding();
         } catch (\OutOfBoundsException $error) {
             throw new RuntimeException('Interface disappeared during observation', 0, $error);
         }
-        if ($after !== $before || $first->index !== $last->index || $last->now < $first->now
-            || $first->link !== $last->link || $last->link === 'Unknown'
-            || self::addresses($first->IPv4 ?? null) !== $addresses) {
+        if ($after['device'] !== $before['device'] || $first->index !== $last->index || $last->now < $first->now
+            || $first->link !== $last->link || $last->link === 'Unknown') {
             throw new RuntimeException('Observation changed');
+        }
+        $addresses = [];
+        foreach (StaticProfile::FAMILIES as $family) {
+            // null means that the family could not be verified. [] means confirmed unavailable.
+            $addresses[$family] = $last->link === 'Down' ? []
+                : self::eligible($before, $after, $family, $first, $last);
         }
         return [
             'device' => $before['device'], 'link' => $last->link,
-            'addresses' => $last->link === 'Up' ? array_keys($addresses) : [],
+            'addresses' => $addresses,
             'observedAt' => gmdate('c', $last->observed),
         ];
     }
@@ -96,8 +96,6 @@ final class InterfaceFacts
             !is_int($sample->index ?? null) || $sample->index <= 0
             || !is_int($sample->now ?? null) || $sample->now < 0
             || !is_int($sample->observed ?? null) || $sample->observed <= 0
-            || !property_exists($sample, 'ipv6Enabled')
-            || !in_array($sample->ipv6Enabled, [true, false, null], true)
             || !in_array($sample->link ?? null, ['Up', 'Down', 'Unknown'], true)
         ) {
             throw new RuntimeException('Invalid device sample');
@@ -105,22 +103,76 @@ final class InterfaceFacts
         return $sample;
     }
 
-    private static function addresses(mixed $items): array
+    private static function eligible(array $before, array $after, string $family, object $first, object $last): ?array
+    {
+        // IPv6 currently requires a static Ethernet binding. Dynamic modes need separate qualification.
+        $mode = $before[$family] ?? '';
+        if ($mode !== ($after[$family] ?? '') || (IpAddress::family($mode) !== $family
+            && !($family === 'IPv4' && $mode === 'dhcp'))) {
+            return null;
+        }
+        if ($family === 'IPv6') {
+            if (!is_bool($first->ipv6Enabled ?? null) || !is_bool($last->ipv6Enabled ?? null)
+                || $first->ipv6Enabled !== $last->ipv6Enabled) {
+                return null;
+            }
+            if (!$last->ipv6Enabled) {
+                return [];
+            }
+        }
+        $addresses = self::addresses($last->$family ?? null, $family);
+        if ($addresses === null || $addresses !== self::addresses($first->$family ?? null, $family)) {
+            return null;
+        }
+        $eligible = [];
+        foreach ($addresses as $address => $record) {
+            if ($family === 'IPv6' && (in_array(true, $record['flags'], true)
+                || ($record['preferredUntil'] !== -1 && $record['preferredUntil'] <= $last->now)
+                || ($record['validUntil'] !== -1 && $record['validUntil'] <= $last->now))) {
+                continue;
+            }
+            $eligible[] = $address;
+        }
+        return $eligible;
+    }
+
+    private static function addresses(mixed $items, string $family): ?array
     {
         if (!is_array($items)) {
-            throw new RuntimeException('Missing address sample');
+            return null;
         }
         $addresses = [];
         foreach ($items as $raw) {
-            if (!is_string($raw->address ?? null)
-                || !filter_var($raw->address, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4)
-                || !is_int($raw->prefixLength ?? null) || $raw->prefixLength < 0 || $raw->prefixLength > 32
-                || isset($addresses[$raw->address])) {
-                throw new RuntimeException('Invalid address sample');
+            if (!is_string($raw->address ?? null) || IpAddress::family($raw->address) !== $family
+                || !is_int($raw->prefixLength ?? null) || $raw->prefixLength < 0
+                || $raw->prefixLength > ($family === 'IPv4' ? 32 : 128)) {
+                return null;
             }
-            $addresses[$raw->address] = $raw->prefixLength;
+            $address = IpAddress::canonical($raw->address);
+            if (isset($addresses[$address])) {
+                return null;
+            }
+            $record = ['prefix' => $raw->prefixLength];
+            if ($family === 'IPv6') {
+                foreach (['temporary', 'deprecated', 'tentative', 'duplicated', 'detached', 'anycast'] as $flag) {
+                    if (!is_bool($raw->flags->$flag ?? null)) {
+                        return null;
+                    }
+                    $record['flags'][$flag] = $raw->flags->$flag;
+                }
+                foreach (['preferredUntil', 'validUntil'] as $field) {
+                    if (!is_int($raw->$field ?? null) || $raw->$field < -1) {
+                        return null;
+                    }
+                    $record[$field] = $raw->$field;
+                }
+                if ($raw->validUntil !== -1 && ($raw->preferredUntil === -1 || $raw->preferredUntil > $raw->validUntil)) {
+                    return null;
+                }
+            }
+            $addresses[$address] = $record;
         }
-        ksort($addresses);
+        ksort($addresses, SORT_STRING);
         return $addresses;
     }
 }

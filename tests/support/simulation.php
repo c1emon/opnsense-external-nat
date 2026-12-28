@@ -8,6 +8,7 @@ require_once __DIR__ . '/../../net/external-nat/src/opnsense/mvc/app/library/Cle
 class InterfaceFacts
 {
     public static array $addresses = ['10.40.0.2', '10.40.0.3'];
+    public static ?array $addresses6 = null;
     public static bool $failBinding = false;
     public static string $device = 'vtnet2';
     public static string $link = 'Up';
@@ -27,7 +28,8 @@ class InterfaceFacts
             throw new \RuntimeException('Simulated outage');
         }
         return ['device' => self::$device, 'link' => self::$link,
-            'addresses' => self::$link === 'Up' ? self::$addresses : [], 'observedAt' => gmdate('c')];
+            'addresses' => ['IPv4' => self::$link === 'Up' ? self::$addresses : [],
+                'IPv6' => self::$link === 'Up' ? self::$addresses6 : []], 'observedAt' => gmdate('c')];
     }
 }
 
@@ -42,7 +44,7 @@ class RuntimeReader
         if (!self::$readable || (self::$failOn && --self::$failOn === 0)) {
             throw new \RuntimeException('No local facts');
         }
-        return array_merge(self::$local, InterfaceFacts::$addresses);
+        return array_merge(self::$local, InterfaceFacts::$addresses, InterfaceFacts::$addresses6 ?? []);
     }
 }
 
@@ -79,7 +81,8 @@ class StaticAnchor
         $tag = self::tag($row);
         $protocol = strtolower($item['protocol']);
         $flags = $protocol === 'tcp' ? ' flags S/SA' : '';
-        $match = "on {$row['device']} inet proto $protocol from any to";
+        $family = $item['family'] === 'IPv6' ? 'inet6' : 'inet';
+        $match = "on {$row['device']} $family proto $protocol from any to";
         $rdr = "rdr $match {$item['externalAddress']} port = {$item['externalPort']} tag $tag"
             . " -> {$item['targetAddress']} port {$item['targetPort']}";
         $pass = "pass in quick $match {$item['targetAddress']} port = {$item['targetPort']}"

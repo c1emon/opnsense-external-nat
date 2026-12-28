@@ -48,9 +48,21 @@ rejects(fn() => lab45ExpectedBuild(['--candidate=0.6.7', '--full=0.6.7']));
 foreach ([['platformVersion' => '26.7.1'], ['pluginVersion' => '0.6.6'], ['pluginVersion' => '0.6.8'], ['verifiedBuild' => false]] as $other) {
     verify(Snapshot::capabilities($other + $snapshot)['compatibility'] === 'Unsupported');
 }
-$current = Snapshot::capabilities(['pluginVersion' => '0.7.0'] + $snapshot);
-verifyLab45Build($current, lab45ExpectedBuild(['--full=0.7.0']));
-rejects(fn() => verifyLab45Build($current, lab45ExpectedBuild(['--candidate=0.7.0'])));
+$current = Snapshot::capabilities(['pluginVersion' => '0.8.1'] + $snapshot);
+$currentCandidate = ['pluginVersion' => '0.8.1'] + $candidate;
+verifyLab45Build($current, lab45ExpectedBuild(['--full=0.8.1']));
+verifyLab45Build($currentCandidate, lab45ExpectedBuild(['--candidate=0.8.1']));
+rejects(fn() => verifyLab45Build($current, lab45ExpectedBuild(['--candidate=0.8.1'])));
+rejects(fn() => verifyLab45Build($currentCandidate, lab45ExpectedBuild(['--full=0.8.1'])));
+rejects(fn() => verifyLab45Build($current, lab45ExpectedBuild(['--full=0.8.0'])));
+rejects(fn() => lab45ExpectedBuild(['--candidate=0.8.1', '--full=0.8.1']));
+verifyLab45Build(['pluginVersion' => '0.8.0'] + $qualified, lab45ExpectedBuild(['--full=0.8.0']));
+$prequalification = ['pluginVersion' => '0.8.0'] + $candidate;
+verifyLab45Build($prequalification, lab45ExpectedBuild(['--candidate=0.8.0']));
+rejects(fn() => verifyLab45Build($current, lab45ExpectedBuild(['--candidate=0.8.0'])));
+rejects(fn() => verifyLab45Build($prequalification, lab45ExpectedBuild(['--full=0.8.0'])));
+verifyLab45Build(['pluginVersion' => '0.7.0'] + $qualified, lab45ExpectedBuild(['--full=0.7.0']));
+verifyLab45Build(['pluginVersion' => '0.7.0'] + $candidate, lab45ExpectedBuild(['--candidate=0.7.0']));
 $status = fn() => Snapshot::status(Snapshot::local($store));
 $observe = fn() => $service->execute('observe', (object)[]);
 $op = example('create-delete')[1]->request->body->upsert[0];

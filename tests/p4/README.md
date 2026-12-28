@@ -41,8 +41,12 @@ php tests/p4/unit46.php --partial
 | `php tests/p4/lab45.php --full=0.6.7` | 26.7 | 0.6.7 | Full |
 | `php tests/p4/lab45.php --candidate=0.7.0` | 26.7 | 0.7.0 | Unsupported |
 | `php tests/p4/lab45.php --full=0.7.0` | 26.7 | 0.7.0 | Full |
+| `php tests/p4/lab45.php --candidate=0.8.0` | 26.7 | 0.8.0 | Unsupported |
+| `php tests/p4/lab45.php --full=0.8.0` | 26.7 | 0.8.0 | Full |
+| `php tests/p4/lab45.php --candidate=0.8.1` | 26.7 | 0.8.1 | Unsupported |
+| `php tests/p4/lab45.php --full=0.8.1` | 26.7 | 0.8.1 | Full |
 
-0.7.0 的[设备复验](../../docs/m4a1-device.md)分别使用全新来宾，lab45 开始时须无本地授权。
+[0.7.0](../../docs/m4a1-device.md) 与 [0.8.0、0.8.1](../../docs/m4a2-device.md) 的设备复验分别使用全新来宾，lab45 开始时须无本地授权。
 
 其他参数、版本或等级组合会导致复验失败。参数仅指定预期结果。复验 0.6.7 时，用 `c28c154` 构建候选包并验证 Unsupported。候选包通过下述三组回归后，用包含资格变更的源码重新构建，在另一台全新来宾验证 Full。两次均使用当前测试目录。
 

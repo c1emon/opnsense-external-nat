@@ -19,14 +19,26 @@ final class OperationFacts
         return $device;
     }
 
-    public static function device(MappingOperation $run, array $addresses): string
+    /** null denotes incomplete evidence, never absence. */
+    public static function available(?array $facts, string $address): ?bool
     {
-        $facts = self::interfaceFacts($run);
-        if (!$run->state['registerAnchors'] || $run->store->snapshot()['revision'] !== $run->state['revision']
-            || array_diff($addresses, $facts['addresses'])) {
+        $addresses = $facts['addresses'][IpAddress::family($address)] ?? null;
+        return $addresses === null ? null : in_array($address, $addresses, true);
+    }
+
+    /** Collect one fresh interface and local-address sample alongside an explicit PF inspection. */
+    public static function allocation(MappingOperation $run, array $pf): array
+    {
+        return self::interfaceFacts($run) + ['local' => self::localAddresses($run), 'nat' => $pf['nat']];
+    }
+
+    public static function opening(MappingOperation $run, array $pf): array
+    {
+        $facts = self::allocation($run, $pf);
+        if (!$run->state['registerAnchors'] || $run->store->snapshot()['revision'] !== $run->state['revision']) {
             throw new RuntimeException('Interface unavailable');
         }
-        return $facts['device'];
+        return $facts;
     }
 
     public static function interfaceFacts(MappingOperation $run): array
@@ -35,7 +47,7 @@ final class OperationFacts
         try {
             $facts = InterfaceFacts::current($run->state['interface']);
             $items = InterfaceQuery::discover($run->state, static fn() => $facts)['interfaces'];
-            unset($items[0]['observedAt']);
+            $items = InterfaceQuery::sample($items);
             return $facts;
         } finally {
             self::track($run, 'device', $facts ? [$facts['device']] : null);

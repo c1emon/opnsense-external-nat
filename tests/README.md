@@ -3,7 +3,7 @@
 在仓库根目录运行。使用一次性无网络 root 容器，PHP 8.3 CLI 含 SQLite3 和 SimpleXML。宿主仅只读提供插件、测试和同级 Controller 的 v1-d2 样例。临时库和锁在容器内。
 
 ```sh
-docker run --rm --network none --read-only --tmpfs /tmp:rw,nosuid,nodev \
+docker run --rm --pull=never --network none --read-only --tmpfs /tmp:rw,nosuid,nodev \
   --cap-drop ALL --security-opt no-new-privileges \
   -v "$PWD/net:/work/net:ro" -v "$PWD/tests:/work/tests:ro" \
   -v "$(cd ../external-nat-controller/contracts/gateway/v1/examples && pwd -P):/examples:ro" \
@@ -13,6 +13,16 @@ docker run --rm --network none --read-only --tmpfs /tmp:rw,nosuid,nodev \
 [运行脚本](run-local.sh)先检查 PHP 语法，逐进程执行 P2 到 P4 的本地用例和短写变体，再执行 local 下按行为命名的测试。support 存放共用断言、样例加载和模拟设备。新增本地用例放在 local，辅助文件放在 support。来宾脚本保留阶段路径，仅按各自的隔离复验说明运行。
 
 本地回归使用真实临时 SQLite 数据库和设备替身。原生 PF、开机、ACL 与 HTTPS 需要[隔离来宾](p4/README.md)。
+
+[v7 历史声明](local/record-v7.php)模拟当前支持集不再接纳 UDP、原授权配置仍可解析的情形。重读后核对旧标签，单独撤销 UDP，保留同端口 TCP，并拒绝重新创建 UDP。[模式校验](local/profile.php)分别检查静态 DNAT 异址和 Direct 同址同端口。Direct 和 Dynamic 仍不支持写入。
+
+## M4A.2 本地范围
+
+本轮共 47 次本地运行。0.8.1 候选新增同一共享 Anchor 上 IPv4 回归与 IPv6 事实不明的组合，连续两次观察和重绑不改变 SQLite 版本、声明或 PF，事实恢复后再确认四项。候选包要求 Unsupported 和空 profiles。最终实验包仅在产品、版本和架构匹配时报告 Full，按本地授权过滤组合。[接口事实](local/dual-facts.php)和[本地授权](local/dual-policy.php)验证两族独立取值、地址资格及精确能力组合。[四项闭环](local/dual-cycle.php)与[规则回读](local/dual-pf.php)覆盖单族失址、Unknown、共享 Anchor 保护、实际偏差和重建。原生探针、PF 文本及转发效果见[隔离来宾记录](../docs/m4a2-device.md)。
+
+跨仓回归由 [Controller 的 TestDualStackPHP 和 TestDualStackPHPRebind](../../external-nat-controller/docs/m4a2.md#2e-本地回归) 单独启动，不计入上述次数。[标准输入输出适配器](support/dual-wire.php)只在无网络容器中使用，模拟平台版本、完整设备资格、接口与 PF。请求解析、策略、映射服务和临时 SQLite 走插件实现，退出前检查声明和模拟规则均已撤净。本地模拟不授予设备资格。
+
+适配器与生产脚本共用 MappingService::dispatch。Observe 和 Apply 释放请求锁、送出回执后才按需重新加锁重绑。[本地操作测试](local/operation.php)覆盖回执发送失败和两次加锁间撤权。跨仓测试覆盖另一族事实未知时的稳定性、回执后的 PF 读取失败和下一轮可见的新版本。
 
 ## M4A.1 本地范围
 
