@@ -113,6 +113,11 @@ final class MappingRequest
                 $value = $item->$field ?? null;
                 self::require(str_ends_with($field, 'Port') ? is_int($value) : is_string($value));
             }
+            // Normalize before identity, conflict and cleanup checks. Keep malformed
+            // literals intact so the policy can reject them per item.
+            foreach (['externalAddress', 'targetAddress'] as $field) {
+                $item->$field = IpAddress::canonical($item->$field) ?? $item->$field;
+            }
             $deletes[] = $item->mappingId;
         }
         foreach ($deletes as $id) {

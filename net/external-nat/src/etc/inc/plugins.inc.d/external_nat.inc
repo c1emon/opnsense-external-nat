@@ -39,7 +39,7 @@ function external_nat_configure()
 
 function external_nat_newwanip($verbose, $interfaces, $family)
 {
-    if ($family === 'inet') {
+    if (in_array($family, ['inet', 'inet6'], true)) {
         external_nat_notify();
     }
 }

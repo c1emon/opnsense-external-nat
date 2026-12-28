@@ -187,8 +187,9 @@ final class MappingBatch
         try {
             $wait = null;
             $facts = OperationFacts::interfaceFacts($run);
-            if (!in_array($item->externalAddress, $facts['addresses'], true)) {
-                if ($intent !== 'Restore') {
+            $available = OperationFacts::available($facts, $item->externalAddress);
+            if (!$available) {
+                if ($available === null || $intent !== 'Restore') {
                     return $this->result($id, $intent, 'Rejected', 'EvidenceIncomplete');
                 }
                 $wait = $facts['link'] === 'Down' ? 'LinkDown' : 'NoAddress';

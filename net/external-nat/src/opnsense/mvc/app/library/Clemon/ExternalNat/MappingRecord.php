@@ -89,6 +89,8 @@ final class MappingRecord
             || (isset($entry['metadata']) && (!$entry['metadata'] || MappingRequest::metadata($entry['metadata']) !== $entry['metadata']))
             || !is_int($entry['externalPort'] ?? null) || !is_int($entry['targetPort'] ?? null)
             || ($entry['interface'] ?? null) !== $state['interface'] || StaticPolicy::invalid((object)$entry)
+            || IpAddress::canonical($entry['externalAddress']) !== $entry['externalAddress']
+            || IpAddress::canonical($entry['targetAddress']) !== $entry['targetAddress']
             || !self::version($row['mappingVersion'] ?? null) || !self::version($row['baseRevision'] ?? null)
             || $row['baseRevision'] >= $row['mappingVersion'] || $row['mappingVersion'] > $state['revision']
             || !in_array($row['phase'] ?? null, ['Active', 'Paused', 'Stopped', 'Deleting'], true)

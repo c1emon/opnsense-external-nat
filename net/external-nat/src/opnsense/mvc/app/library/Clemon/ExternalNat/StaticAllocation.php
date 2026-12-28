@@ -39,7 +39,11 @@ final class StaticAllocation
         if (in_array($entry['targetAddress'], $facts['local'], true)) {
             return 'LocalDenied';
         }
-        if (!in_array($entry['externalAddress'], $facts['addresses'], true)) {
+        $available = OperationFacts::available($facts, $entry['externalAddress']);
+        if ($available === null) {
+            return 'EvidenceIncomplete';
+        }
+        if (!$available) {
             return $facts['link'] === 'Down' ? 'LinkDown' : 'NoAddress';
         }
         return match (DnatConflict::forEntry($facts['nat'], $facts['device'], $entry)) {

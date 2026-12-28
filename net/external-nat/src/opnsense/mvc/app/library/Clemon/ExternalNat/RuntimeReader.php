@@ -17,16 +17,17 @@ final class RuntimeReader
 
     public static function localAddresses(): array
     {
-        $raw = self::read(['/usr/local/libexec/external-nat-ifprobe', '--local4']);
+        $raw = self::read(['/usr/local/libexec/external-nat-ifprobe', '--local']);
         $addresses = json_decode($raw, false, 3, JSON_THROW_ON_ERROR);
         if (!is_array($addresses) || !$addresses) {
             throw new RuntimeException('Missing local addresses');
         }
-        foreach ($addresses as $address) {
-            if (!is_string($address) || !filter_var($address, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4)) {
+        foreach ($addresses as $i => $address) {
+            if (!is_string($address) || ($addresses[$i] = IpAddress::canonical($address)) === null) {
                 throw new RuntimeException('Invalid local address');
             }
         }
+        sort($addresses, SORT_STRING);
         return $addresses;
     }
 

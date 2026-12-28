@@ -20,12 +20,13 @@ final class MappingView
             if ($result === 'Different' || ($result === 'Missing' && $report['runtime']['rules'])) {
                 $result = 'Mismatch';
             } elseif ($result === 'Match') {
+                $available = OperationFacts::available($facts, $row['entry']['externalAddress']);
                 if ($localTarget || $report['conflict'] === 'AdminConflict') {
                     $result = 'Mismatch';
-                } elseif (!$facts || $local === null || $report['conflict'] === 'Unknown') {
+                } elseif ($available === null || $local === null || $report['conflict'] === 'Unknown') {
                     $result = 'Unknown';
                     $runtimeKnown = false;
-                } elseif ($facts['device'] !== $row['device'] || !in_array($row['entry']['externalAddress'], $facts['addresses'], true)) {
+                } elseif ($facts['device'] !== $row['device'] || !$available) {
                     $result = 'Mismatch';
                 }
             }

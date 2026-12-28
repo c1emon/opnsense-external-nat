@@ -17,8 +17,9 @@ configure($store, $service, ['rules' => [rule()], 'maxMappings' => 3, 'maxEndpoi
 $cap = $capabilities('write');
 verify($cap['permissions'] === ['Read', 'Write'] && $cap['apiVersion'] === 'v1'
     && $cap['limits'] === ['maxMappings' => 3, 'maxEndpoints' => 2, 'maxBatch' => 8, 'maxRequestBytes' => 16384]);
-verify($cap['profiles'] === [['family' => 'IPv4', 'mode' => 'DNAT', 'protocol' => 'TCP',
-    'addressType' => 'Static', 'multipleExternalEntries' => []]]);
+$profiles = [['family' => 'IPv4', 'mode' => 'DNAT', 'protocol' => 'TCP',
+    'addressType' => 'Static', 'multipleExternalEntries' => []]];
+verify($cap['profiles'] === ($build['pluginVersion'] === '0.8.0' && $build['compatibility'] === 'Unsupported' ? [] : $profiles));
 echo "Guest compatibility {$cap['compatibility']} on {$cap['platformVersion']} with {$cap['pluginVersion']}\n";
 verify($capabilities('discover')['permissions'] === []);
 callApi('discover', 'v1/status', null, 403);

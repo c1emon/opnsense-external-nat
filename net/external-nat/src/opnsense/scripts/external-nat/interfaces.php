@@ -15,9 +15,7 @@ try {
     $data = $store->locked(function () use ($store) {
         $state = $store->mappings();
         $data = InterfaceQuery::discover($state, InterfaceFacts::current(...));
-        $items = $data['interfaces'];
-        unset($items[0]['observedAt']);
-        $store->hint->sample($state['revision'], 'interfaces', $items);
+        $store->hint->sample($state['revision'], 'interfaces', InterfaceQuery::sample($data['interfaces']));
         return $data;
     });
     echo json_encode($data, JSON_THROW_ON_ERROR), PHP_EOL;

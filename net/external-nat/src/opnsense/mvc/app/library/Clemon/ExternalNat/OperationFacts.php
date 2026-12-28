@@ -19,11 +19,18 @@ final class OperationFacts
         return $device;
     }
 
+    /** null denotes incomplete evidence, never absence. */
+    public static function available(?array $facts, string $address): ?bool
+    {
+        $addresses = $facts['addresses'][IpAddress::family($address)] ?? null;
+        return $addresses === null ? null : in_array($address, $addresses, true);
+    }
+
     public static function device(MappingOperation $run, array $addresses): string
     {
         $facts = self::interfaceFacts($run);
         if (!$run->state['registerAnchors'] || $run->store->snapshot()['revision'] !== $run->state['revision']
-            || array_diff($addresses, $facts['addresses'])) {
+            || array_filter($addresses, static fn($address) => !self::available($facts, $address))) {
             throw new RuntimeException('Interface unavailable');
         }
         return $facts['device'];
@@ -35,7 +42,7 @@ final class OperationFacts
         try {
             $facts = InterfaceFacts::current($run->state['interface']);
             $items = InterfaceQuery::discover($run->state, static fn() => $facts)['interfaces'];
-            unset($items[0]['observedAt']);
+            $items = InterfaceQuery::sample($items);
             return $facts;
         } finally {
             self::track($run, 'device', $facts ? [$facts['device']] : null);

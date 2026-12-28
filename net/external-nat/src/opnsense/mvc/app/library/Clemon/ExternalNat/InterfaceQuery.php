@@ -32,14 +32,27 @@ final class InterfaceQuery
     public static function discover(array $state, callable $collect): array
     {
         $result = ['revision' => $state['revision'], 'interfaces' => []];
-        if (!StaticProfile::authorized($state['rules'])) {
+        $combinations = StaticProfile::combinations($state['rules']);
+        if (!$combinations) {
             return $result;
         }
-        $item = ['interface' => $state['interface'], 'family' => StaticProfile::CAPABILITY['family']];
         try {
             $facts = $collect($state['interface']);
+        } catch (\OutOfBoundsException) {
+            return $result;
+        } catch (\Throwable) {
+            $facts = null;
+        }
+        foreach (array_unique(array_map(static fn($key) => explode('/', $key)[0], $combinations)) as $family) {
+            $item = ['interface' => $state['interface'], 'family' => $family,
+                'observedAt' => $facts['observedAt'] ?? gmdate('c')];
+            $candidates = $facts['addresses'][$family] ?? null;
+            if ($candidates === null) {
+                $result['interfaces'][] = $item + ['state' => 'Unknown', 'addresses' => [], 'reasons' => ['ObservationFailed']];
+                continue;
+            }
             $addresses = [];
-            foreach ($facts['addresses'] as $ip) {
+            foreach ($candidates as $ip) {
                 foreach ($state['rules'] as $rule) {
                     if (StaticPolicy::allowsAddress($rule, $ip)) {
                         $addresses[] = ['address' => $ip, 'category' => StaticPolicy::category($ip), 'state' => 'Available'];
@@ -47,28 +60,33 @@ final class InterfaceQuery
                     }
                 }
             }
-            $reason = $facts['link'] === 'Down' ? 'LinkDown' : ($facts['addresses'] ? 'NoEligibleAddress' : 'NoAddress');
-            $item += ['state' => $addresses ? 'Ready' : 'NotReady', 'addresses' => $addresses,
-                'observedAt' => $facts['observedAt'], 'reasons' => $addresses ? [] : [$reason]];
-        } catch (\OutOfBoundsException) {
-            return $result;
-        } catch (\Throwable) {
-            $item += ['state' => 'Unknown', 'addresses' => [], 'observedAt' => gmdate('c'), 'reasons' => ['ObservationFailed']];
+            $reason = $facts['link'] === 'Down' ? 'LinkDown' : ($candidates ? 'NoEligibleAddress' : 'NoAddress');
+            $result['interfaces'][] = $item + ['state' => $addresses ? 'Ready' : 'NotReady', 'addresses' => $addresses,
+                'reasons' => $addresses ? [] : [$reason]];
         }
-        $result['interfaces'][] = $item;
         return $result;
+    }
+
+    public static function sample(array $items): array
+    {
+        foreach ($items as $i => $item) {
+            unset($items[$i]['observedAt']);
+        }
+        return $items;
     }
 
     public static function response(string $raw, array $queries): array
     {
         $data = json_decode($raw, false, 10, JSON_THROW_ON_ERROR);
         if (!is_string($data->revision ?? null) || !preg_match('/^(0|[1-9][0-9]*)$/D', $data->revision)
-            || !is_array($data->interfaces ?? null) || count($data->interfaces) > 1 || count((array)$data) !== 2) {
+            || !is_array($data->interfaces ?? null) || count($data->interfaces) > count(StaticProfile::FAMILIES) || count((array)$data) !== 2) {
             throw new InvalidArgumentException();
         }
         $result = ['revision' => $data->revision];
+        $byQuery = [];
+        $interface = null;
         foreach ($data->interfaces as $item) {
-            if (!is_string($item->interface ?? null) || $item->interface === '' || ($item->family ?? null) !== StaticProfile::CAPABILITY['family']
+            if (!is_string($item->interface ?? null) || $item->interface === '' || !in_array($item->family ?? null, StaticProfile::FAMILIES, true)
                 || count((array)$item) !== 6 || !is_array($item->addresses ?? null)
                 || !is_string($item->observedAt ?? null)
                 || !($time = \DateTimeImmutable::createFromFormat(DATE_ATOM, $item->observedAt))
@@ -81,15 +99,27 @@ final class InterfaceQuery
                 }) {
                 throw new InvalidArgumentException();
             }
+            $interface ??= $item->interface;
+            $key = $item->interface . '/' . $item->family;
+            if ($interface !== $item->interface || isset($byQuery[$key])) {
+                throw new InvalidArgumentException();
+            }
+            $seen = [];
             foreach ($item->addresses as $address) {
                 if (!is_string($address->address ?? null) || count((array)$address) !== 3
                     || ($address->state ?? null) !== 'Available' || !isset($address->category)
+                    || IpAddress::family($address->address) !== $item->family
+                    || IpAddress::canonical($address->address) !== $address->address || isset($seen[$address->address])
                     || StaticPolicy::category($address->address) !== $address->category) {
                     throw new InvalidArgumentException();
                 }
+                $seen[$address->address] = true;
             }
-            unset($queries[$item->interface . '/' . $item->family]);
+            $byQuery[$key] = $item;
         }
-        return $result + ($queries ? ['error' => ['code' => 'LocalDenied']] : ['interfaces' => $data->interfaces]);
+        if (array_diff_key($queries, $byQuery)) {
+            return $result + ['error' => ['code' => 'LocalDenied']];
+        }
+        return $result + ['interfaces' => array_values($queries ? array_intersect_key($byQuery, $queries) : $byQuery)];
     }
 }
