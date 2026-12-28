@@ -25,3 +25,13 @@ php tests/m4a3/device.php fixed
 - 仅重建 IPv6 UDP 后版本为 18。将 TCP6 直连端口改为 56302，设备报告 PortViolation，停止该声明并核实偏差撤回。独立观察只剩两项 IPv4 和 UDP6。解除事件后显式 Restore，TCP6 端点换为 24，UDP6 仍为 18。
 - 双向切换时，批内撤旧成功，两项新建均因 EntryConflict 拒绝。确认只余 IPv4，才分别重新提交 IPv6 DNAT 和 Firewall。新端点先为 30、33，后为 39、42。IPv4 维持 3、6。按族撤净到 revision 50，清授权到 51。完整动作、检查点及 96 条新流见[固定后端记录](../../external-nat-controller/docs/m4a3-lab.md#3g--固定后端)。
 - `lab45 --candidate=0.9.0` 核实原生 HTTPS、七路由、权限、配额、令牌、目标偏差和恢复。lab44 通过独立重绑和交叠事件阻挡。两轮各七个临时用户均已回收。移除测试授权后版本为 105，lab46 退役复核版本为 117，live 和规则数均为零，emptyVerified 为真，anchorRisk 为假。包校验通过，正常关机。
+
+## 3h · 0.9.0 最终实验包
+
+插件 `26127e3`，Controller 样例 `5c0c07e`。SHA-256 为 `44e6b35a07e769a25e22385920eb5ce8b3065e53caf35e3e3d93feb4e77faea6`。候选包与最终包同版本，必须按摘要区分。先在全新盘检查源介质。首次串口检查没有返回结束标志，确认尚未解包，分段重试并复核摘要后才开始构建。通过检查、打包、安装、挂载、空态和 pkg check。导出的包与来宾、lab-host 摘要一致，抽查 Snapshot.php 与 mapping.php 符合构建源码。
+
+`lab45 --full=0.9.0` 与 lab44 在独立来宾通过，两轮临时用户均已回收。使用 `php tests/m4a3/device.php lb` 设置精确的两族目标及端口，测试管理身份只有 Read 和 Write。此时由 Controller 独占映射写入。活动期间独立观察 PF 和业务端收据。device.php 的 inspect 只认识固定后端的标识，不用于判断 LB 活跃映射。
+
+授权前清至 revision 54，启用后为 55。原生 HTTPS 复核 Full、六项单入口组合与 4/4 额度。Status 首次 Unknown，完整 Observe 后 Ready。通过[真实 LB 和 WAN 验证](../../external-nat-controller/docs/m4a3-lab.md#3h--正式-lb-联测)，由四项 DNAT 切到 IPv4 DNAT 与 IPv6 Direct 并存，再切回。管理失联和重启期间原规则不变。切换时两族共用专用 Anchor，保留的 IPv4 两项从头到尾没有换标签。
+
+联测结束时严格 TLS 复查 Ready、revision 109、用量 0/0，保护完整、无事件、专用 Anchor 零行。撤销联合用户并清授权到 110。lab46 对授权损坏、退役回读失败进行复验。终态 122，retiring 为真，映射、端点、事件、临时用户及专用规则全为零，测试 ACL 已移除，emptyVerified 为真、anchorRisk 为假。pkg check 通过。两轮均正常关机，临时盘、证书、账户凭据及介质已清理。只保留忽略目录下的最终实验包，权限 0600。本轮没有物理设备或生产验收。

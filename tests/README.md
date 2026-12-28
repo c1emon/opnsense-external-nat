@@ -18,7 +18,7 @@ docker run --rm --pull=never --network none --read-only --tmpfs /tmp:rw,nosuid,n
 
 ## M4A.3 本地范围
 
-本地脚本包含 51 次运行。[契约](local/ipv6-firewall.php)、[授权与持久化](local/firewall-policy.php)、[PF 规则与接口状态](local/firewall-pf.php)和[偏差、撤回与恢复](local/firewall-incident.php)使用候选代码。另由 Controller 通过 [PHP 标准输入输出适配器](support/dual-wire.php)执行[模式切换回归](../docs/m4a3.md)。下节保留 M4A.2 的历史范围。
+本地脚本包含 51 次运行。[契约](local/ipv6-firewall.php)、[授权与持久化](local/firewall-policy.php)、[PF 规则与接口状态](local/firewall-pf.php)和[偏差、撤回与恢复](local/firewall-incident.php)覆盖六种单入口组合涉及的路径。候选盘和最终盘的设备步骤见[原生联测](../docs/m4a3-device.md)。另由 Controller 通过 [PHP 标准输入输出适配器](support/dual-wire.php)执行[模式切换回归](../docs/m4a3.md)。下节保留 M4A.2 的历史范围。
 
 ## M4A.2 本地范围
 

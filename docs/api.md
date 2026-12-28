@@ -4,7 +4,7 @@
 
 ## P5 直连约定
 
-[M4A.3](m4a3.md) 继续使用 v1-d2。授权和能力按 family、mode、protocol、addressType 四项完整匹配。Firewall 使用 IPv6 / Firewall / TCP 或 UDP / Direct。仅有直连授权时，interfaces 不提供该族 WAN 地址。样例中的合格能力仅供模拟。
+[M4A.3](m4a3.md) 继续使用 v1-d2。授权和能力按 family、mode、protocol、addressType 四项完整匹配。Firewall 使用 IPv6 / Firewall / TCP 或 UDP / Direct。仅有直连授权时，interfaces 不提供该族 WAN 地址。样例中的合格能力仅供模拟。[0.9.0 最终实验包](m4a3-device.md)在限定平台按授权公布四种静态 DNAT 和两种 Direct 组合，`multipleExternalEntries` 均为空。Full 不等于六项均获授权。
 
 ## P5 静态 IPv4 范围
 
