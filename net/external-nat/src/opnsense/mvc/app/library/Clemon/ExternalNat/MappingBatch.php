@@ -107,7 +107,8 @@ final class MappingBatch
             } catch (Throwable) {
                 $pf = $facts = null;
             }
-            $plan = StaticAllocation::plan($run->state, $facts, $pf, time(), $new, $prior, $restore, $run->early);
+            $sharing = DeviceCapabilities::sharing($run->state);
+            $plan = StaticAllocation::plan($run->state, $facts, $pf, time(), $sharing, $new, $prior, $restore, $run->early);
         }
         foreach ($body->upsert as $op) {
             $item = $op->mapping;
@@ -206,7 +207,8 @@ final class MappingBatch
         // Recheck against the actual preceding admissions, including capacity-only
         // declarations. No attempt may proceed on the strength of a stale batch plan.
         $owners = [$key => ['entry' => (array)$item]] + $run->state['records'];
-        if (isset(StaticSharing::blocked(['records' => $owners] + $run->state)[$key])) {
+        $blocked = DeviceCapabilities::sharing($run->state)->blocked($owners);
+        if (isset($blocked[$key])) {
             return $this->result($id, $intent, 'Rejected', 'EntryConflict');
         }
         $wait = StaticAllocation::eligibility($run->state, (array)$item, $facts);
@@ -223,7 +225,7 @@ final class MappingBatch
             return $this->result($id, $intent, 'Rejected', $wait);
         } elseif (($plan['wait'][$key] ?? null) === 'CapacityExceeded') {
             $wait = 'CapacityExceeded';
-        } elseif (!isset($plan['open'][$key]) || !StaticAllocation::canExpand($run->state, $pf, $facts)) {
+        } elseif (!isset($plan['open'][$key]) || !StaticAllocation::canExpand($run->state, $pf, $facts, $blocked)) {
             return $this->result($id, $intent, 'Rejected', 'EvidenceIncomplete');
         }
         $version = (string)((int)$run->state['revision'] + 1);

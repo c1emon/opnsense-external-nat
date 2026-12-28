@@ -100,14 +100,16 @@ final class MappingOpening
         if ($run->outage || MappingRecovery::refreshProtection($run) || StateStore::markers($run->lock)) {
             throw new RuntimeException('Recovery blocked');
         }
-        if (!StaticAllocation::reloadable($run->state, $records, OperationFacts::opening($run, $pf))) {
+        $facts = OperationFacts::opening($run, $pf);
+        $blocked = DeviceCapabilities::sharing($run->state)->blocked($run->state['records']);
+        if (!StaticAllocation::reloadable($run->state, $records, $facts, $blocked)) {
             throw new RuntimeException('Cannot confirm authorization');
         }
     }
 
     public static function repair(MappingOperation $run): void
     {
-        $blocked = StaticSharing::blocked($run->state);
+        $blocked = DeviceCapabilities::sharing($run->state)->blocked($run->state['records']);
         foreach (array_keys($run->state['records']) as $key) {
             $row = $run->state['records'][$key];
             if (isset($blocked[$key]) || $row['phase'] !== 'Active' || $row['result'] !== 'Succeeded' || $row['withdraw']

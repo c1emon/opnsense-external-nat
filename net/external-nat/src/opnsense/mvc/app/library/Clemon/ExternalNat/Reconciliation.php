@@ -74,7 +74,8 @@ final class Reconciliation
         }
         $pf = IncidentRecorder::inspectAndContain($run);
         $facts = OperationFacts::allocation($run, $pf);
-        $plan = StaticAllocation::plan($run->state, $facts, $pf, time(), early: $run->early);
+        $sharing = DeviceCapabilities::sharing($run->state);
+        $plan = StaticAllocation::plan($run->state, $facts, $pf, time(), $sharing, early: $run->early);
         foreach ($plan['open'] as $key => $_) {
             $row = $run->state['records'][$key];
             if (!StaticAllocation::waiting($row, ($run->early[$key] ?? null) === $row) || MappingRecovery::refreshProtection($run)) {
@@ -84,9 +85,10 @@ final class Reconciliation
             // Do not journal a new attempt while the shared anchor cannot be reloaded.
             $pf = IncidentRecorder::inspectAndContain($run);
             $facts = OperationFacts::opening($run, $pf);
-            if (isset(StaticSharing::blocked($run->state)[$key])
+            $blocked = DeviceCapabilities::sharing($run->state)->blocked($run->state['records']);
+            if (isset($blocked[$key])
                 || StaticAllocation::eligibility($run->state, $item, $facts) !== null
-                || !StaticAllocation::canExpand($run->state, $pf, $facts)) {
+                || !StaticAllocation::canExpand($run->state, $pf, $facts, $blocked)) {
                 continue;
             }
             $row['device'] = $facts['device'];

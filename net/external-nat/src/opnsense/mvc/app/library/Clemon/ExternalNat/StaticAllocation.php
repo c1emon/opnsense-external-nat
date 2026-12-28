@@ -54,9 +54,9 @@ final class StaticAllocation
     }
 
     /** Replacing an anchor must preserve the authorization and binding of every pair. */
-    public static function reloadable(array $state, array $records, array $facts): bool
+    public static function reloadable(array $state, array $records, array $facts, array $blocked): bool
     {
-        if (array_intersect_key($records, StaticSharing::blocked($state))) {
+        if (array_intersect_key($records, $blocked)) {
             return false;
         }
         foreach ($records as $key => $row) {
@@ -70,7 +70,7 @@ final class StaticAllocation
     }
 
     /** Only the pairs actually present must survive expansion. Never use this gate for shrinkage. */
-    public static function canExpand(array $state, ?array $pf, ?array $facts): bool
+    public static function canExpand(array $state, ?array $pf, ?array $facts, array $blocked): bool
     {
         if (!$facts || empty($pf['complete']) || empty($state['registerAnchors'])) {
             return false;
@@ -81,12 +81,12 @@ final class StaticAllocation
                 return false;
             }
         }
-        return self::reloadable($state, $pf['live'], $facts);
+        return self::reloadable($state, $pf['live'], $facts, $blocked);
     }
 
     /** Reserve neither persisted quota nor PF here. Never break conflicts by request order. */
     public static function plan(
-        array $state, ?array $facts, ?array $pf, int $now,
+        array $state, ?array $facts, ?array $pf, int $now, StaticSharing $sharing,
         array $new = [], ?array $prior = null, array $restore = [], array $early = []
     ): array
     {
@@ -101,13 +101,12 @@ final class StaticAllocation
         }
         $prior ??= $state['records'];
         if ($new) {
-            $denied += StaticSharing::arbitrate($state, $prior, array_diff_key($new, $denied), $uncertain);
+            $denied += $sharing->arbitrate($prior, array_diff_key($new, $denied), $uncertain);
         }
         // Remote admissions still respect the prior owners. An existing
         // waiter competes on the state after verified withdrawals.
-        $blocked = StaticSharing::blocked($state);
-        $restoreBlocked = $restore && $prior !== $state['records']
-            ? StaticSharing::blocked(['records' => $prior] + $state) : $blocked;
+        $blocked = $sharing->blocked($state['records']);
+        $restoreBlocked = $restore && $prior !== $state['records'] ? $sharing->blocked($prior) : $blocked;
         $usage = self::usage($state['records']);
         $room = max(0, $state['maxMappings'] - $usage['mappings']);
         $candidates = array_diff_key($new, $denied);
@@ -149,7 +148,7 @@ final class StaticAllocation
             $wait[$id] = 'CapacityExceeded';
         }
         // A declaration waiting for capacity needs no PF change. Only gate actual attempts.
-        if ($open && !self::canExpand($state, $pf, $facts)) {
+        if ($open && !self::canExpand($state, $pf, $facts, $blocked)) {
             foreach ($open as $id => $_) {
                 if (isset($new[$id]) || isset($restore[$id])) {
                     $denied[$id] = 'EvidenceIncomplete';

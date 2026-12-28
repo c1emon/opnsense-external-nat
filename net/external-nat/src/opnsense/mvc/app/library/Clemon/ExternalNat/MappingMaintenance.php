@@ -168,7 +168,7 @@ final class MappingMaintenance
         if (!$pf['complete']) {
             throw new \DomainException('Incomplete rules');
         }
-        $blocked = StaticSharing::blocked($run->state);
+        $blocked = DeviceCapabilities::sharing($run->state)->blocked($run->state['records']);
         foreach ($pf['reports'] as $key => $report) {
             $row = $run->state['records'][$key];
             if ($report['conflict'] === 'Unknown' || ($report['runtime']['rules']

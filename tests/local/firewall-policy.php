@@ -64,7 +64,7 @@ foreach (['Up' => null, 'Down' => 'LinkDown', 'Unknown' => 'EvidenceIncomplete']
 $translated = (array)example('ipv6-mode-switch')[1]->response->body->mappings[0]->mapping;
 $sameIngress = ['externalAddress' => $vip, 'externalPort' => 443, 'targetAddress' => 'fd92::3'] + $translated;
 foreach ([$translated, $sameIngress] as $before) {
-    $plan = StaticAllocation::plan($store->mappings(), $facts, null, time(),
+    $plan = StaticAllocation::plan($store->mappings(), $facts, null, time(), new StaticSharing(),
         ['@new' => $entry], ['@prior' => ['entry' => $before]]);
     verify($plan['denied'] === ['@new' => 'EntryConflict']);
 }

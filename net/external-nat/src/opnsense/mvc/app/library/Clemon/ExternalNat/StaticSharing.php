@@ -8,6 +8,17 @@ use InvalidArgumentException;
 final class StaticSharing
 {
     private const MODES = ['Addresses', 'Ports', 'Combined'];
+    private readonly array $settings;
+
+    /** Only effective profiles from device discovery can grant sharing. */
+    public function __construct(array $profiles = [])
+    {
+        $settings = [];
+        foreach ($profiles as $profile) {
+            $settings[self::key($profile)] = $profile['multipleExternalEntries'];
+        }
+        $this->settings = $settings;
+    }
 
     public static function key(array $entry): string
     {
@@ -89,31 +100,11 @@ final class StaticSharing
         return in_array('Combined', $modes, true) ? self::MODES : $modes;
     }
 
-    private static function settings(array $state, ?array $build = null): array
-    {
-        if (empty($state['sharing']) || !VerifiedBuild::PROFILES || !empty($state['policyUnreadable'])) {
-            return [];
-        }
-        try {
-            $build ??= DeviceCapabilities::build();
-        } catch (\Throwable) {
-            // Unreadable metadata cannot grant sharing or prevent a verified withdrawal.
-            return [];
-        }
-        $settings = [];
-        foreach (DeviceCapabilities::profiles($build, $state['registerAnchors'],
-            StaticProfile::combinations($state['rules']), $state['sharing']) as $profile) {
-            $settings[self::key($profile)] = $profile['multipleExternalEntries'];
-        }
-        return $settings;
-    }
-
     /** Evaluate all owners together, including inactive or unresolved declarations. */
-    public static function blocked(array $state, ?array $build = null): array
+    public function blocked(array $records): array
     {
-        $settings = self::settings($state, $build);
         $targets = $ingress = $blocked = [];
-        foreach ($state['records'] as $id => $row) {
+        foreach ($records as $id => $row) {
             [$outside, $inside] = MappingIdentity::reservations($row['entry']);
             if (isset($ingress[$outside])) {
                 $blocked[$id] = $blocked[$ingress[$outside]] = true;
@@ -122,7 +113,7 @@ final class StaticSharing
             $targets[$inside][$id] = $row['entry'];
         }
         foreach ($targets as $group) {
-            if (!self::permits($group, $settings)) {
+            if (!self::permits($group, $this->settings)) {
                 $blocked += array_fill_keys(array_keys($group), true);
             }
         }
@@ -130,9 +121,8 @@ final class StaticSharing
     }
 
     /** Prior reservations win. Evaluate simultaneous new contenders before either quota. */
-    public static function arbitrate(array $state, array $prior, array $new, array $uncertain): array
+    public function arbitrate(array $prior, array $new, array $uncertain): array
     {
-        $settings = self::settings($state);
         $occupied = $owners = $ingress = $targets = $denied = [];
         foreach ($prior as $id => $row) {
             [$outside, $inside] = MappingIdentity::reservations($row['entry']);
@@ -141,7 +131,7 @@ final class StaticSharing
         }
         foreach ($new as $id => $entry) {
             [$outside, $inside] = MappingIdentity::reservations($entry);
-            if (isset($occupied[$outside]) || !self::permits(($owners[$inside] ?? []) + [$id => $entry], $settings)) {
+            if (isset($occupied[$outside]) || !self::permits(($owners[$inside] ?? []) + [$id => $entry], $this->settings)) {
                 $denied[$id] = 'EntryConflict';
                 continue;
             }
@@ -155,7 +145,7 @@ final class StaticSharing
             foreach ($group as $entry) {
                 $unique[MappingIdentity::reservations($entry)[0]] = $entry;
             }
-            if (self::permits(($owners[$key] ?? []) + $unique, $settings)) {
+            if (self::permits(($owners[$key] ?? []) + $unique, $this->settings)) {
                 unset($targets[$key]);
             }
         }

@@ -67,7 +67,8 @@ InterfaceFacts::$addresses6 = ['fd40::2'];
 $ready = $store->mappings();
 ksort($ready['records']);
 $pf = StaticAnchor::read($ready['records']);
-$projection = MappingView::project($ready, $pf, InterfaceFacts::current('wan'), RuntimeReader::localAddresses(), [], false, time());
+$sharing = new StaticSharing();
+$projection = MappingView::project($ready, $pf, InterfaceFacts::current('wan'), RuntimeReader::localAddresses(), [], false, time(), $sharing);
 verify($projection['mappings'][0]['endpoints'][0]['runtime']['result'] === 'Match');
 foreach (array_slice($projection['mappings'], 2) as $waiting) {
     verify($waiting['phase'] === 'Paused' && !$waiting['reasons'] && !isset($waiting['waiting']));
@@ -75,8 +76,8 @@ foreach (array_slice($projection['mappings'], 2) as $waiting) {
 $delayed = $ready;
 $delayed['records']['@m6-tcp']['retry'] = ['due' => 120, 'failures' => 1];
 $facts = InterfaceFacts::current('wan') + ['local' => RuntimeReader::localAddresses(), 'nat' => $pf['nat']];
-verify(!isset(StaticAllocation::plan($delayed, $facts, $pf, 119)['open']['@m6-tcp']));
-verify(isset(StaticAllocation::plan($delayed, $facts, $pf, 120)['open']['@m6-tcp']));
+verify(!isset(StaticAllocation::plan($delayed, $facts, $pf, 119, $sharing)['open']['@m6-tcp']));
+verify(isset(StaticAllocation::plan($delayed, $facts, $pf, 120, $sharing)['open']['@m6-tcp']));
 $again()->execute('rebind', (object)[]);
 $resumed = $live(4);
 verify(array_intersect_key($resumed, $v4) === $v4);

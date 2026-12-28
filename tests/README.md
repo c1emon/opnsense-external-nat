@@ -18,9 +18,11 @@ docker run --rm --pull=never --network none --read-only --tmpfs /tmp:rw,nosuid,n
 
 ## M4A.4 本地范围
 
-脚本共 58 次运行。[共用契约](local/multiple-entries-contract.php)和[批次仲裁](local/sharing-batch.php)使用逻辑额度 4、实际额度 3 的离线样例。[能力开关](local/sharing-policy.php)、[存储升级](local/record-v9.php)、[失去资格与恢复](local/sharing-cycle.php)和[PF 标签核对](local/sharing-pf.php)覆盖独立撤销和失败时保留责任。
+脚本共 59 次运行。[共用契约](local/multiple-entries-contract.php)和[批次仲裁](local/sharing-batch.php)使用逻辑额度 4、实际额度 3 的离线样例。[能力开关](local/sharing-policy.php)、[存储升级](local/record-v9.php)、[失去资格与恢复](local/sharing-cycle.php)和[PF 标签核对](local/sharing-pf.php)覆盖独立撤销和失败时保留责任。
 
 [平台资格](local/sharing-qualification.php)在测试进程内模拟版本变化、构建不匹配和版本不可读。使用连续两轮 `inspectCycle` 验证空 PF 下仅修复独立入口，使用 `dispatch` 验证删除核清后的等待排序及回执后重算。共享与跨仓测试通过[模拟构建](support/sharing.php)注入资格，能力响应和开放判断都使用插件的版本核对逻辑。
+
+[资格采集时序](local/sharing-sample.php)让版本在首次核对后变得不可读。两个等待项和一个新增项共享同一目标，核对单轮分配与视图的一致性、下一轮资格失效、接纳及重绑前复核，以及接纳后写入 PF 前失去资格时的清理。
 
 [跨仓回归](../../external-nat-controller/docs/m4a4.md#4g-逐项状态与本地联合验证)由 Controller 单独运行，不计入上述次数。它使用逻辑额度 3、实际额度 2 和 [multiple 模式](support/dual-wire.php)，让同一申请的四项操作同时出现已开放、等待和拒绝。模拟资格不会授予真实候选版。
 

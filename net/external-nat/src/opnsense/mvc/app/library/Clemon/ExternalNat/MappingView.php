@@ -6,11 +6,11 @@ namespace Clemon\ExternalNat;
 final class MappingView
 {
     public static function project(
-        array $state, ?array $pf, ?array $facts, ?array $local, array $pending, bool $disabling, int $now
+        array $state, ?array $pf, ?array $facts, ?array $local, array $pending, bool $disabling, int $now, StaticSharing $sharing
     ): array {
         $blocked = false;
         $evidence = $facts && $local !== null && isset($pf['nat']) ? $facts + ['local' => $local, 'nat' => $pf['nat']] : null;
-        $plan = StaticAllocation::plan($state, $evidence, $pf, $now);
+        $plan = StaticAllocation::plan($state, $evidence, $pf, $now, $sharing);
         $sharingBlocked = (bool)$plan['blocked'];
         $runtimeKnown = !$pending && !$disabling;
         $mappings = [];

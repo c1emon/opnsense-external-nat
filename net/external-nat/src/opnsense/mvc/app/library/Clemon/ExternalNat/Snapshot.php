@@ -13,7 +13,7 @@ final class Snapshot
         ]);
         $combinations = StaticProfile::combinations($state['rules']);
         $build = DeviceCapabilities::build();
-        $sharingKnown = !StaticSharing::blocked($state, $build);
+        $sharingKnown = !DeviceCapabilities::sharing($state, $build)->blocked($state['records']);
         $data = [
             'revision' => $state['revision'], 'maxMappings' => $state['maxMappings'],
             'maxEndpoints' => $state['maxEndpoints'], 'registerAnchors' => $state['registerAnchors'],

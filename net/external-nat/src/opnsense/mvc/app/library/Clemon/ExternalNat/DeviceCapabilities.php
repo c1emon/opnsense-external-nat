@@ -35,4 +35,20 @@ final class DeviceCapabilities
             $enabled, VerifiedBuild::COMBINATIONS, $sharing, VerifiedBuild::PROFILES
         );
     }
+
+    /** Capture once per decision. A snapshot that already read the build must reuse it. */
+    public static function sharing(array $state, ?array $build = null): StaticSharing
+    {
+        if (empty($state['sharing']) || !VerifiedBuild::PROFILES || !empty($state['policyUnreadable'])) {
+            return new StaticSharing();
+        }
+        try {
+            $build ??= self::build();
+        } catch (\Throwable) {
+            // Unreadable metadata cannot grant sharing or prevent a verified withdrawal.
+            return new StaticSharing();
+        }
+        return new StaticSharing(self::profiles($build, $state['registerAnchors'],
+            StaticProfile::combinations($state['rules']), $state['sharing']));
+    }
 }

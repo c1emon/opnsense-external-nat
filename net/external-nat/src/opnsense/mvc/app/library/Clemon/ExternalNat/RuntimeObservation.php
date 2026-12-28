@@ -89,7 +89,8 @@ final class RuntimeObservation
             IncidentRecorder::rememberOrphans($run, $pf);
         }
         $pending = $run->unshared + StateStore::markers($run->lock);
-        $projection = MappingView::project($run->state, $pf, $facts, $local, $pending, $run->store->disabling(), time());
+        $sharing = DeviceCapabilities::sharing($run->state);
+        $projection = MappingView::project($run->state, $pf, $facts, $local, $pending, $run->store->disabling(), time(), $sharing);
         $run->blocked = $run->blocked || $projection['blocked'];
         $runtimeKnown = $projection['runtimeKnown'];
         $mappings = $projection['mappings'];

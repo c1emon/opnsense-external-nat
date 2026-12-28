@@ -22,6 +22,8 @@ final class SimulatedBuild
     public static string $plugin = VerifiedBuild::FULL_VERSION;
     public static string $architecture = 'amd64';
     public static bool $readable = true;
+    public static int $samples = 0;
+    public static int $readableThrough = PHP_INT_MAX;
 }
 
 function file_get_contents(string $filename, ...$args): string|false
@@ -30,6 +32,9 @@ function file_get_contents(string $filename, ...$args): string|false
         return \file_get_contents($filename, ...$args);
     }
     $core = basename($filename) === 'core';
+    if ($core && ++SimulatedBuild::$samples > SimulatedBuild::$readableThrough) {
+        return false;
+    }
     return !SimulatedBuild::$readable ? false : json_encode([
         'product_version' => $core ? SimulatedBuild::$platform : SimulatedBuild::$plugin,
         'product_id' => $core ? 'opnsense' : 'os-external-nat', 'product_arch' => SimulatedBuild::$architecture,
