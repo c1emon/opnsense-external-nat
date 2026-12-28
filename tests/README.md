@@ -16,6 +16,12 @@ docker run --rm --pull=never --network none --read-only --tmpfs /tmp:rw,nosuid,n
 
 [v7 历史声明](local/record-v7.php)模拟当前支持集不再接纳 UDP、原授权配置仍可解析的情形。重读后核对旧标签，单独撤销 UDP，保留同端口 TCP，并拒绝重新创建 UDP。[模式校验](local/profile.php)分别检查静态 DNAT 异址和 Direct 同址同端口。Dynamic 仍不支持写入。
 
+## M4A.4 本地范围
+
+脚本共 57 次运行。[共用契约](local/multiple-entries-contract.php)和[批次仲裁](local/sharing-batch.php)使用逻辑额度 4、实际额度 3 的离线样例。[能力开关](local/sharing-policy.php)、[存储升级](local/record-v9.php)、[失去资格与恢复](local/sharing-cycle.php)和[PF 标签核对](local/sharing-pf.php)覆盖独立撤销和失败时保留责任。
+
+[跨仓回归](../../external-nat-controller/docs/m4a4.md#4g-逐项状态与本地联合验证)由 Controller 单独运行，不计入上述次数。它使用逻辑额度 3、实际额度 2 和 [multiple 模式](support/dual-wire.php)，让同一申请的四项操作同时出现已开放、等待和拒绝。模拟资格不会授予真实候选版。
+
 ## M4A.3 本地范围
 
 本地脚本包含 51 次运行。[契约](local/ipv6-firewall.php)、[授权与持久化](local/firewall-policy.php)、[PF 规则与接口状态](local/firewall-pf.php)和[偏差、撤回与恢复](local/firewall-incident.php)覆盖六种单入口组合涉及的路径。候选盘和最终盘的设备步骤见[原生联测](../docs/m4a3-device.md)。另由 Controller 通过 [PHP 标准输入输出适配器](support/dual-wire.php)执行[模式切换回归](../docs/m4a3.md)。下节保留 M4A.2 的历史范围。

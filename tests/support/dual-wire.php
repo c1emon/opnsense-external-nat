@@ -1,12 +1,13 @@
 <?php
 namespace Clemon\ExternalNat;
 
-// Test-only stdio peer for the Controller's TestDualStackPHP. No guest, HTTP
+// Test-only stdio peer for the Controller's local PHP tests. No guest, HTTP
 // server, configd or real PF. Each process owns an ephemeral SQLite database.
 if (PHP_SAPI !== 'cli' || is_dir('/usr/local/opnsense') || getenv('ENAT_DISPOSABLE_LAB')) {
     exit(2);
 }
-require __DIR__ . '/simulation.php';
+$multiple = ($argv[1] ?? '') === 'multiple';
+require __DIR__ . ($multiple ? '/sharing.php' : '/simulation.php');
 
 // Allow Snapshot::local to read simulated package metadata without installing it.
 function file_get_contents(string $filename, ...$args): string|false
@@ -31,7 +32,14 @@ if (($argv[1] ?? '') === 'firewall') {
     $rules[] = ['name' => 'direct6', 'families' => ['IPv6'], 'modes' => ['Firewall'], 'addressTypes' => ['Direct'],
         'addressCategories' => ['GlobalUnicast'], 'externalCIDRs' => $vip, 'targetCIDRs' => $vip] + $ports + rule();
 }
-configure($store, $service, ['maxMappings' => 4, 'maxEndpoints' => 4, 'rules' => $rules]);
+if ($multiple) {
+    InterfaceFacts::$addresses[] = '10.40.0.3';
+    $rule = ['externalPorts' => ['56301-56302'], 'targetPorts' => ['56301'], 'targetCIDRs' => ['10.92.0.40/32']] + rule();
+    configure($store, $service, ['maxMappings' => 3, 'maxEndpoints' => 2, 'rules' => [$rule],
+        'sharing' => [VerifiedSharing::PROFILES[0]]]);
+} else {
+    configure($store, $service, ['maxMappings' => 4, 'maxEndpoints' => 4, 'rules' => $rules]);
+}
 $service->inspectCycle();
 
 function query(StateStore $store, string $action, string $raw): array
@@ -46,7 +54,8 @@ function query(StateStore $store, string $action, string $raw): array
         verify($data['registerAnchors'] && $data['authorized'] && !$data['verifiedBuild']);
         return $header + ['platformVersion' => 'simulation', 'pluginVersion' => 'simulation',
             'permissions' => ['Read', 'Write'], 'compatibility' => 'Full',
-            'profiles' => StaticProfile::profiles($data['combinations'], StaticProfile::COMBINATIONS)];
+            'profiles' => StaticProfile::profiles($data['combinations'], StaticProfile::COMBINATIONS,
+                $data['sharing'], VerifiedSharing::PROFILES)];
     }
     if ($action === 'interfaces') {
         $snapshot = InterfaceQuery::discover($store->mappings(), InterfaceFacts::current(...));
@@ -81,10 +90,14 @@ while (($line = fgets(STDIN)) !== false) {
         reply(query($store, $action, $raw));
         continue;
     }
-    $send = static function (array $body) use ($store, $fixture) {
+    $send = static function (array $body) use ($store, $fixture, $multiple) {
         if ($fixture !== null) {
             // The request lock has been released. The reply still describes the current revision.
             verify($store->locked($store->snapshot(...))['revision'] === $body['revision']);
+        }
+        if ($multiple && isset($body['results'])) {
+            // Exercise mappingId correlation independently of the request order.
+            $body['results'] = array_reverse($body['results']);
         }
         reply($body);
         if ($fixture === 'failAfterReply') {

@@ -1,6 +1,8 @@
 # External NAT for OPNsense
 
-**当前进度**　[0.9.0 最终实验包](docs/m4a3-device.md)通过隔离来宾与正式 LB v0.4.0 联测。限定 OPNsense 26.7 CE amd64，按本地授权公布四项静态单入口 DNAT 和两项 [IPv6 Firewall 直连](docs/m4a3.md)。同版候选报告 `Unsupported`，profiles 为空。仅用于实验。
+**当前进度**　[0.10.0 候选版](docs/m4a4.md)已实现静态 DNAT 多地址、多端口、双额度和按入口独立撤销。共享默认关闭。候选版报告 `Unsupported`，`profiles` 为空，本地配置不能授予设备资格。4h 固定设备验证和 4i 正式 LB 联测尚未执行。
+
+**已验证的 IPv6 直连基线**　[0.9.0 最终实验包](docs/m4a3-device.md)通过隔离来宾与正式 LB v0.4.0 联测。限定 OPNsense 26.7 CE amd64，按本地授权公布四项静态单入口 DNAT 和两项 [IPv6 Firewall 直连](docs/m4a3.md)。同版候选报告 `Unsupported`，profiles 为空。仅用于实验。
 
 **已验证的双栈基线**　P5 的 [0.8.1 最终实验包](docs/m4a2-device.md)在 OPNsense 26.7 CE amd64 隔离来宾报告 `Full`，按本地授权公布 IPv4、IPv6 各自的静态 TCP、UDP 单入口 DNAT。相同版本的候选包为 `Unsupported`，profiles 为空。见[地址资格与恢复](docs/design.md#p5-双栈静态入口)。
 
@@ -16,7 +18,7 @@
 
 - [本地授权规则和双额度](docs/requirements.md#p2-本地授权规则)说明如何授权、判断冲突、撤权和保留声明。
 - [JSON 配置与管理命令](docs/design.md#p2-本地-json-配置)说明如何选择一个入口接口、整体提交配置、查看状态和重试撤销。下述旧实验命令只对应各自版本。
-- [静态接口核实](docs/design.md#p2-静态接口核实)覆盖主地址、附加地址和 DHCP 获取的 IPv4。Static 始终绑定指定 IP，不设稳定期。每个内部端点仅允许一个入口。
+- [静态接口核实](docs/design.md#p2-静态接口核实)覆盖主地址、附加地址和 DHCP 获取的 IPv4。Static 始终绑定指定 IP，不设稳定期。P2 每个内部端点只允许一个入口。P5 的[共享配置与收缩步骤](docs/m4a4.md#4d-共享配置与资格)另列。
 - [协议与联调边界](docs/api.md#兼容等级与退避)区分设备探针、Controller 接入和联合验收。
 
 ## P1 实验记录
