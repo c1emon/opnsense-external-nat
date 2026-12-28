@@ -1,0 +1,39 @@
+#!/usr/bin/perl
+# Only the disposable lab-host serial console. Filter every response before output.
+use strict;
+use warnings;
+use IO::Socket::UNIX;
+use Fcntl qw(:flock);
+my %check = (
+    rules => ['pfctl -a external-nat -Psn && pfctl -a external-nat -Psr', qr/^(?:rdr |pass )/],
+    empty => ['php /usr/local/opnsense/scripts/external-nat/admin.php inspect-anchors', qr/^\{"emptyVerified":/],
+    receipts => ['cat /tmp/m4a3.receipts', qr/^(?:TCP|UDP)[46] [ -~]{15}$/],
+);
+die "expected rules, empty or receipts\n" unless @ARGV == 1 && exists $check{$ARGV[0]};
+my ($cmd, $valid) = @{$check{$ARGV[0]}};
+alarm 20;
+chdir '/srv/lab/m4a3-gw' or die;
+open my $lock, '>>', 'console.lock' or die;
+flock($lock, LOCK_EX) or die;
+my $fd = IO::Socket::UNIX->new(Peer => 'console') or die "console unavailable\n";
+my $token = "__pf_$$";
+print $fd "echo $token; ( $cmd ); echo $token\_\$?\r";
+my @lines;
+my $capture = 0;
+while (<$fd>) {
+    s/\r//g;
+    if (/^\Q$token\E$/) {
+        $capture = 1;
+        next;
+    }
+    next unless $capture;
+    if (/^\Q$token\E_(\d+)$/) {
+        exit $1 if $1;
+        print @lines;
+        exit 0;
+    }
+    chomp;
+    die "unexpected console response\n" unless /$valid/;
+    push @lines, "$_\n";
+}
+exit 2;
