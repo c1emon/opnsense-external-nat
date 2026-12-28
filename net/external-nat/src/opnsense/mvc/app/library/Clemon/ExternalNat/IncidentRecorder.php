@@ -104,7 +104,7 @@ final class IncidentRecorder
             throw new RuntimeException('Unconfirmed incident during cleanup');
         }
         try {
-            $run->persist();
+            $run->persist(cleanupOnly: true);
         } catch (Throwable) {
             MappingRecovery::markStops($run, $changes);
         }

@@ -1,6 +1,6 @@
 <section class="page-content-main">
     <h2>{{ lang._('External NAT settings') }}</h2>
-    <p class="alert alert-info">{{ lang._('Isolated 0.9.0 lab build for OPNsense 26.7 CE amd64. Firewall grants use the target IPv6 CIDR and both port checks. External CIDRs do not restrict direct access.') }}</p>
+    <p class="alert alert-info">{{ lang._('Isolated 0.10.0 candidate. Compatibility is Unsupported. No profiles are advertised. Firewall grants use the target IPv6 CIDR and both port checks. External CIDRs do not restrict direct access.') }}</p>
     <table class="table table-striped">
         <tbody>
             <tr><th>{{ lang._('Configuration revision') }}</th><td id="enat-revision">—</td></tr>

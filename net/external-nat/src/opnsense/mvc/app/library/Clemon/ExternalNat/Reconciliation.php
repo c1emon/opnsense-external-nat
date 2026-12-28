@@ -11,7 +11,7 @@ final class Reconciliation
         $before = $run->state['records'];
         $run->state['records'] = array_filter($before, static fn($row) => $row['phase'] !== 'Deleting');
         if ($before !== $run->state['records']) {
-            $run->saveDeclaration();
+            $run->saveDeclaration(cleanupOnly: true);
         }
         $risks = $run->risks();
         if (!$risks) {

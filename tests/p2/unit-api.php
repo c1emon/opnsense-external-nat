@@ -44,7 +44,7 @@ $lib = "$root/library/Clemon/ExternalNat";
 classes($lib);
 require "$root/controllers/Clemon/ExternalNat/Api/V1Controller.php";
 $api = new Api\V1Controller();
-$snapshot = ['emergencyDisabled' => false, 'retiring' => false, 'disabling' => false, 'saveFailed' => false,
+$snapshot = ['emergencyDisabled' => false, 'retiring' => false, 'disabling' => false, 'saveFailed' => false, 'sharing' => [],
     'policyUnreadable' => false, 'pending' => false, 'runtimeKnown' => true, 'incidents' => [],
     'inspection' => ['ready' => true], 'revision' => '3', 'interface' => 'lan', 'authorized' => true, 'combinations' => ['IPv4/DNAT/TCP/Static'], 'registerAnchors' => true,
     'usage' => ['mappings' => 2, 'endpoints' => 1], 'maxMappings' => 0, 'maxEndpoints' => 0, 'pluginVersion' => 'lab', 'platformVersion' => 'lab'];
@@ -54,12 +54,15 @@ verify($api->statusAction()['usage'] === $snapshot['usage']);
 verify($caps['compatibility'] === 'Unsupported' && $caps['permissions'] === ['Read', 'Write']
     && $caps['profiles'] === []);
 Backend::$data['external-nat snapshot'] = [
-    'pluginVersion' => '0.9.0', 'platformVersion' => '26.7', 'verifiedBuild' => true,
+    'pluginVersion' => '0.10.0', 'platformVersion' => '26.7', 'verifiedBuild' => true,
 ] + $snapshot;
 $caps = $api->capabilitiesAction();
-verify($caps['compatibility'] === 'Full' && $caps['profiles'] === [
-    ['family' => 'IPv4', 'mode' => 'DNAT', 'protocol' => 'TCP', 'addressType' => 'Static', 'multipleExternalEntries' => []],
-]);
+verify($caps['compatibility'] === 'Unsupported' && !$caps['profiles']);
+foreach ([null, (object)[], [['multipleExternalEntries' => ['Other']]]] as $broken) {
+    Backend::$data['external-nat snapshot']['sharing'] = $broken;
+    verify(Snapshot::fetch() === null);
+}
+Backend::$data['external-nat snapshot']['sharing'] = [];
 Backend::$data['external-nat snapshot']['authorized'] = false;
 Backend::$data['external-nat snapshot']['combinations'] = [];
 verify(!$api->capabilitiesAction()['profiles']);

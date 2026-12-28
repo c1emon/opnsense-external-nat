@@ -9,6 +9,7 @@ use SQLite3;
 final class StateStore
 {
     public readonly RuntimeHint $hint;
+    private const SHARING = 'CREATE TABLE sharing (id INTEGER PRIMARY KEY CHECK (id = 1), profiles TEXT NOT NULL) STRICT';
     private const TABLES = [
         'gateway' => 'CREATE TABLE gateway (
             id INTEGER PRIMARY KEY CHECK (id = 1),
@@ -141,7 +142,7 @@ final class StateStore
                 $db->exec("INSERT INTO gateway VALUES (1, 0, 'wan', 0, 0, 0)");
                 $db->exec("INSERT INTO authorization VALUES (1, '[]')");
                 $db->exec("INSERT INTO protection VALUES (1, '[]', NULL, NULL, 0, 0, '[]')");
-                $db->exec('PRAGMA user_version = 8');
+                self::installSharing($db);
                 $db->exec('COMMIT');
             } finally {
                 $db->close();
@@ -153,13 +154,20 @@ final class StateStore
 
     public static function configuration(array $state): array
     {
-        return array_intersect_key($state, array_flip(['revision', 'interface', 'maxMappings', 'maxEndpoints', 'rules']));
+        return array_intersect_key($state, array_flip(['revision', 'interface', 'maxMappings', 'maxEndpoints', 'rules', 'sharing']));
+    }
+
+    private static function installSharing(SQLite3 $db): void
+    {
+        $db->exec(self::SHARING);
+        $db->exec("INSERT INTO sharing VALUES (1, '[]')");
+        $db->exec('PRAGMA user_version = 9');
     }
 
     private function readGateway(SQLite3 $db, bool $cleanup = false, ?int &$format = null): array
     {
         $format = $db->querySingle('PRAGMA user_version');
-        if (!in_array($format, [7, 8], true) || $db->querySingle('PRAGMA quick_check(1)') !== 'ok') {
+        if (!in_array($format, [7, 8, 9], true) || $db->querySingle('PRAGMA quick_check(1)') !== 'ok') {
             throw new RuntimeException('Invalid state database');
         }
         foreach (self::TABLES as $name => $ddl) {
@@ -169,9 +177,13 @@ final class StateStore
         }
         $row = $db->querySingle('SELECT * FROM gateway WHERE id=1', true);
         $rules = $db->querySingle('SELECT rules FROM authorization WHERE id=1');
+        if ($db->querySingle("SELECT sql FROM sqlite_schema WHERE name='sharing'") !== ($format === 9 ? self::SHARING : null)) {
+            throw new RuntimeException('Unexpected sharing schema');
+        }
+        $sharing = $format === 9 ? $db->querySingle('SELECT profiles FROM sharing WHERE id=1') : '[]';
         if (!$row || !in_array($row['register_anchors'], [0, 1], true)
             || ($row['revision'] === 0 && ($row['register_anchors'] || $row['interface'] !== 'wan'
-                || $row['max_mappings'] || $row['max_endpoints'] || $rules !== '[]'))) {
+                || $row['max_mappings'] || $row['max_endpoints'] || $rules !== '[]' || $sharing !== '[]'))) {
             throw new RuntimeException('Invalid gateway record');
         }
         $config = [
@@ -179,7 +191,8 @@ final class StateStore
             'maxMappings' => $row['max_mappings'], 'maxEndpoints' => $row['max_endpoints'],
         ];
         try {
-            $config['rules'] = json_decode((string)$rules, false, 10, JSON_THROW_ON_ERROR);
+            $config['rules'] = MappingRequest::decodeList((string)$rules);
+            $config['sharing'] = MappingRequest::decodeList((string)$sharing);
             $config = StaticPolicy::decoded($config);
             if ($format === 7) {
                 foreach ($config['rules'] as $rule) {
@@ -193,7 +206,7 @@ final class StateStore
                 throw $error;
             }
             // A broken policy must never be overwritten, grant admission or prevent a verified shrink.
-            $config['rules'] = [];
+            $config['rules'] = $config['sharing'] = [];
             $config = StaticPolicy::config($config) + ['policyUnreadable' => true];
         }
         $protection = $db->querySingle('SELECT * FROM protection WHERE id=1', true);
@@ -313,7 +326,7 @@ final class StateStore
             return [
                 'revision' => $gateway['revision'], 'maxMappings' => $gateway['maxMappings'],
                 'maxEndpoints' => $gateway['maxEndpoints'], 'registerAnchors' => $gateway['registerAnchors'],
-                'interface' => $gateway['interface'],
+                'interface' => $gateway['interface'], 'sharing' => $gateway['sharing'],
                 'authorized' => StaticProfile::authorized($gateway['rules']),
             ];
         } finally {
@@ -363,26 +376,27 @@ final class StateStore
     }
 
     /** Called under the operation lock. Keep PF outside this transaction. */
-    public function saveMappings(array $state, ?string $resolved = null): array
+    public function saveMappings(array $state, ?string $resolved = null, bool $cleanupOnly = false): array
     {
         $db = $this->open(SQLITE3_OPEN_READWRITE);
         try {
             $db->exec('BEGIN IMMEDIATE');
             $cleanup = !empty($state['policyUnreadable']);
             $current = $this->readGateway($db, $cleanup, $format);
-            if ($cleanup && (empty($current['policyUnreadable']) || $state['rules'])) {
+            if (!isset($state['sharing']) || ($cleanup && empty($current['policyUnreadable']))
+                || (($cleanup || $cleanupOnly) && self::configuration($current) !== self::configuration($state))) {
                 throw new RuntimeException('Policy changed');
             }
             if ($current['revision'] !== $state['revision'] || (int)$state['revision'] === PHP_INT_MAX) {
                 throw new RuntimeException('Stale state');
             }
-            // Validate under the old format before the first write. Never reinterpret a
-            // broken v7 policy as a valid v8 grant during a cleanup-only transaction.
-            if ($format === 7) {
+            // Validate ownership under the original format before migrating. A pure
+            // withdrawal must work without installing a new policy or rewriting grants.
+            if ($format < 9) {
                 self::readRecords($db, $current, $format);
-                if (!$cleanup) {
-                    $db->exec('PRAGMA user_version = 8');
-                    $format = 8;
+                if (!$cleanup && !$cleanupOnly) {
+                    self::installSharing($db);
+                    $format = 9;
                 }
             }
             $state['revision'] = (string)((int)$state['revision'] + 1);
@@ -393,9 +407,12 @@ final class StateStore
             $stmt->bindValue(3, $state['maxEndpoints'], SQLITE3_INTEGER);
             $stmt->bindValue(4, (int)$state['registerAnchors'], SQLITE3_INTEGER);
             $stmt->execute()->finalize();
-            if (!$cleanup) {
+            if (!$cleanup && !$cleanupOnly) {
                 $stmt = $db->prepare('UPDATE authorization SET rules=?');
                 $stmt->bindValue(1, json_encode($state['rules'], JSON_THROW_ON_ERROR), SQLITE3_TEXT);
+                $stmt->execute()->finalize();
+                $stmt = $db->prepare('UPDATE sharing SET profiles=?');
+                $stmt->bindValue(1, json_encode($state['sharing'], JSON_THROW_ON_ERROR), SQLITE3_TEXT);
                 $stmt->execute()->finalize();
             }
             if ($current['retiring'] && !$state['retiring']) {
@@ -460,7 +477,7 @@ final class StateStore
                     $restriction = ['rollbackId' => bin2hex(random_bytes(16)), 'audit' => $signal];
                     syslog(LOG_CRIT, 'External NAT detected configuration restore. Isolate and review gateway.');
                     try {
-                        $state = $this->saveMappings(array_replace($state, $restriction));
+                        $state = $this->saveMappings(array_replace($state, $restriction), cleanupOnly: true);
                     } catch (\Throwable $error) {
                         $raw = json_encode(['rollback' => $restriction], JSON_THROW_ON_ERROR);
                         if (!rewind($lock) || fwrite($lock, $raw) !== strlen($raw) || !fflush($lock)) {

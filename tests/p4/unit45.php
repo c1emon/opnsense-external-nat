@@ -55,11 +55,12 @@ foreach ([['platformVersion' => '26.7.1'], ['pluginVersion' => '0.6.6'], ['plugi
 }
 $products['external-nat']['product_version'] = '0.9.0';
 $lab = Snapshot::capabilities(Snapshot::local($store));
-verifyLab45Build($lab, lab45ExpectedBuild(['--full=0.9.0']));
-verify($lab['profiles'] === [
-    ['family' => 'IPv4', 'mode' => 'DNAT', 'protocol' => 'TCP', 'addressType' => 'Static', 'multipleExternalEntries' => []],
-]);
-rejects(fn() => verifyLab45Build($lab, lab45ExpectedBuild(['--candidate=0.9.0'])));
+verifyLab45Build($lab, lab45ExpectedBuild(['--candidate=0.9.0']));
+verify(!$lab['profiles']);
+rejects(fn() => verifyLab45Build($lab, lab45ExpectedBuild(['--full=0.9.0'])));
+$products['external-nat']['product_version'] = '0.10.0';
+$lab = Snapshot::capabilities(Snapshot::local($store));
+verify($lab['compatibility'] === 'Unsupported' && !$lab['profiles']);
 foreach (['core' => 'product_id', 'external-nat' => 'product_arch'] as $product => $field) {
     $original = $products[$product][$field];
     $products[$product][$field] = 'unexpected';

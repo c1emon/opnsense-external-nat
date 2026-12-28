@@ -64,7 +64,7 @@ final class MappingMaintenance
         $row['phase'] = 'Deleting';
         $row['withdraw'] = true;
         $run->state['records'][$key] = $row;
-        $run->saveDeclaration();
+        $run->saveDeclaration(cleanupOnly: true);
         try {
             $pf = OperationFacts::samplePf($run, true);
             // Preserve the first finding even if a global reload races the next sample.
@@ -84,7 +84,7 @@ final class MappingMaintenance
                 MappingWithdrawal::withdraw($run, [$key => $row]);
             }
             unset($run->state['records'][$key]);
-            $run->saveDeclaration();
+            $run->saveDeclaration(cleanupOnly: true);
         } catch (Throwable) {
             $run->blockBatch();
             $run->store->promptInspection();
@@ -186,6 +186,7 @@ final class MappingMaintenance
 
     public static function configure(MappingOperation $run, array $config, bool $preview): array
     {
+        $config = StaticPolicy::config($config);
         $run->state = $run->store->mappings();
         if (!$preview) {
             MappingRecovery::handoff($run);
@@ -196,7 +197,8 @@ final class MappingMaintenance
         if ($run->state['records'] && $config['interface'] !== $run->state['interface']) {
             throw new \DomainException('Clear declarations before changing interface');
         }
-        $raised = $config['maxEndpoints'] > $run->state['maxEndpoints']
+        $raised = StaticSharing::checkChange($run->state, $config['sharing'])
+            || $config['maxEndpoints'] > $run->state['maxEndpoints']
             || $config['maxMappings'] > $run->state['maxMappings'];
         if ($run->state['rollbackId'] && ($raised || $config['interface'] !== $run->state['interface']
             || array_filter($config['rules'], fn($rule) => $rule['enabled'] && !in_array($rule, $run->state['rules'], true)))) {

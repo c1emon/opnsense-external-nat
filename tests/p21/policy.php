@@ -25,7 +25,7 @@ $store = new StateStore($dir, $dir . '.lock');
 $service = new MappingService($store);
 $store->initialize();
 $initial = StateStore::configuration($store->mappings());
-check($initial === ['revision' => '0', 'interface' => 'wan', 'maxMappings' => 0, 'maxEndpoints' => 0, 'rules' => []]);
+check($initial === ['revision' => '0', 'interface' => 'wan', 'maxMappings' => 0, 'maxEndpoints' => 0, 'rules' => [], 'sharing' => []]);
 $doc = $initial;
 $rule = ['name' => 'web', 'families' => ['IPv4'], 'protocols' => ['TCP'], 'modes' => ['DNAT'],
     'addressTypes' => ['Static'], 'externalPorts' => ['80', '8000-8999']];

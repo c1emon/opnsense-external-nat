@@ -24,9 +24,7 @@ verify(array_map(static fn($p) => implode('/', array_slice($p, 0, 4)), $all) ===
     'IPv4/DNAT/TCP/Static', 'IPv4/DNAT/UDP/Static', 'IPv6/DNAT/TCP/Static', 'IPv6/DNAT/UDP/Static',
     'IPv6/Firewall/TCP/Direct', 'IPv6/Firewall/UDP/Direct',
 ]);
-$full = Snapshot::capabilities($cap);
-verify($full['compatibility'] === 'Full' && $full['profiles'] === $all);
-foreach ([['verifiedBuild' => false], ['platformVersion' => '26.7.1'], ['pluginVersion' => '0.6.7'],
+foreach ([[], ['pluginVersion' => '0.10.0'], ['verifiedBuild' => false], ['platformVersion' => '26.7.1'], ['pluginVersion' => '0.6.7'],
     ['pluginVersion' => '0.7.0'], ['pluginVersion' => '0.7.1'], ['pluginVersion' => '0.8.0'],
     ['pluginVersion' => '0.8.1']] as $change) {
     $result = Snapshot::capabilities($change + $cap);

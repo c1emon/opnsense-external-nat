@@ -2,7 +2,7 @@
 
 namespace Clemon\ExternalNat;
 
-/** Single-entry profiles. A key always represents all four dimensions of one grant. */
+/** A key always represents all four dimensions of one grant. */
 final class StaticProfile
 {
     public const FAMILIES = ['IPv4', 'IPv6'];
@@ -67,12 +67,14 @@ final class StaticProfile
         return self::combinations($rules) !== [];
     }
 
-    public static function profiles(array $enabled, array $verified): array
+    public static function profiles(array $enabled, array $verified, array $sharing = [], array $verifiedSharing = []): array
     {
+        $allowed = StaticSharing::intersection($sharing, $verifiedSharing);
         $profiles = [];
         foreach (array_intersect(self::COMBINATIONS, $enabled, $verified) as $combination) {
             [$family, $mode, $protocol, $addressType] = explode('/', $combination);
-            $profiles[] = compact('family', 'mode', 'protocol', 'addressType') + ['multipleExternalEntries' => []];
+            $profiles[] = compact('family', 'mode', 'protocol', 'addressType')
+                + ['multipleExternalEntries' => $allowed[$combination] ?? []];
         }
         return $profiles;
     }

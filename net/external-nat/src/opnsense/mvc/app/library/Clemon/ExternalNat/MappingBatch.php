@@ -67,7 +67,7 @@ final class MappingBatch
                 }
             }
             if ($body->delete) {
-                $run->saveDeclaration((bool)$versions);
+                $run->saveDeclaration((bool)$versions, cleanupOnly: true);
                 $registered = true;
             }
             if ($run->followUp) {
@@ -78,7 +78,7 @@ final class MappingBatch
                 unset($run->state['records']['@' . $id]);
             }
             if ($versions) {
-                $run->saveDeclaration();
+                $run->saveDeclaration(cleanupOnly: true);
             }
         } catch (Throwable) {
             $run->blockBatch();

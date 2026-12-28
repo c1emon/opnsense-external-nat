@@ -162,18 +162,18 @@ final class MappingOperation
         }
     }
 
-    public function persist(): void
+    public function persist(bool $cleanupOnly = false): void
     {
-        $this->state = $this->store->saveMappings($this->state);
+        $this->state = $this->store->saveMappings($this->state, cleanupOnly: $cleanupOnly);
     }
 
     // Declaration and deletion transactions have no intervening PF writer.
-    public function saveDeclaration(bool $revoking = false): void
+    public function saveDeclaration(bool $revoking = false, bool $cleanupOnly = false): void
     {
         $expected = $this->state;
         $expected['revision'] = (string)((int)$expected['revision'] + 1);
         try {
-            $this->persist();
+            $this->persist($cleanupOnly);
         } catch (Throwable $error) {
             try {
                 $this->state = $this->store->mappings(!empty($expected['policyUnreadable']));

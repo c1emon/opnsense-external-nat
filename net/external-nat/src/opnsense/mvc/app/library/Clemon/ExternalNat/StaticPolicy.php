@@ -20,6 +20,12 @@ final class StaticPolicy
 
     public static function decoded(array $config): array
     {
+        $config += ['sharing' => []];
+        self::require(is_array($config['sharing']), 'sharing');
+        foreach ($config['sharing'] as &$profile) {
+            self::require(is_object($profile), 'sharing profile');
+            $profile = (array)$profile;
+        }
         self::require(is_array($config['rules'] ?? null), 'rules');
         foreach ($config['rules'] as &$rule) {
             self::require(is_object($rule), 'rule');
@@ -30,13 +36,15 @@ final class StaticPolicy
 
     public static function config(array $data): array
     {
-        self::require(count($data) === 5 && is_string($data['revision'] ?? null)
+        $data += ['sharing' => []];
+        self::require(count($data) === 6 && is_string($data['revision'] ?? null)
             && preg_match('/^(0|[1-9][0-9]*)$/D', $data['revision']), 'configuration or revision');
         self::require(is_string($data['interface'] ?? null)
             && preg_match('/^[a-zA-Z][a-zA-Z0-9_]*$/D', $data['interface']), 'interface');
         foreach (['maxMappings', 'maxEndpoints'] as $field) {
             self::require(is_int($data[$field] ?? null) && $data[$field] >= 0, $field);
         }
+        StaticSharing::index($data['sharing']);
         self::require(is_array($data['rules'] ?? null) && array_is_list($data['rules']), 'rules');
         $names = [];
         foreach ($data['rules'] as &$rule) {

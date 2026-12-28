@@ -85,7 +85,8 @@ verify(array_column($reply['results'], 'reason') === ['CapacityExceeded', 'Capac
 $records = $store->mappings()['records'];
 verify(StaticAllocation::usage($records) === ['mappings' => 2, 'endpoints' => 0] && !StaticAnchor::$writes);
 $db = new \SQLite3("$dir/state.sqlite");
-verify($db->querySingle('PRAGMA user_version') === 8);
+verify($db->querySingle('PRAGMA user_version') === 9);
+$db->exec('DROP TABLE sharing');
 $db->exec('PRAGMA user_version=7');
 rejects(fn() => $store->snapshot());
 rejects(fn() => $store->mappings(true)); // Even cleanup cannot reinterpret a v7 row as Direct.
@@ -106,6 +107,7 @@ verify(array_keys($store->mappings()['records']) === ['@' . $udp->mapping->mappi
 verify($clean(['expectedRevision' => $store->mappings()['revision'], 'mapping' => (array)$udp->mapping,
     'mappingVersion' => $records['@' . $udp->mapping->mappingId]['mappingVersion']])['accepted']);
 $db = new \SQLite3("$dir/state.sqlite");
+verify($db->querySingle('PRAGMA user_version') === 8);
 $db->exec('PRAGMA user_version=7');
 $unreadable = $store->mappings(true);
 verify($unreadable['policyUnreadable'] && !$unreadable['rules']);

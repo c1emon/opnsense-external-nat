@@ -48,11 +48,25 @@ final class MappingRequest
 
     public static function decode(string $raw): object
     {
+        $body = self::uniqueKeys($raw);
+        self::require(is_object($body));
+        return $body;
+    }
+
+    public static function decodeList(string $raw): array
+    {
+        $body = self::uniqueKeys($raw);
+        self::require(is_array($body));
+        return $body;
+    }
+
+    private static function uniqueKeys(string $raw): mixed
+    {
         $body = json_decode($raw, false, 10, JSON_THROW_ON_ERROR);
         // After JSON syntax validation only object separators remain outside string tokens.
         // A repeated key (including an escaped equivalent) was collapsed by json_decode.
         $tokens = preg_replace('~"(?:[^"\\\\]++|\\\\.)*+"~s', '', $raw);
-        self::require(is_object($body) && is_string($tokens) && substr_count($tokens, ':') === self::members($body));
+        self::require(is_string($tokens) && substr_count($tokens, ':') === self::members($body));
         return $body;
     }
 

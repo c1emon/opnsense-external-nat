@@ -7,7 +7,7 @@ use OPNsense\Core\Backend;
 final class Snapshot
 {
     // Requalify the platform, plugin and combinations together before widening this gate.
-    private const FULL_VERSION = '0.9.0';
+    private const FULL_VERSION = null;
     private const VERIFIED_COMBINATIONS = [
         'IPv4/DNAT/TCP/Static', 'IPv4/DNAT/UDP/Static', 'IPv6/DNAT/TCP/Static', 'IPv6/DNAT/UDP/Static',
         'IPv6/Firewall/TCP/Direct', 'IPv6/Firewall/UDP/Direct',
@@ -23,6 +23,7 @@ final class Snapshot
             'revision' => $state['revision'], 'maxMappings' => $state['maxMappings'],
             'maxEndpoints' => $state['maxEndpoints'], 'registerAnchors' => $state['registerAnchors'],
             'interface' => $state['interface'], 'authorized' => $combinations !== [], 'combinations' => $combinations,
+            'sharing' => $state['sharing'],
             'usage' => StaticAllocation::usage($state['records']),
             'incidents' => StateStore::publicIncidents($state['incidents'] + ($pending['incidents'] ?? [])),
             'runtimeKnown' => isset($hint['pf'], $hint['binding'], $hint['local'], $hint['device'], $hint['runtime']),
@@ -71,7 +72,8 @@ final class Snapshot
             'pluginVersion' => $data['pluginVersion'], 'platformVersion' => $data['platformVersion'],
             'compatibility' => $full ? 'Full' : 'Unsupported',
             'profiles' => !$full || !$data['authorized'] || !$data['registerAnchors'] ? []
-                : StaticProfile::profiles($data['combinations'], self::VERIFIED_COMBINATIONS),
+                : StaticProfile::profiles($data['combinations'], self::VERIFIED_COMBINATIONS,
+                    $data['sharing'], VerifiedSharing::PROFILES),
         ];
     }
 
@@ -99,7 +101,17 @@ final class Snapshot
     {
         try {
             $raw = (new Backend())->configdRun('external-nat snapshot', false, 10);
+            $snapshot = MappingRequest::decode($raw);
+            if (!is_array($snapshot->sharing ?? null)) {
+                return null;
+            }
+            foreach ($snapshot->sharing as $profile) {
+                if (!is_object($profile) || !is_array($profile->multipleExternalEntries ?? null)) {
+                    return null;
+                }
+            }
             $data = json_decode($raw, true, 8, JSON_THROW_ON_ERROR);
+            StaticSharing::index($data['sharing']);
         } catch (\Throwable $error) {
             return null;
         }

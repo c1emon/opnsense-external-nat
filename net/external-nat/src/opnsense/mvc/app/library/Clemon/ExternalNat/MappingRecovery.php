@@ -51,7 +51,7 @@ final class MappingRecovery
         unset($row);
         $plan = $run->state;
         try {
-            $run->saveDeclaration(revoking: $flag === 'retiring');
+            $run->saveDeclaration(revoking: $flag === 'retiring', cleanupOnly: true);
         } catch (Throwable $error) {
             $run->saveFailed = true;
             syslog(LOG_CRIT, 'External NAT stop not confirmed. Isolate immediately.');
@@ -118,7 +118,7 @@ final class MappingRecovery
         }
         if ($before !== $run->state) {
             try {
-                $run->persist();
+                $run->persist(cleanupOnly: true);
             } catch (Throwable $error) {
                 if ($run->state['rollbackId']) {
                     self::markStops($run, []);

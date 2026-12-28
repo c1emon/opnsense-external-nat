@@ -4,7 +4,7 @@ namespace Clemon\ExternalNat;
 
 use RuntimeException;
 
-/** SQLite v8 extends v7's stored identities to include a routed IPv6 VIP. */
+/** SQLite v9 retains v8 identities and tags. v7 predates routed IPv6 VIPs. */
 final class MappingRecord
 {
     private const ATTEMPT = ['endpointVersion' => null, 'device' => null, 'result' => null, 'appliedAt' => null];
@@ -24,7 +24,7 @@ final class MappingRecord
         return $row;
     }
 
-    public static function encode(string $key, array $row, array $state, int $format = 8): array
+    public static function encode(string $key, array $row, array $state, int $format = 9): array
     {
         self::validate($key, $row, $state, $format);
         $pieces = [array_diff_key($row, self::ATTEMPT)];
@@ -90,7 +90,7 @@ final class MappingRecord
             || ($entry['interface'] ?? null) !== $state['interface']
             || !match ($format) {
                 7 => MappingEntry::validV7($entry),
-                8 => MappingEntry::validV8($entry),
+                8, 9 => MappingEntry::validV8($entry),
                 default => false,
             }
             || !self::version($row['mappingVersion'] ?? null) || !self::version($row['baseRevision'] ?? null)

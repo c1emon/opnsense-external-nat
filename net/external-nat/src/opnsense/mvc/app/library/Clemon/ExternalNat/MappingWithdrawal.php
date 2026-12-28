@@ -175,7 +175,7 @@ final class MappingWithdrawal
             if ($before !== $run->state) {
                 if ($save && !$failure) {
                     try {
-                        $run->persist();
+                        $run->persist(cleanupOnly: true);
                     } catch (Throwable $error) {
                         $failure = $error;
                     }
@@ -265,7 +265,7 @@ final class MappingWithdrawal
             $run->state['records'][$key] = $row;
         }
         if ($before !== $run->state) {
-            $run->persist();
+            $run->persist(cleanupOnly: true);
         }
     }
 }

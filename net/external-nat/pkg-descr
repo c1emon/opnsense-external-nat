@@ -1,5 +1,5 @@
 External NAT Controller integration for an isolated OPNsense lab.
-Version 0.9.0 enables static DNAT and routed IPv6 Firewall profiles
-only for the OPNsense 26.7 CE amd64 lab with matching local grants.
+Version 0.10.0 is an unqualified candidate. It advertises Unsupported
+and no profiles. Shared DNAT entries are disabled by default.
 Firewall ignores external CIDRs. Restrict
 direct access with target CIDRs and both port ranges.
