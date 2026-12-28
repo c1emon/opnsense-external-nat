@@ -115,6 +115,41 @@ final class DynamicFollow
         DynamicRows::sync($records);
     }
 
+    /** Latch only losses, even if PF cannot be read or this operation never runs withdrawal. */
+    public static function recordLoss(MappingOperation $run, array $facts): void
+    {
+        if (!array_filter($run->state['records'], DynamicRows::parent(...))) {
+            return;
+        }
+        $observed = $run->state;
+        self::restrict($observed, $facts, [], $facts['device'], false);
+        $changes = [];
+        foreach ($observed['records'] as $key => $row) {
+            $current = $run->state['records'][$key];
+            // Reads may invalidate an interval, never begin one or reactivate a parent.
+            if (isset($row['exiting']) && !isset($current['exiting'])) {
+                $run->state['records'][$key]['withdraw'] = $run->state['records'][$key]['exiting'] = true;
+            } elseif (($row['reset'] ?? null) === true && ($current['reset'] ?? null) !== true) {
+                $run->state['records'][$key]['reset'] = true;
+            } else {
+                continue;
+            }
+            $changes[$key] = ['phase' => 'Stopped', 'reason' => 'VerifyFailed'] + MappingRecovery::restriction($current);
+        }
+        if (!$changes) {
+            return;
+        }
+        try {
+            $run->saveDeclaration(cleanupOnly: true);
+        } catch (\Throwable $error) {
+            MappingRecovery::markStops($run, $changes);
+            $run->halt = $run->blocked = true;
+            throw $error;
+        } finally {
+            $run->store->promptInspection();
+        }
+    }
+
     public static function reloadable(array $state, array $row, array $facts): bool
     {
         $owner = $state['records'][$row['parent']];

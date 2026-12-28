@@ -52,7 +52,9 @@ final class MappingOperation
                 }
                 $this->blocked = true;
                 $this->state = $this->store->mappings(true);
-                return ['apiVersion' => 'v1', 'revision' => $this->state['revision']] + RuntimeObservation::snapshot($this);
+                // A read can persist an exit even while the recovery handoff is blocked.
+                $view = RuntimeObservation::snapshot($this);
+                return ['apiVersion' => 'v1', 'revision' => $this->state['revision']] + $view;
             }
         }
         if (isset($body->expectedRevision) && $body->expectedRevision !== $this->state['revision']) {

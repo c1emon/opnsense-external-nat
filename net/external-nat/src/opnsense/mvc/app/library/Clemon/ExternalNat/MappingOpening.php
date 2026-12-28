@@ -76,6 +76,10 @@ final class MappingOpening
                 }
                 MappingWithdrawal::withdraw($run, unexecuted: $executed ? null : $key);
                 $effects[] = 'WithdrawalVerified';
+                // A verified dynamic exit removes the attempt instead of recording a retry.
+                if (!isset($run->state['records'][$key])) {
+                    return false;
+                }
                 if ($executed && $expected === null && !$run->outage && !MappingRecovery::refreshProtection($run)
                     && $run->state['records'][$key]['result'] === 'Failed') {
                     $run->halt = false;
@@ -87,7 +91,9 @@ final class MappingOpening
                     ]);
                 }
                 // Under the same exclusive lock, remove our attempt even on a storage outage.
-                $run->state['records'][$key]['withdraw'] = true;
+                if (isset($run->state['records'][$key])) {
+                    $run->state['records'][$key]['withdraw'] = true;
+                }
                 MappingWithdrawal::withdraw($run, save: false);
                 $effects[] = 'WithdrawalVerified';
                 throw $error;
@@ -112,8 +118,9 @@ final class MappingOpening
     {
         $blocked = DeviceCapabilities::sharing($run->state)->blocked($run->state['records']);
         foreach (array_keys($run->state['records']) as $key) {
-            $row = $run->state['records'][$key];
-            if (isset($blocked[$key]) || $row['phase'] !== 'Active' || $row['result'] !== 'Succeeded' || $row['withdraw']
+            // Withdrawal during a previous repair can also retire another address.
+            $row = $run->state['records'][$key] ?? null;
+            if (!$row || isset($blocked[$key]) || $row['phase'] !== 'Active' || $row['result'] !== 'Succeeded' || $row['withdraw']
                 || $row['confirming'] || (!isset($run->early[$key]) && !RetryDelay::due($row)) || MappingRecovery::refreshProtection($run)) {
                 continue;
             }
@@ -150,7 +157,10 @@ final class MappingOpening
                     throw $storage;
                 }
                 MappingWithdrawal::withdraw($run);
-                $current = $run->state['records'][$key];
+                $current = $run->state['records'][$key] ?? null;
+                if (!$current) {
+                    return;
+                }
                 $pf = IncidentRecorder::inspectAndContain($run);
                 if ($current['phase'] !== 'Active' || $current['withdraw'] || MappingRecovery::refreshProtection($run) || $run->outage) {
                     return;

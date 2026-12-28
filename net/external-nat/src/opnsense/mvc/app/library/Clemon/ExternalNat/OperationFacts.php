@@ -8,7 +8,7 @@ use Throwable;
 /** Collect device facts and invalidate volatile hints under the current operation lock. */
 final class OperationFacts
 {
-    public static function binding(MappingOperation $run): ?string
+    public static function binding(MappingOperation $run, ?string $observed = null): ?string
     {
         try {
             $device = InterfaceFacts::binding('/conf/config.xml', $run->state['interface'])['device'];
@@ -21,6 +21,9 @@ final class OperationFacts
             $run->blocked = true;
         }
         self::track($run, 'device', $device === null ? null : [$device]);
+        if ($observed !== null && $device !== null && $observed !== $device) {
+            DynamicFollow::recordLoss($run, ['device' => $device]);
+        }
         return $device;
     }
 
@@ -67,24 +70,36 @@ final class OperationFacts
     public static function sampleInterface(MappingOperation $run): void
     {
         try {
-            $run->sample = $run->store->stability->poll($run->state, InterfaceFacts::current(...));
+            $run->sample = $run->store->stability->poll($run->state, InterfaceFacts::current(...), $observed);
         } catch (Throwable) {
             $run->blocked = $run->blocked || $run->store->stability->blocked();
             self::track($run, 'interfaces', null);
             syslog(LOG_ERR, 'External NAT dynamic discovery incomplete');
         }
+        if ($observed !== null) {
+            try {
+                DynamicFollow::recordLoss($run, $observed);
+            } catch (Throwable $error) {
+                // A worker can still shrink under this lock when the journal is unavailable.
+                MappingWithdrawal::withdraw($run, save: false);
+                throw $error;
+            }
+        }
     }
 
-    public static function interfaceFacts(MappingOperation $run): array
+    public static function interfaceFacts(MappingOperation $run, bool $withdrawing = false, ?array &$observed = null): array
     {
         $items = $facts = null;
         try {
-            $facts = $run->store->stability->observe($run->state, InterfaceFacts::current(...));
+            $facts = $run->store->stability->observe($run->state, InterfaceFacts::current(...), $observed);
             $items = InterfaceQuery::discover($run->state, static fn() => $facts)['interfaces'];
             $items = InterfaceQuery::sample($items);
             return $facts;
         } finally {
             $run->blocked = $run->blocked || $run->store->stability->blocked();
+            if (!$withdrawing && $observed !== null) {
+                DynamicFollow::recordLoss($run, $observed);
+            }
             self::track($run, 'device', $facts ? [$facts['device']] : null);
             self::track($run, 'interfaces', $items);
             unset($facts['observedAt'], $facts['local'], $facts['monotonic'], $facts['deadlines']);

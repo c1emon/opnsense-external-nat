@@ -26,16 +26,19 @@ final class AddressStability
         return false;
     }
 
-    /** Consume old evidence before probing. An interrupted or failed poll cannot preserve an old grant. */
-    public function poll(array $state, callable $collect): ?array
+    /** The output parameter is for restrictions only, even when writing continuity fails. */
+    public function poll(array $state, callable $collect, ?array &$observed = null): ?array
     {
+        $observed = null;
         $previous = $this->load();
+        // Consume old evidence before probing. An interrupted poll cannot preserve an old grant.
         $this->invalidate();
         if (!self::enabled($state)) {
             return null;
         }
         $facts = $collect($state['interface']);
         [$facts['dynamic'], $next] = self::evaluate($state, $facts, $previous, true);
+        $observed = $facts;
         $this->save($next);
         return $facts;
     }
@@ -50,9 +53,37 @@ final class AddressStability
         $this->invalid = true;
         clearstatcache(true, $this->path);
         if ((file_exists($this->path) || is_link($this->path)) && !@unlink($this->path)) {
+            $this->discardStale();
             throw new RuntimeException('Cannot invalidate address continuity');
         }
         $this->invalid = false;
+    }
+
+    /** A new process will not inherit $invalid. Never truncate a link target. */
+    private function discardStale(): void
+    {
+        $stat = @lstat($this->path);
+        if (!$stat || $stat['mode'] !== 0100600 || $stat['uid'] !== 0) {
+            return; // load() already rejects these.
+        }
+        $discard = $this->path . '.discard.' . bin2hex(random_bytes(8));
+        if (@rename($this->path, $discard)) {
+            @unlink($discard);
+            return;
+        }
+        // Directory operations may be denied while the private cache is writable.
+        if ($stat['nlink'] === 1 && ($file = @fopen($this->path, 'r+e'))) {
+            try {
+                $opened = fstat($file);
+                if ($opened && $opened['dev'] === $stat['dev'] && $opened['ino'] === $stat['ino']
+                    && $opened['nlink'] === 1 && @ftruncate($file, 0)) {
+                    return;
+                }
+            } finally {
+                fclose($file);
+            }
+        }
+        syslog(LOG_CRIT, 'External NAT cannot discard stale address continuity. Isolate gateway.');
     }
 
     private function save(array $next): void
@@ -100,22 +131,25 @@ final class AddressStability
         }
     }
 
-    public function observe(array $state, callable $collect): array
+    public function observe(array $state, callable $collect, ?array &$observed = null): array
     {
+        $observed = null;
         try {
             $facts = $collect($state['interface']);
         } catch (\Throwable $error) {
             $this->invalidate();
             throw $error;
         }
-        return $this->read($state, $facts);
+        return $this->read($state, $facts, $observed);
     }
 
     /** Reads can invalidate past evidence but never start a clock or extend its deadline. */
-    public function read(array $state, array $facts): array
+    public function read(array $state, array $facts, ?array &$observed = null): array
     {
+        $observed = null;
         $previous = $this->load();
         [$facts['dynamic'], $next] = self::evaluate($state, $facts, $previous, false);
+        $observed = $facts;
         if ($previous && $previous !== $next) {
             $this->invalidate();
             $this->save($next);

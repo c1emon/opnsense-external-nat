@@ -50,7 +50,7 @@ final class MappingView
                 $result = 'Mismatch';
             } elseif ($result === 'Match') {
                 $addressAvailable = OperationFacts::entryAvailable($facts, $row['entry']);
-                if ($localTarget || $report['conflict'] === 'AdminConflict'
+                if ($localTarget || !empty($row['exiting']) || $report['conflict'] === 'AdminConflict'
                     || (isset($row['parent']) && DynamicFollow::bindingChanged($row, $facts))) {
                     $result = 'Mismatch';
                 } elseif ($addressAvailable === null || $local === null || $report['conflict'] === 'Unknown') {

@@ -12,11 +12,11 @@ final class MappingWithdrawal
     public static function withdraw(MappingOperation $run, ?array $tasks = null, bool $save = true, ?string $unexecuted = null): ?array
     {
         $pf = OperationFacts::samplePf($run, true);
-        $device = $tasks === null ? OperationFacts::binding($run) : null;
-        $facts = null;
+        $firstDevice = $device = $tasks === null ? OperationFacts::binding($run) : null;
+        $facts = $observed = null;
         if ($device !== null && $run->state['records']) {
             try {
-                $facts = OperationFacts::interfaceFacts($run);
+                $facts = OperationFacts::interfaceFacts($run, withdrawing: true, observed: $observed);
                 $device = $facts['device'];
             } catch (Throwable) {
                 // A confirmed rebind remains actionable even if address evidence is unavailable.
@@ -36,7 +36,11 @@ final class MappingWithdrawal
                 DynamicFollow::restrict($run->state, $run->sample, $local, $run->sample['device'], true);
                 $run->sample = null;
             }
-            DynamicFollow::restrict($run->state, $facts, $local, $device, false);
+            if ($device !== $firstDevice) {
+                DynamicFollow::restrict($run->state, null, $local, $firstDevice, false);
+            }
+            // A failed continuity write can still leave a confirmed loss.
+            DynamicFollow::restrict($run->state, $observed, $local, $device, false);
         }
         $plan = self::selectRetained($run, $pf, $tasks, $device, $facts, $local);
         if ($tasks === null) {

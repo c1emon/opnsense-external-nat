@@ -65,13 +65,7 @@ function query(StateStore $store, string $action, string $raw): array
         return $header + ['permissions' => ['Read', 'Write']] + $capabilities;
     }
     if ($action === 'interfaces') {
-        $snapshot = $store->locked(static function () use ($store) {
-            $state = $store->mappings();
-            $data = InterfaceQuery::discover($state, static fn() =>
-                $store->stability->observe($state, InterfaceFacts::current(...)));
-            $store->hint->sample($state['revision'], 'interfaces', InterfaceQuery::sample($data['interfaces']));
-            return $data;
-        });
+        $snapshot = InterfaceQuery::snapshot($store);
         return ['apiVersion' => 'v1'] + InterfaceQuery::response(
             json_encode($snapshot, JSON_THROW_ON_ERROR), InterfaceQuery::queries($raw)
         );

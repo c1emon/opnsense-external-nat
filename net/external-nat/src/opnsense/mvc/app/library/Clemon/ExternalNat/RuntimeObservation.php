@@ -82,7 +82,7 @@ final class RuntimeObservation
             $run->blocked = true;
             $run->state = $run->store->mappings(true);
         }
-        if ($facts && OperationFacts::binding($run) !== $facts['device']) {
+        if ($facts && OperationFacts::binding($run, $facts['device']) !== $facts['device']) {
             $facts = null;
         }
         if ($pf) {

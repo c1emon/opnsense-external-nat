@@ -158,11 +158,11 @@ final class MappingMaintenance
         }
         $facts = OperationFacts::interfaceFacts($run);
         $local = OperationFacts::localAddresses($run);
-        if (OperationFacts::binding($run) !== $facts['device'] || !$local) {
+        if (OperationFacts::binding($run, $facts['device']) !== $facts['device'] || !$local) {
             throw new \DomainException('Incomplete device evidence');
         }
         $pf = !$run->state['registerAnchors'] && !$run->state['records'] && RuntimeReader::nameAvailable()
-            ? ['reports' => [], 'complete' => true] : OperationFacts::samplePf($run);
+            ? ['reports' => [], 'complete' => true, 'nat' => []] : OperationFacts::samplePf($run);
         try {
             IncidentRecorder::captureIncident($run, $pf, detectResidual: false);
         } catch (Throwable $error) {
@@ -172,13 +172,18 @@ final class MappingMaintenance
         if (!$pf['complete']) {
             throw new \DomainException('Incomplete rules');
         }
+        if ($revision !== $run->state['revision'] || $run->risks()) {
+            throw new \DomainException('Stale or unresolved rollback');
+        }
         $blocked = DeviceCapabilities::sharing($run->state)->blocked($run->state['records']);
+        $facts += ['local' => $local, 'nat' => $pf['nat']];
         foreach ($pf['reports'] as $key => $report) {
             $row = $run->state['records'][$key];
             if ($report['conflict'] === 'Unknown' || ($report['runtime']['rules']
                 && (isset($blocked[$key]) || !isset($pf['live'][$key]) || $row['phase'] !== 'Active' || $row['result'] !== 'Succeeded'
                     || $row['device'] !== $facts['device'] || $report['conflict'] !== 'Clear'
                     || !OperationFacts::entryAvailable($facts, $row['entry'])
+                    || (isset($row['parent']) && !DynamicFollow::reloadable($run->state, $row, $facts))
                     || in_array($row['entry']['targetAddress'], $local, true)
                     || StaticPolicy::denial((object)$row['entry'], $run->state)))) {
                 throw new \DomainException('Unresolved runtime');

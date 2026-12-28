@@ -28,6 +28,24 @@ final class InterfaceQuery
         return $queries;
     }
 
+    public static function snapshot(StateStore $store): array
+    {
+        return $store->locked(static function ($lock) use ($store) {
+            $run = new MappingOperation($store, $lock, []);
+            $run->state = $store->mappings();
+            $facts = null;
+            $data = self::discover($run->state, static function () use ($run, &$facts) {
+                return $run->store->stability->observe($run->state, InterfaceFacts::current(...), $facts);
+            });
+            if ($facts !== null) {
+                DynamicFollow::recordLoss($run, $facts);
+            }
+            $data['revision'] = $run->state['revision'];
+            $store->hint->sample($data['revision'], 'interfaces', self::sample($data['interfaces']));
+            return $data;
+        });
+    }
+
     /** Filter before handing data to configd. No device or kernel details cross this boundary. */
     public static function discover(array $state, callable $collect): array
     {
