@@ -14,6 +14,8 @@ final class MappingOperation
     public bool $missing = false;
     public bool $outage = false;
     public bool $saveFailed = false;
+    private bool $observing = false;
+    public bool $sampled = false;
     public array $unshared = [];
     public array $residual = [];
     private bool $handlingDrift = false;
@@ -28,6 +30,7 @@ final class MappingOperation
     public function execute(string $action, object $body): array
     {
         $this->followUp = in_array($action, ['observe', 'inspect'], true);
+        $this->observing = $action === 'observe';
         try {
             $this->state = $this->store->operationState();
         } catch (Throwable $error) {
@@ -102,6 +105,9 @@ final class MappingOperation
 
     public function needsRebind(): bool
     {
+        if ($this->followUp && array_filter($this->state['records'], DynamicRows::parent(...))) {
+            return !$this->observing && !$this->halt && !$this->blocked;
+        }
         return $this->followUp && !$this->halt && !$this->blocked
             && ($this->early || $this->missing || (StaticAllocation::usage($this->state['records'])['endpoints'] < $this->state['maxEndpoints']
             && (bool)array_filter($this->state['records'], StaticAllocation::waiting(...))));
@@ -117,10 +123,10 @@ final class MappingOperation
         $ids = [];
         foreach ($this->state['records'] as $row) {
             if ($row['withdraw'] || $row['confirming'] || $row['result'] === 'Pending') {
-                $ids[] = $row['entry']['mappingId'];
+                $ids['@' . $row['entry']['mappingId']] = $row['entry']['mappingId'];
             }
         }
-        $risks = $ids ? [['scope' => 'Mappings', 'mappingIds' => $ids, 'reason' => 'PendingOperation', 'deviations' => []]] : [];
+        $risks = $ids ? [['scope' => 'Mappings', 'mappingIds' => array_values($ids), 'reason' => 'PendingOperation', 'deviations' => []]] : [];
         if (!empty($this->state['policyUnreadable'])) {
             $risks[] = ['scope' => 'Gateway', 'mappingIds' => [], 'reason' => 'EvidenceIncomplete', 'deviations' => []];
         }
@@ -175,6 +181,7 @@ final class MappingOperation
     // Declaration and deletion transactions have no intervening PF writer.
     public function saveDeclaration(bool $revoking = false, bool $cleanupOnly = false): void
     {
+        DynamicRows::sync($this->state['records']);
         $expected = $this->state;
         $expected['revision'] = (string)((int)$expected['revision'] + 1);
         try {

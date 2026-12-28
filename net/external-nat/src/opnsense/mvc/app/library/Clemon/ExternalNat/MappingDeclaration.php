@@ -74,6 +74,16 @@ final class MappingDeclaration
             throw new RuntimeException('Invalid mapping declaration');
         }
         $extra = array_diff_key($declaration, self::HEADER + ['attempts' => null]);
+        if ($dynamic && array_key_exists('reset', $extra)) {
+            $reset = $extra['reset'];
+            if ($entry['family'] !== 'IPv4' || ($reset !== true && (!is_array($reset) || count($reset) !== 3
+                || !is_string($reset['address'] ?? null) || !self::validAddress($entry, $reset['address'])
+                || !is_int($reset['since'] ?? null) || $reset['since'] < 0
+                || !is_string($reset['binding'] ?? null) || $reset['binding'] === ''))) {
+                throw new RuntimeException('Invalid stability reset');
+            }
+            unset($extra['reset']);
+        }
         if ($extra) {
             if ($dynamic || $attempts || array_diff_key($extra, ['withdraw' => null, 'retry' => null])
                 || (array_key_exists('withdraw', $extra) && $extra['withdraw'] !== true)) {
@@ -86,7 +96,10 @@ final class MappingDeclaration
         foreach ($attempts as $attempt) {
             if (!is_array($attempt) || !is_string($address = $attempt['address'] ?? null) || isset($seen[$address])
                 || !isset($attempt['endpointVersion'])
-                || array_diff_key($attempt, self::STATUS + MappingRecord::ATTEMPT + ['address' => null, 'retry' => null])
+                || array_diff_key($attempt, self::STATUS + MappingRecord::ATTEMPT
+                    + ['address' => null, 'retry' => null] + ($dynamic ? ['binding' => null, 'exiting' => null] : []))
+                || (array_key_exists('binding', $attempt) && (!is_string($attempt['binding']) || $attempt['binding'] === ''))
+                || (array_key_exists('exiting', $attempt) && ($attempt['exiting'] !== true || !$attempt['withdraw']))
                 || !self::validAddress($entry, $address)) {
                 throw new RuntimeException('Invalid actual address or attempt');
             }

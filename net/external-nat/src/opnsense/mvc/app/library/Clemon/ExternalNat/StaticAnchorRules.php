@@ -9,7 +9,11 @@ trait StaticAnchorRules
 {
     private static function tag(array $row): string
     {
-        if (!MappingEntry::validV8($row['entry'])) {
+        $entry = $row['entry'];
+        if (isset($row['parent'], $row['binding']) && $entry['addressType'] === 'Dynamic') {
+            $entry['addressType'] = 'Static';
+        }
+        if (!MappingEntry::validV8($entry)) {
             throw new RuntimeException('Unsupported anchor profile');
         }
         // Preserve the v7 ownership tag across refactors and normal reboots.
@@ -24,6 +28,9 @@ trait StaticAnchorRules
             $item = $row['entry'];
             $tag = self::tag($row);
             // Recognizing an old tag does not authorize rendering it again.
+            if (isset($row['parent'], $row['binding']) && $item['addressType'] === 'Dynamic') {
+                $item['addressType'] = 'Static';
+            }
             if (StaticPolicy::invalid((object)$item) !== null) {
                 throw new RuntimeException('Invalid anchor address');
             }
@@ -52,7 +59,7 @@ trait StaticAnchorRules
         $foreign = [];
         $tags = $expected = $pairs = $live = $reports = [];
         foreach ($records as $key => $row) {
-            if ($row['entry']['addressType'] === 'Dynamic') {
+            if ($row['entry']['addressType'] === 'Dynamic' && !isset($row['parent'])) {
                 // Only the PF comparison uses the concrete DNAT tuple. The original
                 // row remains Dynamic and cannot pass render() or static admission.
                 if (!MappingEntry::valid((object)$row['entry'])) {

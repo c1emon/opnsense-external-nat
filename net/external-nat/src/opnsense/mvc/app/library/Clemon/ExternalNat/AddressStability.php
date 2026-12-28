@@ -7,7 +7,7 @@ use RuntimeException;
 /** Volatile continuity evidence. All accesses run under the gateway operation lock. */
 final class AddressStability
 {
-    private const WAIT_MS = 60000;
+    public const WAIT_MS = 60000;
     // One minute between scheduled polls plus worker jitter. Do not bridge a missed cycle.
     private const MAX_GAP_MS = 90000;
     private bool $invalid = false;

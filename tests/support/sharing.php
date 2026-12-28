@@ -13,6 +13,8 @@ final class VerifiedBuild
         ['family' => 'IPv4', 'protocol' => 'UDP'] + self::COMBINED,
         ['family' => 'IPv6', 'protocol' => 'TCP'] + self::COMBINED,
         ['family' => 'IPv6', 'protocol' => 'UDP'] + self::COMBINED,
+        ['family' => 'IPv6', 'protocol' => 'TCP', 'addressType' => 'Dynamic'] + self::COMBINED,
+        ['family' => 'IPv4', 'protocol' => 'TCP', 'addressType' => 'Dynamic'] + self::COMBINED,
     ];
 }
 

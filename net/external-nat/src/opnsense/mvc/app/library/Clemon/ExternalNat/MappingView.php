@@ -11,10 +11,28 @@ final class MappingView
         $blocked = false;
         $evidence = $facts && $local !== null && isset($pf['nat']) ? $facts + ['local' => $local, 'nat' => $pf['nat']] : null;
         $plan = StaticAllocation::plan($state, $evidence, $pf, $now, $sharing);
+        $dynamic = DynamicFollow::plan($state, $evidence, $sharing);
         $sharingBlocked = (bool)$plan['blocked'];
         $runtimeKnown = !$pending && !$disabling;
         $mappings = [];
         foreach ($state['records'] as $key => $row) {
+            if (DynamicRows::parent($row)) {
+                $entry = $row['entry'];
+                unset($entry['externalAddress']);
+                $reason = array_key_exists($key, $dynamic['reasons']) ? $dynamic['reasons'][$key] : $row['reason'];
+                if (isset($dynamic['unknown'][$key])) {
+                    $runtimeKnown = false;
+                } elseif ($reason === 'EvidenceIncomplete') {
+                    $sharingBlocked = true;
+                }
+                $mappings[$key] = ['mapping' => $entry, 'mappingVersion' => $row['mappingVersion'],
+                    'baseRevision' => $row['baseRevision'], 'phase' => $row['phase'],
+                    'reasons' => $reason ? [$reason] : [], 'deviations' => [], 'endpoints' => []];
+                if (isset($dynamic['waiting'][$key])) {
+                    $mappings[$key]['waiting'] = $dynamic['waiting'][$key];
+                }
+                continue;
+            }
             $localTarget = in_array($row['entry']['targetAddress'], $local ?? [], true);
             $report = $pf['reports'][$key] ?? null;
             $result = $report['runtime']['result'] ?? 'Unknown';
@@ -53,7 +71,7 @@ final class MappingView
                     $blocked = true;
                 }
                 $reasons = [$reason];
-                if ($row['endpointVersion'] === null && in_array($reason, ['CapacityExceeded', 'AdminConflict'], true)) {
+                if ($row['endpointVersion'] === null && in_array($reason, ['CapacityExceeded', 'EntryConflict', 'AdminConflict'], true)) {
                     $waiting['waiting'] = [['address' => $row['entry']['externalAddress'], 'reason' => $reason]];
                 }
             }
@@ -67,7 +85,7 @@ final class MappingView
                 }
                 $reasons = array_values(array_unique([...$reasons, 'EvidenceIncomplete']));
             }
-            $mappings[] = $waiting + [
+            $view = $waiting + [
                 'mapping' => $row['entry'], 'mappingVersion' => $row['mappingVersion'],
                 'baseRevision' => $row['baseRevision'], 'phase' => $row['phase'],
                 'reasons' => $reasons, 'deviations' => $row['deviations'],
@@ -78,7 +96,17 @@ final class MappingView
                     'runtime' => ['result' => $result, 'checkedAt' => $result === 'Unknown' ? null : $report['runtime']['checkedAt']],
                 ]],
             ];
+            if (isset($row['parent'])) {
+                $owner = &$mappings[$row['parent']];
+                array_push($owner['endpoints'], ...$view['endpoints']);
+                array_push($owner['deviations'], ...$view['deviations']);
+                $owner['reasons'] = array_values(array_unique([...$owner['reasons'], ...$view['reasons']]));
+                unset($owner);
+            } else {
+                $mappings[$key] = $view;
+            }
         }
+        $mappings = array_values($mappings);
         if (!($pf['complete'] ?? false)) {
             $blocked = true;
         }

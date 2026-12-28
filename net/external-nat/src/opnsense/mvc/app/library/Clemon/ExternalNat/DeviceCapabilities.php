@@ -36,6 +36,17 @@ final class DeviceCapabilities
         );
     }
 
+    public static function dynamic(array $state, array $entry): bool
+    {
+        try {
+            return !empty($state['registerAnchors'])
+                && in_array(StaticSharing::key($entry), VerifiedBuild::COMBINATIONS, true)
+                && self::full(self::build());
+        } catch (\Throwable) {
+            return false;
+        }
+    }
+
     /** Capture once per decision. A snapshot that already read the build must reuse it. */
     public static function sharing(array $state, ?array $build = null): StaticSharing
     {

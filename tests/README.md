@@ -16,6 +16,14 @@ docker run --rm --pull=never --network none --read-only --tmpfs /tmp:rw,nosuid,n
 
 [v7 历史声明](local/record-v7.php)模拟当前支持集不再接纳 UDP、原授权配置仍可解析的情形。重读后核对旧标签，单独撤销 UDP，保留同端口 TCP，并拒绝重新创建 UDP。[模式校验](local/profile.php)分别检查静态 DNAT 异址和 Direct 同址同端口。Dynamic 仍不支持写入。
 
+## M4A.5c 和 5d 本地范围
+
+5c 的 66 次运行覆盖[接口采样](local/dynamic-discovery.php)、[连续稳定与反证失效](local/dynamic-poll.php)和[完整授权](local/dynamic-policy.php)。5d 增至 70 次运行，使用[模拟构建](support/sharing.php)、临时 SQLite 和模拟 PF。候选构建仍拒绝 Dynamic 开放。
+
+- [IPv4](local/dynamic-execution.php) 覆盖无址接纳、首次开放、歧义与恢复、同名重建、已有证据复用、删除未决、预写失败后停止及维护清理。
+- [IPv6](local/dynamic-ipv6.php) 覆盖两个地址竞争、共享资格、实际额度等待与重算、部分撤权、同址重现、Restore 和目标偏差。
+- [混合申请](local/dynamic-mixed.php) 验证跨模式同批占用和计量、资格丢失后清理、未知与确认改绑。[恢复](local/dynamic-recovery.php) 验证同版修复、加载后 Pending 中断、退避换版和确认中断停止。
+
 ## M4A.5b 本地范围
 
 PHP 语法和 63 次本地运行通过。[旧库夹具](support/legacy.php)按旧格式建库，覆盖 [v7](local/record-v7.php)、[v8](local/record-v9.php) 和 [v9](local/record-v10.php) 的读取、纯清理、首次正常保存及失败回滚。检查未尝试、Pending、停止及未撤偏差、Direct 和静态标签、共享配置、重复字段与提交前回读不一致。

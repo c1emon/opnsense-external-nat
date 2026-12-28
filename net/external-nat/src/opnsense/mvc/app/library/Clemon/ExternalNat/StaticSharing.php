@@ -34,7 +34,7 @@ final class StaticSharing
         $index = [];
         foreach ($sharing as $profile) {
             if (!is_array($profile) || count($profile) !== 5
-                || ($profile['mode'] ?? null) !== 'DNAT' || ($profile['addressType'] ?? null) !== 'Static'
+                || ($profile['mode'] ?? null) !== 'DNAT' || !in_array($profile['addressType'] ?? null, ['Static', 'Dynamic'], true)
                 || !in_array($profile['family'] ?? null, ['IPv4', 'IPv6'], true)
                 || !in_array($profile['protocol'] ?? null, ['TCP', 'UDP'], true)
                 || !is_array($profile['multipleExternalEntries'] ?? null) || !array_is_list($profile['multipleExternalEntries'])
@@ -102,6 +102,14 @@ final class StaticSharing
 
     /** Evaluate all owners together, including inactive or unresolved declarations. */
     public function blocked(array $records): array
+    {
+        $logical = array_filter($records, static fn($row) => !isset($row['parent']));
+        $actual = array_filter($records, static fn($row) => !DynamicRows::parent($row)
+            && (!isset($row['parent']) || MappingAttempts::countsEndpoint($row['phase'], $row)));
+        return $this->conflicts($logical) + $this->conflicts($actual);
+    }
+
+    private function conflicts(array $records): array
     {
         $targets = $ingress = $blocked = [];
         foreach ($records as $id => $row) {
@@ -183,7 +191,13 @@ final class StaticSharing
         $targets = $blocked = [];
         foreach ($state['records'] as $row) {
             $entry = $row['entry'];
-            $targets[MappingIdentity::reservations($entry)[1]][] = $entry;
+            $group = MappingIdentity::reservations($entry)[1];
+            if (!isset($row['parent'])) {
+                $targets['logical/' . $group][] = $entry;
+            }
+            if (isset($row['parent']) && MappingAttempts::countsEndpoint($row['phase'], $row)) {
+                $targets['actual/' . $group][] = $entry;
+            }
         }
         foreach ($targets as $entries) {
             $key = self::key($entries[0]);

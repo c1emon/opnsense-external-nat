@@ -19,6 +19,9 @@ final class IncidentResolution
                 continue;
             }
             $key = '@' . $item['mappingId'];
+            if (isset($state['records'][$key]) && DynamicRows::parent($state['records'][$key])) {
+                $key .= '/' . $item['expected']['address'];
+            }
             $row = $state['records'][$key] ?? null;
             if ($row && ($row['mappingVersion'] !== $item['mappingVersion']
                 || $row['endpointVersion'] !== $item['endpointVersion'] || $row['phase'] !== 'Stopped'

@@ -29,6 +29,9 @@ final class MappingWithdrawal
             $local = [];
         }
         $before = $run->state;
+        if ($tasks === null) {
+            DynamicFollow::restrict($run->state, $facts, $local, $device, $run->sampled);
+        }
         $plan = self::selectRetained($run, $pf, $tasks, $device, $facts, $local);
         if ($tasks === null) {
             self::refreshWaiting($run, $pf, $facts, $local);
@@ -85,7 +88,7 @@ final class MappingWithdrawal
                 $row['phase'] = 'Stopped';
                 $row['reason'] = 'LocalDenied';
                 $row['withdraw'] = true;
-            } elseif ($row['phase'] === 'Active' && $row['result'] === 'Succeeded'
+            } elseif (!isset($row['parent']) && $row['phase'] === 'Active' && $row['result'] === 'Succeeded'
                 && (($device !== null && $device !== $row['device'])
                     || OperationFacts::entryAvailable($facts, $row['entry']) === false)) {
                 $row['phase'] = 'Paused';
@@ -106,6 +109,13 @@ final class MappingWithdrawal
                 $row['withdraw'] = true;
             }
             $run->state['records'][$key] = $row;
+        }
+        DynamicRows::sync($run->state['records']);
+        foreach ($keep as $key => $_) {
+            if ($run->state['records'][$key]['withdraw']) {
+                unset($keep[$key]);
+                $load = true;
+            }
         }
         return compact('keep', 'load', 'removeForeign');
     }
@@ -151,7 +161,7 @@ final class MappingWithdrawal
                 $reason = StaticAllocation::eligibility($run->state, $row['entry'], $current);
                 // A recovered candidate still needs the shared reload check. Leave its last
                 // journal entry intact until a new attempt or a confirmed restriction.
-                if ($reason === null && !$full) {
+                if ($reason === null && (!$full || $row['reason'] === 'EntryConflict')) {
                     continue;
                 }
                 if (in_array($reason, ['NoAddress', 'LinkDown'], true)) {
@@ -183,7 +193,14 @@ final class MappingWithdrawal
                 if (!$save || $failure) {
                     $changes = [];
                     foreach ($run->state['records'] as $key => $row) {
-                        if ($row !== $before['records'][$key] && in_array($row['phase'], ['Paused', 'Stopped', 'Deleting'], true)) {
+                        if ($row === $before['records'][$key]) {
+                            continue;
+                        }
+                        if (isset($row['exiting']) || (DynamicRows::parent($row) && isset($row['reset']))) {
+                            // A lost exit must not be repaired as an ordinary missing rule.
+                            $changes[$key] = ['phase' => 'Stopped', 'reason' => 'VerifyFailed']
+                                + MappingRecovery::restriction($row);
+                        } elseif (in_array($row['phase'], ['Paused', 'Stopped', 'Deleting'], true)) {
                             $changes[$key] = MappingRecovery::restriction($row);
                         }
                     }
@@ -216,6 +233,14 @@ final class MappingWithdrawal
                 $run->state['records'][$key]['withdraw'] = true;
                 $load = true;
             }
+            if ($load) {
+                DynamicRows::sync($run->state['records']);
+                foreach ($keep as $id => $_) {
+                    if ($run->state['records'][$id]['withdraw']) {
+                        unset($keep[$id]);
+                    }
+                }
+            }
         }
         if ($failure) {
             throw $failure;
@@ -232,6 +257,9 @@ final class MappingWithdrawal
         foreach ($run->state['incidents'] as &$event) {
             foreach ($event['items'] as &$evidence) {
                 $key = '@' . $evidence['mappingId'];
+                if (isset($run->state['records'][$key]) && DynamicRows::parent($run->state['records'][$key])) {
+                    $key .= '/' . $evidence['expected']['address'];
+                }
                 if (($tasks === null || isset($tasks[$key])) && empty($pf['reports'][$key]['runtime']['rules'])) {
                     $evidence['verified'] = true;
                 }
@@ -241,6 +269,16 @@ final class MappingWithdrawal
         foreach ($run->state['records'] as $key => $row) {
             if ($tasks !== null && !isset($tasks[$key])) {
                 continue;
+            }
+            if (isset($row['exiting'])) {
+                if (!empty($pf['reports'][$key]['runtime']['rules'])) {
+                    throw new RuntimeException('Dynamic withdrawal unconfirmed');
+                }
+                if ($row['phase'] !== 'Stopped') {
+                    unset($run->state['records'][$key]);
+                    continue;
+                }
+                unset($row['exiting']);
             }
             if (isset($row['retry']) && $row['retry']['due'] > time() + RetryDelay::seconds($row['retry']['failures'])) {
                 // Clock moved backwards. Wait the current tier from this observation.

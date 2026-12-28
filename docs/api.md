@@ -2,6 +2,10 @@
 
 **目标修订 v1-d2 · Controller `57be50b`**　同级仓库的 [Gateway API](../../external-nat-controller/docs/gateway-api.md) 和[共用 JSON 样例](../../external-nat-controller/contracts/gateway/v1/examples/README.md)是唯一协议来源。双方联验和发布记录同一提交。线上仍用 `apiVersion: "v1"`，修订号不参与版本协商或网关 revision。本文说明 OPNsense 绑定及分阶段支持范围。不接受旧草案请求。
 
+## P6 动态入口
+
+[M4A.5](m4a5.md) 沿用 v1-d2。Dynamic 仅适用于 DNAT。check、apply 及按原声明维护清理均省略 externalAddress。接纳回执证明逻辑声明保存，实际地址、版本、提交和运行结果由 observe 逐址返回。无地址、歧义或仅等待稳定时不生成占位入口。接口查询和业务结果分开披露。候选包未启用 Dynamic，模拟能力只供本地回归。
+
 ## P5 直连约定
 
 [M4A.3](m4a3.md) 继续使用 v1-d2。授权和能力按 family、mode、protocol、addressType 四项完整匹配。Firewall 使用 IPv6 / Firewall / TCP 或 UDP / Direct。仅有直连授权时，interfaces 不提供该族 WAN 地址。样例中的合格能力仅供模拟。[0.9.0 最终实验包](m4a3-device.md)在限定平台按授权公布四种静态 DNAT 和两种 Direct 组合，`multipleExternalEntries` 均为空。Full 不等于六项均获授权。

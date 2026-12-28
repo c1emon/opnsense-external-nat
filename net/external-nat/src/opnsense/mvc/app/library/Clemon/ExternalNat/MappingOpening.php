@@ -13,6 +13,7 @@ final class MappingOpening
     {
         $run->state['records'][$key] = $row;
         $run->saveDeclaration();
+        $row = $run->state['records'][$key];
         $effects = ['MappingSaved', 'OpeningStarted', 'RevisionAdvanced'];
         $expected = null;
         $executed = false;

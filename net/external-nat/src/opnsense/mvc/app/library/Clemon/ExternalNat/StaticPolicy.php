@@ -120,6 +120,16 @@ final class StaticPolicy
 
     public static function denial(object $item, array $state): ?string
     {
+        if (($item->addressType ?? null) === 'Dynamic') {
+            $entry = (array)$item;
+            $logical = ['externalAddress' => ''] + $entry;
+            if (!MappingEntry::valid((object)$logical) || !IpAddress::category($item->targetAddress)) {
+                return 'InvalidEntry';
+            }
+            $grants = DynamicPolicy::grants($state, $logical);
+            return $grants && ($item->externalAddress === '' || DynamicPolicy::allows($grants, $logical, $item->externalAddress))
+                ? null : 'LocalDenied';
+        }
         if ($reason = self::invalid($item)) {
             return $reason;
         }

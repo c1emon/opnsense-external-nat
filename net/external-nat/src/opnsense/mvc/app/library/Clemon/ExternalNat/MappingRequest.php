@@ -92,7 +92,7 @@ final class MappingRequest
         if ($action === 'cleanup') {
             self::require(count((array)$body) === 3 && is_object($body->mapping ?? null)
                 && !property_exists($body->mapping, 'metadata')
-                && in_array($body->mapping->addressType ?? null, ['Static', 'Direct'], true)
+                && in_array($body->mapping->addressType ?? null, ['Static', 'Direct', 'Dynamic'], true)
                 && is_string($body->mappingVersion ?? null) && preg_match('/^[1-9][0-9]*$/D', $body->mappingVersion));
             $items = [$body->mapping];
             $deletes = [];

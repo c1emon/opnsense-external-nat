@@ -100,6 +100,9 @@ final class Reconciliation
                 break;
             }
         }
+        if (!$run->blocked && !$run->halt && array_filter($run->state['records'], DynamicRows::parent(...))) {
+            DynamicFollow::expand($run, $pf, $facts);
+        }
         return ['risks' => $run->risks()];
     }
 }

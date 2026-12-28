@@ -24,7 +24,7 @@ verify($parse($old) === $config);
 foreach ([null, false, (object)[], ['bad'], [$profile, $profile], [['extra' => true] + $profile],
     [['mode' => 'Firewall', 'addressType' => 'Direct', 'family' => 'IPv6'] + $profile],
     [['family' => 'IPv5'] + $profile], [['protocol' => 'SCTP'] + $profile],
-    [['addressType' => 'Dynamic'] + $profile]] as $wrong) {
+    [['addressType' => 'Direct'] + $profile]] as $wrong) {
     rejects(fn() => $parse(['sharing' => $wrong] + $config));
 }
 foreach ([null, (object)[], 'Ports', ['Ports', 'Ports'], ['Mixed'], [1], [['Ports']]] as $bad) {

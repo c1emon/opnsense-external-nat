@@ -372,11 +372,7 @@ final class StateStore
         }
         $records = [];
         if ($format === 10) {
-            // The P5 executor cannot operate on a subset of a multi-address declaration.
-            foreach (MappingStorage::read($db, $state) as $key => $declaration) {
-                $records[$key] = MappingDeclaration::toStatic($declaration);
-            }
-            return $records;
+            return DynamicRows::expand(MappingStorage::read($db, $state));
         }
         $rows = $db->query('SELECT d.*, a.payload AS attempt FROM declarations d
             LEFT JOIN attempts a USING(mapping_id, mapping_version) ORDER BY d.rowid');
@@ -449,10 +445,8 @@ final class StateStore
             $stmt->bindValue(6, json_encode($state['orphans'], JSON_THROW_ON_ERROR), SQLITE3_TEXT);
             $stmt->execute()->finalize();
             if ($format === 10) {
-                $declarations = [];
-                foreach ($state['records'] as $key => $row) {
-                    $declarations[$key] = MappingDeclaration::fromStatic($key, $row, $state);
-                }
+                DynamicRows::sync($state['records']);
+                $declarations = DynamicRows::collapse($state['records'], $state);
                 MappingStorage::replace($db, $state, $declarations);
             } else {
                 self::writeLegacy($db, $state, $format);

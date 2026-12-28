@@ -62,7 +62,7 @@ final class MappingMaintenance
             throw new \DomainException('IdentityConflict');
         }
         $row['phase'] = 'Deleting';
-        $row['withdraw'] = true;
+        $row['withdraw'] = !DynamicRows::parent($row);
         $run->state['records'][$key] = $row;
         $run->saveDeclaration(cleanupOnly: true);
         try {
@@ -80,10 +80,14 @@ final class MappingMaintenance
                 throw new RuntimeException('Unclassified rules');
             }
             // A provably absent target needs no rewrite of a peer still awaiting withdrawal.
-            if (!empty($pf['reports'][$key]['runtime']['rules'])) {
-                MappingWithdrawal::withdraw($run, [$key => $row]);
+            $tasks = [$key => $row] + DynamicRows::children($run->state['records'], $key);
+            foreach ($tasks as $id => $_) {
+                if (!empty($pf['reports'][$id]['runtime']['rules'])) {
+                    MappingWithdrawal::withdraw($run, $tasks);
+                    break;
+                }
             }
-            unset($run->state['records'][$key]);
+            DynamicRows::remove($run->state['records'], $key);
             $run->saveDeclaration(cleanupOnly: true);
         } catch (Throwable) {
             $run->blockBatch();
@@ -208,6 +212,13 @@ final class MappingMaintenance
         $run->state = array_replace($run->state, $config);
         $affected = [];
         foreach ($run->state['records'] as $key => $row) {
+            if (isset($row['parent'])) {
+                if ($row['phase'] === 'Active' && StaticPolicy::denial((object)$row['entry'], $run->state)) {
+                    $affected[] = $row['entry']['mappingId'];
+                    $run->state['records'][$key]['withdraw'] = $run->state['records'][$key]['exiting'] = true;
+                }
+                continue;
+            }
             if (in_array($row['phase'], ['Stopped', 'Deleting'], true)
                 || !StaticPolicy::denial((object)$row['entry'], $run->state)) {
                 continue;
@@ -218,10 +229,12 @@ final class MappingMaintenance
             $row['withdraw'] = $row['endpointVersion'] !== null;
             $run->state['records'][$key] = $row;
         }
+        $affected = array_values(array_unique($affected));
         if ($preview) {
             return ['revision' => $config['revision'], 'affected' => $affected];
         }
-        $run->followUp = $raised || $affected || in_array(true, array_column($run->state['records'], 'withdraw'), true);
+        $run->followUp = $raised || $affected || array_filter($run->state['records'], DynamicRows::parent(...))
+            || in_array(true, array_column($run->state['records'], 'withdraw'), true);
         $run->saveDeclaration((bool)$affected);
         return ['committed' => true, 'affected' => $affected] + self::finishWithdrawals($run, false);
     }

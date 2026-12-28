@@ -28,6 +28,9 @@ final class MappingBatch
                 continue;
             }
             $reason = StaticPolicy::denial($item, $run->state);
+            if (!$reason && $item->addressType === 'Dynamic' && !DeviceCapabilities::dynamic($run->state, (array)$item)) {
+                $reason = 'UnsupportedProfile';
+            }
             if (!$reason && $local === null) {
                 $reason = 'EvidenceIncomplete';
             } elseif (!$reason && in_array($item->targetAddress, $local, true)) {
@@ -63,7 +66,7 @@ final class MappingBatch
                 if (isset($run->state['records'][$key])) {
                     $versions[$key] = $run->state['records'][$key]['mappingVersion'];
                     $run->state['records'][$key]['phase'] = 'Deleting';
-                    $run->state['records'][$key]['withdraw'] = true;
+                    $run->state['records'][$key]['withdraw'] = !DynamicRows::parent($run->state['records'][$key]);
                 }
             }
             if ($body->delete) {
@@ -75,7 +78,7 @@ final class MappingBatch
             }
             $verified = true;
             foreach ($body->delete as $id) {
-                unset($run->state['records']['@' . $id]);
+                DynamicRows::remove($run->state['records'], '@' . $id);
             }
             if ($versions) {
                 $run->saveDeclaration(cleanupOnly: true);
@@ -223,8 +226,13 @@ final class MappingBatch
             }
         } elseif ($wait !== null) {
             return $this->result($id, $intent, 'Rejected', $wait);
-        } elseif (($plan['wait'][$key] ?? null) === 'CapacityExceeded') {
-            $wait = 'CapacityExceeded';
+        } elseif ($item->addressType === 'Dynamic') {
+            // Reserve the declaration first. Actual candidates compete after the entire batch.
+            if (!$pf['complete'] || $run->risks()) {
+                return $this->result($id, $intent, 'Rejected', 'EvidenceIncomplete');
+            }
+        } elseif (in_array($plan['wait'][$key] ?? null, ['CapacityExceeded', 'EntryConflict'], true)) {
+            $wait = $plan['wait'][$key];
         } elseif (!isset($plan['open'][$key]) || !StaticAllocation::canExpand($run->state, $pf, $facts, $blocked)) {
             return $this->result($id, $intent, 'Rejected', 'EvidenceIncomplete');
         }
@@ -234,8 +242,21 @@ final class MappingBatch
             'phase' => 'Active', 'reason' => null, 'withdraw' => false, 'deviations' => [], 'confirming' => false,
             'endpointVersion' => null, 'device' => null, 'result' => null, 'appliedAt' => null,
         ];
+        if ($item->addressType === 'Dynamic') {
+            foreach (DynamicRows::children($run->state['records'], $key) as $child => $old) {
+                if (!empty($pf['reports'][$child]['runtime']['rules']) || isset($run->residual[$child])
+                    || MappingAttempts::countsEndpoint($old['phase'], $old)) {
+                    return $this->result($id, $intent, 'Rejected', 'PendingOperation');
+                }
+            }
+            DynamicRows::remove($run->state['records'], $key);
+            DynamicFollow::select($run->state, $row, $facts, $facts['local']);
+            $run->state['records'][$key] = $row;
+            $run->saveDeclaration();
+            return $this->result($id, $intent, 'Accepted', $row['reason'], ['MappingSaved', 'RevisionAdvanced'], $version);
+        }
         if ($wait !== null) {
-            $row['phase'] = $wait === 'CapacityExceeded' ? 'Active' : 'Paused';
+            $row['phase'] = in_array($wait, ['CapacityExceeded', 'EntryConflict'], true) ? 'Active' : 'Paused';
             $row['reason'] = $wait;
             $run->state['records'][$key] = $row;
             $run->saveDeclaration();

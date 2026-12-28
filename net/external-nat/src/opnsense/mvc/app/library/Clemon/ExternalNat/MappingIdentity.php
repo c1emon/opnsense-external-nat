@@ -18,7 +18,8 @@ final class MappingIdentity
     {
         $protocol = $entry['protocol'];
         return [
-            'external:' . $protocol . ':' . $entry['externalAddress'] . ':' . $entry['externalPort'],
+            ($entry['externalAddress'] === '' ? 'dynamic:' . $entry['interface'] . ':' . $entry['family'] : 'external')
+                . ':' . $protocol . ':' . $entry['externalAddress'] . ':' . $entry['externalPort'],
             'target:' . $protocol . ':' . $entry['targetAddress'] . ':' . $entry['targetPort'],
         ];
     }

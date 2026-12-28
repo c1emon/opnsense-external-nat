@@ -34,6 +34,10 @@ final class OperationFacts
     /** A routed VIP is never required on the WAN. Its ingress binding still must be up. */
     public static function entryAvailable(?array $facts, array $entry): ?bool
     {
+        if (($entry['addressType'] ?? '') === 'Dynamic') {
+            $set = $facts['dynamic'][$entry['family']] ?? null;
+            return $set === null ? null : isset($set[$entry['externalAddress']]);
+        }
         if ($entry['mode'] === 'Firewall') {
             return match ($facts['link'] ?? null) {
                 'Up' => is_bool($facts['ipv6Enabled'] ?? null) ? $facts['ipv6Enabled'] : null,
@@ -64,6 +68,7 @@ final class OperationFacts
     {
         try {
             $run->store->stability->poll($run->state, InterfaceFacts::current(...));
+            $run->sampled = true;
         } catch (Throwable) {
             $run->blocked = $run->blocked || $run->store->stability->blocked();
             self::track($run, 'interfaces', null);
