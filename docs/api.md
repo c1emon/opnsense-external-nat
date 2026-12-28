@@ -12,7 +12,7 @@
 
 沿用 v1-d2 的[双栈样例](../../external-nat-controller/contracts/gateway/v1/examples/static-dual-stack.json)与[验收条件](../../external-nat-controller/docs/m4a2.md)。同一逻辑 WAN 可分别授权 IPv4 和 IPv6。按每条规则允许的完整族、模式、协议和来源组合公布已验证能力。跨规则仅合并完整组合，禁止把不同规则的协议和族重新配对。
 
-`interfaces` 按接口与族精确筛选。查询包含未授权或不存在的组合时整批拒绝。采集不可信的获准组合返回 Unknown，其他可确定的组合照常返回。采样时间和剩余寿命的自然递减不触发令牌变化，资格变化必须可见。外部 ULA 的限制见[地址资格](requirements.md)。样例中的 Full 仅表示模拟设备条件，实际构建须单独核验。
+`interfaces` 按接口与族精确筛选。查询包含未授权或不存在的组合时整批拒绝。采集不可信的获准组合返回 Unknown，其他可确定的组合照常返回。采样时间和剩余寿命的自然递减不触发令牌变化，资格变化必须可见。外部 ULA 的限制见[地址资格](requirements.md)。样例中的 Full 仅表示模拟设备条件。[0.8.0 最终实验包](m4a2-device.md)仅在核心产品 `opnsense` 26.7 和插件 `os-external-nat` 0.8.0 均为 amd64 时报告 Full。候选包、其他产品或版本及架构不符时为 Unsupported，profiles 为空。最终包仅公布已授权且已登记 Anchor 的单入口静态同族 DNAT 组合，`multipleExternalEntries` 为空。
 
 ## 传输与权限
 

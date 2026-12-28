@@ -16,9 +16,9 @@ docker run --rm --network none --read-only --tmpfs /tmp:rw,nosuid,nodev \
 
 ## M4A.2 本地范围
 
-本轮共 46 次本地运行。[接口事实](local/dual-facts.php)和[本地授权](local/dual-policy.php)验证两族独立取值、地址资格及精确能力组合。[四项闭环](local/dual-cycle.php)与[规则回读](local/dual-pf.php)覆盖单族失址、Unknown、共享 Anchor 保护、实际偏差和重建。原生探针、PF 文本及转发效果仍待隔离来宾验证。
+本轮共 46 次本地运行。[接口事实](local/dual-facts.php)和[本地授权](local/dual-policy.php)验证两族独立取值、地址资格及精确能力组合。[四项闭环](local/dual-cycle.php)与[规则回读](local/dual-pf.php)覆盖单族失址、Unknown、共享 Anchor 保护、实际偏差和重建。原生探针、PF 文本及转发效果见[隔离来宾记录](../docs/m4a2-device.md)。
 
-跨仓回归由 [Controller 的 TestDualStackPHP](../../external-nat-controller/docs/m4a2.md) 单独启动，不计入上述 46 次。[标准输入输出适配器](support/dual-wire.php)只在无网络容器中使用，模拟平台版本、完整设备资格、接口与 PF。请求解析、策略、映射服务和临时 SQLite 走插件实现，退出前检查声明和模拟规则均已撤净。设备构建的能力开关保持关闭。
+跨仓回归由 [Controller 的 TestDualStackPHP](../../external-nat-controller/docs/m4a2.md) 单独启动，不计入上述 46 次。[标准输入输出适配器](support/dual-wire.php)只在无网络容器中使用，模拟平台版本、完整设备资格、接口与 PF。请求解析、策略、映射服务和临时 SQLite 走插件实现，退出前检查声明和模拟规则均已撤净。本地模拟不授予设备资格。
 
 ## M4A.1 本地范围
 

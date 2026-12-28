@@ -19,8 +19,11 @@ verify(array_column($profiles, 'multipleExternalEntries') === [[], []]);
 verify(StaticProfile::profiles(['IPv4/UDP'], ['IPv4/TCP']) === []);
 $cap = ['platformVersion' => '26.7', 'pluginVersion' => '0.8.0', 'registerAnchors' => true,
     'verifiedBuild' => true, 'authorized' => true, 'combinations' => StaticProfile::COMBINATIONS];
-foreach ([[], ['verifiedBuild' => false], ['platformVersion' => '26.7.1'], ['pluginVersion' => '0.6.7'],
-    ['pluginVersion' => '0.7.1']] as $change) {
+$full = Snapshot::capabilities($cap);
+verify($full['compatibility'] === 'Full' && array_map(static fn($p) => $p['family'] . '/' . $p['protocol'],
+    $full['profiles']) === ['IPv4/TCP', 'IPv4/UDP', 'IPv6/TCP', 'IPv6/UDP']);
+foreach ([['verifiedBuild' => false], ['platformVersion' => '26.7.1'], ['pluginVersion' => '0.6.7'],
+    ['pluginVersion' => '0.7.0'], ['pluginVersion' => '0.7.1'], ['pluginVersion' => '0.8.1']] as $change) {
     $result = Snapshot::capabilities($change + $cap);
     verify($result['compatibility'] === 'Unsupported' && !$result['profiles']);
 }
