@@ -14,7 +14,8 @@ try {
     $store = new StateStore();
     $data = $store->locked(function () use ($store) {
         $state = $store->mappings();
-        $data = InterfaceQuery::discover($state, InterfaceFacts::current(...));
+        $data = InterfaceQuery::discover($state, static fn() =>
+            $store->stability->observe($state, InterfaceFacts::current(...)));
         $store->hint->sample($state['revision'], 'interfaces', InterfaceQuery::sample($data['interfaces']));
         return $data;
     });

@@ -1,0 +1,112 @@
+<?php
+namespace Clemon\ExternalNat;
+
+require __DIR__ . '/../support/common.php';
+classes(__DIR__ . '/../../net/external-nat/src/opnsense/mvc/app/library/Clemon/ExternalNat');
+
+$path = sys_get_temp_dir() . '/enat-' . bin2hex(random_bytes(8));
+$stability = new AddressStability($path);
+$v4 = ['addressTypes' => ['Dynamic']] + rule();
+$v6 = ['name' => 'v6', 'families' => ['IPv6'], 'addressCategories' => ['GlobalUnicast', 'ULA'],
+    'externalCIDRs' => ['2606:4700::/32', 'fd40::/64']] + $v4;
+$state = ['revision' => '1', 'interface' => 'wan', 'rules' => [$v4, $v6]];
+$binding = ['device' => 'vtnet1', 'IPv4' => 'dhcp', 'IPv6' => 'dhcp6'];
+$flags = array_fill_keys(['temporary', 'deprecated', 'tentative', 'duplicated', 'detached', 'anycast'], false);
+$a = ['address' => '2606:4700:0:0::1', 'prefixLength' => 64, 'flags' => $flags,
+    'preferredUntil' => 80, 'validUntil' => 90];
+$b = ['address' => '2606:4700::2', 'preferredUntil' => -1, 'validUntil' => -1] + $a;
+$sample = ['index' => 4, 'now' => 10, 'monotonic' => 10000, 'observed' => 12, 'link' => 'Up',
+    'carrier' => 'Ethernet', 'boot' => 'boot1', 'instance' => 'link1', 'ipv6Enabled' => true,
+    'IPv4' => [['address' => '10.40.0.2', 'prefixLength' => 24], ['address' => '10.41.0.2', 'prefixLength' => 24]],
+    'IPv6' => [$a, $b, ['address' => 'fd40::3'] + $b, ['address' => 'fe80::2'] + $b]];
+$probe = static function (array $values = [], array $config = [], array $last = []) use ($sample, $binding) {
+    $samples = [$values + $sample, $last + $values + $sample];
+    return InterfaceFacts::collect(static fn() => $config + $binding, static function () use (&$samples) {
+        return json_encode(array_shift($samples), JSON_THROW_ON_ERROR);
+    });
+};
+$poll = static function (array $facts) use ($state, $stability) {
+    $stability->poll($state, static fn() => $facts);
+    return $stability->read($state, $facts)['dynamic'];
+};
+$discover = static function (array $facts, array $extra = []) use ($state, $stability) {
+    $config = $state;
+    array_push($config['rules'], ...$extra);
+    return InterfaceQuery::discover($config, static fn() => $stability->read($config, $facts))['interfaces'];
+};
+$initial = $probe();
+$view = $discover($initial);
+verify(!file_exists($path));
+verify(array_column($view, 'state') === ['NotReady', 'NotReady']);
+verify($view[0]['reasons'] === ['AddressStabilizing'] && array_column($view[0]['addresses'], 'address') === ['10.40.0.2']);
+verify(array_column($view[1]['addresses'], 'address') === ['2606:4700::1', '2606:4700::2']);
+$raw = static fn($items) => json_encode(['revision' => '1', 'interfaces' => $items], JSON_THROW_ON_ERROR);
+verify(count(InterfaceQuery::response($raw($view), [])['interfaces']) === 2);
+verify(InterfaceQuery::response($raw($view), ['opt1/IPv4' => true])['error']['code'] === 'LocalDenied');
+verify(!str_contains($raw($view), 'link1') && !str_contains($raw($view), 'vtnet1'));
+foreach ([['state' => 'Ready', 'reasons' => []], ['addresses' => []], ['reasons' => ['NoAddress']]] as $bad) {
+    rejects(static fn() => InterfaceQuery::response($raw([$bad + $view[0]]), []));
+}
+$overlap = $discover($initial, [rule()]);
+verify($overlap[0]['state'] === 'Ready' && array_column($overlap[0]['addresses'], 'state') === ['Available']);
+verify($initial['addresses']['IPv6'] === null); // DHCPv6 does not widen the legacy Static profile.
+$poll($initial);
+$at = static fn($millis) => ['now' => intdiv($millis, 1000), 'monotonic' => $millis];
+$before = $poll($probe($at(69999)));
+verify($before['IPv4'] === ['10.40.0.2' => 'Stabilizing']);
+$due = $probe($at(70000));
+$previous = file_get_contents($path);
+verify($discover($due)[0]['state'] === 'NotReady' && file_get_contents($path) === $previous);
+$ready = $poll($due);
+verify($ready['IPv4'] === ['10.40.0.2' => 'Available']);
+verify($ready['IPv6'] === ['2606:4700::1' => 'Available', '2606:4700::2' => 'Available']);
+verify($discover($due)[1]['state'] === 'Ready');
+// A read may shorten an expiry or discard an address, never reset another address's clock.
+$reduced = $probe($at(71000) + ['IPv6' => [['preferredUntil' => 72] + $a, $b]]);
+verify($discover($reduced)[1]['state'] === 'Ready');
+$afterExpiry = $discover($probe($at(73000)));
+verify(array_column($afterExpiry[1]['addresses'], 'state') === ['Stabilizing', 'Available']);
+verify($discover($probe($at(74000) + ['IPv6' => [$b]]))[1]['state'] === 'Ready');
+verify(array_column($discover($probe($at(75000)))[1]['addresses'], 'state') === ['Stabilizing', 'Available']);
+$poll($initial);
+$poll($due);
+// A renewal seen only after the last confirmed deadline cannot bridge the gap for A.
+$renewed = $probe($at(80000) + ['IPv6' => [['preferredUntil' => 89] + $a, $b]]);
+verify($poll($renewed)['IPv6'] === ['2606:4700::1' => 'Stabilizing', '2606:4700::2' => 'Available']);
+$mixed = $discover($renewed);
+verify(InterfaceQuery::response($raw($mixed), [])['interfaces'][1]->state === 'Ready');
+foreach (array_keys($flags) as $flag) {
+    $excluded = ['flags' => [$flag => true] + $flags] + $b;
+    verify($probe(['IPv6' => [$excluded]])['dynamicAddresses']['IPv6'] === []);
+}
+verify($probe($at(80000))['dynamicAddresses']['IPv6'] === ['2606:4700::2', 'fd40::3', 'fe80::2']);
+foreach ([['flags' => null], ['preferredUntil' => null], ['validUntil' => null], ['preferredUntil' => 91]] as $bad) {
+    $missing = $probe($at(81000) + ['IPv6' => [$bad + $a, $b]]);
+    verify(array_column($discover($missing), 'state') === ['Ready', 'Unknown']);
+}
+verify($poll($missing)['IPv6'] === null);
+$recovered = $poll($probe($at(82000)));
+verify($recovered['IPv6'] === ['2606:4700::2' => 'Stabilizing'] && $recovered['IPv4'] === $ready['IPv4']);
+foreach (['index' => 5, 'instance' => 'link2', 'boot' => 'boot2', 'carrier' => 'PPP'] as $key => $other) {
+    rejects(static fn() => $probe([], [], [$key => $other]));
+}
+// Old PPPoE carrier addresses do not attest to either IPCP or IPv6CP for a new session.
+foreach ([['carrier' => 'PPP'], ['instance' => null], ['boot' => null], []] as $bad) {
+    $unknown = $probe($bad, $bad ? [] : ['device' => 'pppoe0', 'IPv4' => 'pppoe']);
+    verify(array_column($discover($unknown), 'state') === ['Unknown', 'Unknown']);
+}
+$rebuilt = $poll($probe($at(83000) + ['instance' => 'link2']));
+verify($rebuilt['IPv4'] === ['10.40.0.2' => 'Stabilizing']);
+$down = $probe(['link' => 'Down']);
+verify($poll($down) === ['IPv4' => [], 'IPv6' => []] && !file_exists($path));
+verify($discover($down)[0]['reasons'] === ['LinkDown']);
+foreach ([$at(9000), $at(71000) + ['boot' => 'boot2'], $at(161000)] as $break) {
+    $poll($initial);
+    $poll($due);
+    verify($poll($probe($break))['IPv4'] === ['10.40.0.2' => 'Stabilizing']);
+}
+file_put_contents($path, '{"now":"broken"}');
+verify($discover($initial)[0]['state'] === 'NotReady');
+rejects(static fn() => $stability->poll($state, static fn() => throw new \RuntimeException()));
+verify(!file_exists($path));
+echo "Dynamic native samples, binding, lifetimes and monotonic continuity passed\n";

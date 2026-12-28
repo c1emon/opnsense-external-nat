@@ -87,7 +87,7 @@ final class StaticPolicy
         return IpAddress::category($ip);
     }
 
-    private static function matchesPort(array $ports, int $port): bool
+    public static function matchesPort(array $ports, int $port): bool
     {
         foreach ($ports as $range) {
             $bounds = explode('-', $range);
@@ -112,7 +112,7 @@ final class StaticPolicy
         if (!MappingEntry::valid($item)) {
             return 'InvalidEntry';
         }
-        if (!StaticProfile::supports((array)$item)) {
+        if ($item->addressType === 'Dynamic' || !StaticProfile::supports((array)$item)) {
             return 'UnsupportedProfile';
         }
         return self::category($item->externalAddress) && self::category($item->targetAddress) ? null : 'InvalidEntry';

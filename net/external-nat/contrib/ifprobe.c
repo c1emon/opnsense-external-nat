@@ -2,6 +2,8 @@
 #include <sys/types.h>
 #include <sys/socket.h>
 #include <sys/ioctl.h>
+#include <sys/sysctl.h>
+#include <sys/time.h>
 #include <net/if.h>
 #include <net/if_dl.h>
 #include <net/if_types.h>
@@ -51,7 +53,9 @@ prefix(const struct sockaddr *sa, int family)
 static intmax_t
 deadline(uint32_t duration, time_t expires)
 {
-    return duration == ND6_INFINITE_LIFETIME ? -1 : expires;
+    if (duration == ND6_INFINITE_LIFETIME)
+        return -1;
+    return expires < 0 ? -2 : expires; /* invalid, never an infinite grant */
 }
 
 static void
@@ -147,13 +151,27 @@ main(int argc, char **argv)
              data->ifi_type == IFT_ETHER)
         state = "Up";
 
+    /* Only Ethernet exposes a usable instance here. A PPP interface index
+     * and its residual IPs cannot identify the current PPPoE session. */
+    struct timeval boot;
+    size_t size = sizeof(boot);
+    if (data->ifi_type == IFT_ETHER && data->ifi_lastchange.tv_sec > 0 &&
+        sysctlbyname("kern.boottime", &boot, &size, NULL, 0) == 0 &&
+        size == sizeof(boot) && boot.tv_sec > 0) {
+        printf("{\"carrier\":\"Ethernet\",\"boot\":\"%jd.%06jd\","
+               "\"instance\":\"%jd.%06jd\",",
+               (intmax_t)boot.tv_sec, (intmax_t)boot.tv_usec,
+               (intmax_t)data->ifi_lastchange.tv_sec, (intmax_t)data->ifi_lastchange.tv_usec);
+    } else {
+        printf("{");
+    }
     int fd = socket(AF_INET6, SOCK_DGRAM, 0);
     struct in6_ndireq nd = {0};
     strlcpy(nd.ifname, dev, sizeof(nd.ifname));
     const char *enabled = "null";
     if (fd >= 0 && ioctl(fd, SIOCGIFINFO_IN6, &nd) == 0)
         enabled = boolean(!(nd.ndi.flags & ND6_IFF_IFDISABLED));
-    printf("{\"index\":%u,\"link\":\"%s\",\"ipv6Enabled\":%s", index, state, enabled);
+    printf("\"index\":%u,\"link\":\"%s\",\"ipv6Enabled\":%s", index, state, enabled);
     const int families[] = {AF_INET, AF_INET6};
     for (int k = 0; k < 2; k++) {
         printf(",\"IPv%d\":[", k == 0 ? 4 : 6);
@@ -172,11 +190,13 @@ main(int argc, char **argv)
     if (fd >= 0)
         close(fd);
     struct timespec ts;
-    if (index != if_nametoindex(dev) || clock_gettime(CLOCK_MONOTONIC_FAST, &ts) != 0)
+    if (index != if_nametoindex(dev) || clock_gettime(CLOCK_MONOTONIC, &ts) != 0)
         return 1;
     time_t observed = time(NULL);
     if (observed <= 0)
         return 1;
-    printf(",\"now\":%jd,\"observed\":%jd}\n", (intmax_t)ts.tv_sec, (intmax_t)observed);
+    printf(",\"now\":%jd,\"monotonic\":%jd,\"observed\":%jd}\n",
+           (intmax_t)ts.tv_sec, (intmax_t)ts.tv_sec * 1000 + ts.tv_nsec / 1000000,
+           (intmax_t)observed);
     return fflush(stdout) || ferror(stdout);
 }

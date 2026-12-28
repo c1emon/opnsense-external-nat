@@ -40,8 +40,8 @@ final class InterfaceFacts
             if ($raw === false || strlen($raw) > 65536) {
                 throw new RuntimeException('Unreadable assignment state');
             }
-            $todo = json_decode($raw, false, 8, JSON_THROW_ON_ERROR);
-            if (!is_object($todo) || property_exists($todo, $interface)) {
+            $todo = MappingRequest::decode($raw);
+            if (property_exists($todo, $interface)) {
                 throw new RuntimeException('Pending interface assignment');
             }
             foreach ($todo as $change) {
@@ -68,21 +68,40 @@ final class InterfaceFacts
             throw new RuntimeException('Interface disappeared during observation', 0, $error);
         }
         if ($after['device'] !== $before['device'] || $first->index !== $last->index || $last->now < $first->now
+            || ($first->carrier ?? null) !== ($last->carrier ?? null)
+            || ($first->instance ?? null) !== ($last->instance ?? null)
+            || ($first->boot ?? null) !== ($last->boot ?? null)
             || $first->link !== $last->link || $last->link === 'Unknown') {
             throw new RuntimeException('Observation changed');
         }
+        // Old probes can still serve Static. Never infer a Dynamic binding from index alone.
+        $trusted = ($last->carrier ?? null) === 'Ethernet'
+            && !preg_match('/^ppp/i', $before['device']) && ($before['IPv4'] ?? '') !== 'pppoe'
+            && is_string($last->instance ?? null) && $last->instance !== ''
+            && is_string($last->boot ?? null) && $last->boot !== ''
+            && is_int($first->monotonic ?? null) && is_int($last->monotonic ?? null)
+            && intdiv($first->monotonic, 1000) === $first->now && intdiv($last->monotonic, 1000) === $last->now
+            && $first->monotonic >= 0 && $last->monotonic >= $first->monotonic;
         // Routed VIPs require IPv6 on the ingress device, independently of WAN addresses.
         $ipv6Enabled = is_bool($first->ipv6Enabled ?? null) && $first->ipv6Enabled === ($last->ipv6Enabled ?? null)
             ? $first->ipv6Enabled : null;
-        $addresses = [];
+        $addresses = $dynamic = $instances = $deadlines = [];
         foreach (StaticProfile::FAMILIES as $family) {
             // null means that the family could not be verified. [] means confirmed unavailable.
-            $addresses[$family] = $last->link === 'Down' ? []
-                : self::eligible($before, $after, $family, $first, $last, $ipv6Enabled);
+            $mode = $before[$family] ?? '';
+            $dynamicMode = $family === 'IPv6' && in_array($mode, ['dhcp6', 'slaac'], true);
+            $eligible = $last->link === 'Down' ? []
+                : self::eligible($before, $after, $family, $first, $last, $ipv6Enabled, $deadlines);
+            $addresses[$family] = $dynamicMode && $last->link !== 'Down' ? null : $eligible;
+            $instances[$family] = $trusted && $mode === ($after[$family] ?? '')
+                ? implode('/', [$before['device'], $last->index, $last->instance, $mode]) : null;
+            $dynamic[$family] = $instances[$family] === null ? null : $eligible;
         }
         return [
             'device' => $before['device'], 'link' => $last->link,
             'ipv6Enabled' => $ipv6Enabled, 'addresses' => $addresses,
+            'dynamicAddresses' => $dynamic, 'instances' => $instances, 'deadlines' => $deadlines,
+            'boot' => $trusted ? $last->boot : null, 'monotonic' => $trusted ? $last->monotonic : null,
             'observedAt' => gmdate('c', $last->observed),
         ];
     }
@@ -94,7 +113,7 @@ final class InterfaceFacts
 
     private static function decode(string $raw): object
     {
-        $sample = json_decode($raw, false, 8, JSON_THROW_ON_ERROR);
+        $sample = MappingRequest::decode($raw);
         if (
             !is_int($sample->index ?? null) || $sample->index <= 0
             || !is_int($sample->now ?? null) || $sample->now < 0
@@ -107,13 +126,12 @@ final class InterfaceFacts
     }
 
     private static function eligible(
-        array $before, array $after, string $family, object $first, object $last, ?bool $ipv6Enabled
+        array $before, array $after, string $family, object $first, object $last, ?bool $ipv6Enabled, array &$deadlines
     ): ?array
     {
-        // IPv6 currently requires a static Ethernet binding. Dynamic modes need separate qualification.
         $mode = $before[$family] ?? '';
         if ($mode !== ($after[$family] ?? '') || (IpAddress::family($mode) !== $family
-            && !($family === 'IPv4' && $mode === 'dhcp'))) {
+            && !in_array($mode, $family === 'IPv4' ? ['dhcp'] : ['dhcp6', 'slaac'], true))) {
             return null;
         }
         if ($family === 'IPv6' && $ipv6Enabled !== true) {
@@ -129,6 +147,9 @@ final class InterfaceFacts
                 || ($record['preferredUntil'] !== -1 && $record['preferredUntil'] <= $last->now)
                 || ($record['validUntil'] !== -1 && $record['validUntil'] <= $last->now))) {
                 continue;
+            }
+            if ($family === 'IPv6' && $record['preferredUntil'] !== -1) {
+                $deadlines[$address] = $record['preferredUntil'];
             }
             $eligible[] = $address;
         }

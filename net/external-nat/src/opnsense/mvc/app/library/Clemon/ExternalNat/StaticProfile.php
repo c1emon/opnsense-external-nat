@@ -9,11 +9,12 @@ final class StaticProfile
     public const COMBINATIONS = [
         'IPv4/DNAT/TCP/Static', 'IPv4/DNAT/UDP/Static', 'IPv6/DNAT/TCP/Static', 'IPv6/DNAT/UDP/Static',
         'IPv6/Firewall/TCP/Direct', 'IPv6/Firewall/UDP/Direct',
+        'IPv4/DNAT/TCP/Dynamic', 'IPv4/DNAT/UDP/Dynamic', 'IPv6/DNAT/TCP/Dynamic', 'IPv6/DNAT/UDP/Dynamic',
     ];
     public const PROTOCOLS = ['TCP', 'UDP'];
     public const RULE_FIELDS = [
         'families' => self::FAMILIES, 'modes' => ['DNAT', 'Firewall'],
-        'protocols' => self::PROTOCOLS, 'addressTypes' => ['Static', 'Direct'],
+        'protocols' => self::PROTOCOLS, 'addressTypes' => ['Static', 'Direct', 'Dynamic'],
     ];
 
     public static function supports(array $entry): bool

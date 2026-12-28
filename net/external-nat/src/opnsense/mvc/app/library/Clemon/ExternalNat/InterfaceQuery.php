@@ -36,7 +36,11 @@ final class InterfaceQuery
         $families = [];
         foreach ($state['rules'] as $rule) {
             if (StaticProfile::enabled($rule) && in_array('DNAT', $rule['modes'], true)) {
-                $families += array_fill_keys($rule['families'], true);
+                foreach ($rule['families'] as $family) {
+                    foreach ($rule['addressTypes'] as $type) {
+                        $families[$family][$type][] = $rule;
+                    }
+                }
             }
         }
         if (!$families) {
@@ -52,23 +56,32 @@ final class InterfaceQuery
         foreach (array_intersect(StaticProfile::FAMILIES, array_keys($families)) as $family) {
             $item = ['interface' => $state['interface'], 'family' => $family,
                 'observedAt' => $facts['observedAt'] ?? gmdate('c')];
-            $candidates = $facts['addresses'][$family] ?? null;
-            if ($candidates === null) {
-                $result['interfaces'][] = $item + ['state' => 'Unknown', 'addresses' => [], 'reasons' => ['ObservationFailed']];
-                continue;
-            }
+            $static = isset($families[$family]['Static']) ? ($facts['addresses'][$family] ?? null) : [];
+            $dynamic = isset($families[$family]['Dynamic']) ? ($facts['dynamic'][$family] ?? null) : [];
             $addresses = [];
-            foreach ($candidates as $ip) {
-                foreach ($state['rules'] as $rule) {
+            foreach ($static ?? [] as $ip) {
+                foreach ($families[$family]['Static'] as $rule) {
                     if (StaticPolicy::allowsAddress($rule, $ip)) {
-                        $addresses[] = ['address' => $ip, 'category' => StaticPolicy::category($ip), 'state' => 'Available'];
+                        $addresses[$ip] = ['address' => $ip, 'category' => StaticPolicy::category($ip), 'state' => 'Available'];
                         break;
                     }
                 }
             }
-            $reason = $facts['link'] === 'Down' ? 'LinkDown' : ($candidates ? 'NoEligibleAddress' : 'NoAddress');
-            $result['interfaces'][] = $item + ['state' => $addresses ? 'Ready' : 'NotReady', 'addresses' => $addresses,
-                'reasons' => $addresses ? [] : [$reason]];
+            if (!$addresses && ($dynamic === null || ($static === null && !isset($families[$family]['Dynamic'])))) {
+                $result['interfaces'][] = $item + ['state' => 'Unknown', 'addresses' => [], 'reasons' => ['ObservationFailed']];
+                continue;
+            }
+            foreach ($dynamic ?? [] as $ip => $status) {
+                if (AddressStability::allowed($families[$family]['Dynamic'], $family, $ip)) {
+                    $addresses[$ip] ??= ['address' => $ip, 'category' => StaticPolicy::category($ip), 'state' => $status];
+                }
+            }
+            $ready = in_array('Available', array_column($addresses, 'state'), true);
+            $held = $static || !empty($facts['dynamicAddresses'][$family]) || !empty($facts['addresses'][$family]);
+            $reason = $facts['link'] === 'Down' ? 'LinkDown' : ($held ? 'NoEligibleAddress' : 'NoAddress');
+            $result['interfaces'][] = $item + ['state' => $ready ? 'Ready' : 'NotReady',
+                'addresses' => array_values($addresses),
+                'reasons' => $ready ? [] : [$addresses ? 'AddressStabilizing' : $reason]];
         }
         return $result;
     }
@@ -83,7 +96,7 @@ final class InterfaceQuery
 
     public static function response(string $raw, array $queries): array
     {
-        $data = json_decode($raw, false, 10, JSON_THROW_ON_ERROR);
+        $data = MappingRequest::decode($raw);
         if (!is_string($data->revision ?? null) || !preg_match('/^(0|[1-9][0-9]*)$/D', $data->revision)
             || !is_array($data->interfaces ?? null) || count($data->interfaces) > count(StaticProfile::FAMILIES) || count((array)$data) !== 2) {
             throw new InvalidArgumentException();
@@ -98,8 +111,10 @@ final class InterfaceQuery
                 || !($time = \DateTimeImmutable::createFromFormat(DATE_ATOM, $item->observedAt))
                 || $time->format(DATE_ATOM) !== $item->observedAt || !is_array($item->reasons ?? null)
                 || !match ($item->state ?? null) {
-                    'Ready' => $item->addresses && !$item->reasons,
-                    'NotReady' => !$item->addresses && in_array($item->reasons, [['LinkDown'], ['NoEligibleAddress'], ['NoAddress']], true),
+                    'Ready' => in_array('Available', array_column($item->addresses, 'state'), true) && !$item->reasons,
+                    'NotReady' => $item->addresses
+                        ? $item->reasons === ['AddressStabilizing'] && !in_array('Available', array_column($item->addresses, 'state'), true)
+                        : in_array($item->reasons, [['LinkDown'], ['NoEligibleAddress'], ['NoAddress']], true),
                     'Unknown' => !$item->addresses && $item->reasons === ['ObservationFailed'],
                     default => false,
                 }) {
@@ -113,7 +128,8 @@ final class InterfaceQuery
             $seen = [];
             foreach ($item->addresses as $address) {
                 if (!is_string($address->address ?? null) || count((array)$address) !== 3
-                    || ($address->state ?? null) !== 'Available' || !isset($address->category)
+                    || !in_array($address->state ?? null, ['Available', 'Stabilizing'], true) || !isset($address->category)
+                    || ($address->state === 'Stabilizing' && $address->category === 'ULA')
                     || IpAddress::family($address->address) !== $item->family
                     || IpAddress::canonical($address->address) !== $address->address || isset($seen[$address->address])
                     || StaticPolicy::category($address->address) !== $address->category) {

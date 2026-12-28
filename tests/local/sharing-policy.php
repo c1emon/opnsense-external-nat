@@ -42,7 +42,7 @@ verify(StaticProfile::profiles([$keys[0]], $all, $profiles, [['multipleExternalE
     [0]['multipleExternalEntries'] === []);
 verify(StaticProfile::profiles([], $all, $combined, $combined) === []);
 verify(array_column(StaticProfile::profiles($all, $all, $combined, $combined), 'multipleExternalEntries')
-    === [['Combined'], ['Combined'], ['Combined'], ['Combined'], [], []]);
+    === [['Combined'], ['Combined'], ['Combined'], ['Combined'], [], [], [], [], [], []]);
 configure($store, $service, ['sharing' => [$profile], 'maxEndpoints' => 0]);
 $snapshot = Snapshot::local($store);
 verify($snapshot['sharing'] === [$profile] && $snapshot['combinations'] === [$keys[0]]);

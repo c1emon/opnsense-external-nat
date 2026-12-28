@@ -41,6 +41,11 @@ for ($round = 0; $round < 2; ++$round) {
         $state = $store->recoverStorage();
         if (!$state['registerAnchors'] && !$state['records'] && !$store->disabling()
             && !$state['retiring'] && !$state['emergencyDisabled']) {
+            // Keep observing authorized addresses even before PF anchor registration.
+            $store->locked(static function () use ($store) {
+                $store->stability->poll($store->operationState(), \Clemon\ExternalNat\InterfaceFacts::current(...));
+                return [];
+            });
             exit;
         }
         $service->inspectCycle();

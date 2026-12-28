@@ -15,6 +15,11 @@ final class OperationFacts
         } catch (Throwable) {
             $device = null;
         }
+        try {
+            $run->store->stability->checkDevice($device);
+        } catch (Throwable) {
+            $run->blocked = true;
+        }
         self::track($run, 'device', $device === null ? null : [$device]);
         return $device;
     }
@@ -54,18 +59,31 @@ final class OperationFacts
         return $facts;
     }
 
+    /** Discovery remains independent of PF and of the presence of declarations. */
+    public static function sampleInterface(MappingOperation $run): void
+    {
+        try {
+            $run->store->stability->poll($run->state, InterfaceFacts::current(...));
+        } catch (Throwable) {
+            $run->blocked = $run->blocked || $run->store->stability->blocked();
+            self::track($run, 'interfaces', null);
+            syslog(LOG_ERR, 'External NAT dynamic discovery incomplete');
+        }
+    }
+
     public static function interfaceFacts(MappingOperation $run): array
     {
         $items = $facts = null;
         try {
-            $facts = InterfaceFacts::current($run->state['interface']);
+            $facts = $run->store->stability->observe($run->state, InterfaceFacts::current(...));
             $items = InterfaceQuery::discover($run->state, static fn() => $facts)['interfaces'];
             $items = InterfaceQuery::sample($items);
             return $facts;
         } finally {
+            $run->blocked = $run->blocked || $run->store->stability->blocked();
             self::track($run, 'device', $facts ? [$facts['device']] : null);
             self::track($run, 'interfaces', $items);
-            unset($facts['observedAt'], $facts['local']);
+            unset($facts['observedAt'], $facts['local'], $facts['monotonic'], $facts['deadlines']);
             self::track($run, 'binding', $facts);
         }
     }

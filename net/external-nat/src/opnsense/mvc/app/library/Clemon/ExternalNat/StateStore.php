@@ -9,6 +9,7 @@ use SQLite3;
 final class StateStore
 {
     public readonly RuntimeHint $hint;
+    public readonly AddressStability $stability;
     private const SHARING = 'CREATE TABLE sharing (id INTEGER PRIMARY KEY CHECK (id = 1), profiles TEXT NOT NULL) STRICT';
     private const TABLES = [
         'gateway' => 'CREATE TABLE gateway (
@@ -42,6 +43,7 @@ final class StateStore
         private readonly string $lockFile = '/var/run/external-nat.lock'
     ) {
         $this->hint = new RuntimeHint($lockFile . '.hint');
+        $this->stability = new AddressStability($lockFile . '.stability');
     }
 
     private function open(int $flags): SQLite3

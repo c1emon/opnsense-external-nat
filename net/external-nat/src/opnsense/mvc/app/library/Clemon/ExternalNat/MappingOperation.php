@@ -56,6 +56,11 @@ final class MappingOperation
             $response = ['error' => ['code' => 'RevisionConflict']];
         } else {
             try {
+                if (in_array($action, ['inspect', 'recover', 'rebind'], true)
+                    || ($action === 'apply' && array_filter($body->upsert,
+                        static fn($op) => ($op->mapping->addressType ?? null) === 'Dynamic'))) {
+                    OperationFacts::sampleInterface($this);
+                }
                 $response = match ($action) {
                     'check' => (new MappingBatch($this))->check($body->candidates),
                     'observe' => RuntimeObservation::observe($this),

@@ -13,6 +13,9 @@ class InterfaceFacts
     public static bool $failBinding = false;
     public static string $device = 'vtnet2';
     public static string $link = 'Up';
+    public static int $monotonic = 1000;
+    public static string $boot = 'boot1';
+    public static string $instance = 'instance1';
 
     public static function binding(string $path, string $name): array
     {
@@ -34,6 +37,8 @@ class InterfaceFacts
             null => null,
         };
         return ['device' => self::$device, 'link' => self::$link, 'ipv6Enabled' => self::$ipv6Enabled,
+            'monotonic' => self::$monotonic, 'boot' => self::$boot,
+            'instances' => array_fill_keys(['IPv4', 'IPv6'], self::$device . '/' . self::$instance),
             'addresses' => ['IPv4' => self::$link === 'Up' ? self::$addresses : [],
                 'IPv6' => self::$link === 'Up' ? $ipv6 : []], 'observedAt' => gmdate('c')];
     }
@@ -193,6 +198,9 @@ $store->enableAnchors('0');
 $service = new MappingService($store);
 configure($store, $service, ['maxMappings' => 4, 'maxEndpoints' => 4, 'rules' => [rule()]]);
 register_shutdown_function(static function () use ($dir) {
+    if (file_exists($dir . '.lock.stability')) {
+        unlink($dir . '.lock.stability');
+    }
     if (file_exists($dir . '.lock.hint')) {
         unlink($dir . '.lock.hint');
     }
