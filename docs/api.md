@@ -8,6 +8,12 @@
 
 每项申请在同一条授权中匹配协议和其余条件。两个协议共用端口时分别占用逻辑和实际额度。PF 回读按实测协议匹配 rdr、过滤规则和标签。单边协议偏差停止受影响声明，按实测协议记录风险。若关联标签下证实另一协议的完整开放，登记 IsolationViolation。历史事件缺少协议时，解除前保守核对两种协议的残留。
 
+## P5 双栈约定
+
+沿用 v1-d2 的[双栈样例](../../external-nat-controller/contracts/gateway/v1/examples/static-dual-stack.json)与[验收条件](../../external-nat-controller/docs/m4a2.md)。同一逻辑 WAN 可分别授权 IPv4 和 IPv6。按每条规则允许的完整族、模式、协议和来源组合公布已验证能力。跨规则仅合并完整组合，禁止把不同规则的协议和族重新配对。
+
+`interfaces` 按接口与族精确筛选。查询包含未授权或不存在的组合时整批拒绝。采集不可信的获准组合返回 Unknown，其他可确定的组合照常返回。采样时间和剩余寿命的自然递减不触发令牌变化，资格变化必须可见。外部 ULA 的限制见[地址资格](requirements.md)。样例中的 Full 仅表示模拟设备条件，实际构建须单独核验。
+
 ## 传输与权限
 
 仅用 OPNsense 原生 HTTPS API、原生 API 用户的 key/secret Basic 认证和 ACL。客户端校验服务端身份，不在重定向时转发凭据。请求和成功响应使用 UTF-8 JSON，GET 无请求体，POST 顶层为对象。路径固定，禁止用户指定命令、PF 文本、设备文件或脚本参数。
