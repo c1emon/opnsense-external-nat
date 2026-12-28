@@ -24,7 +24,7 @@ $db = new \SQLite3("$dir/state.sqlite");
 $db->enableExceptions(true);
 $db->exec("UPDATE attempts SET payload=json_set(payload,'$.result','Pending','$.appliedAt',null)");
 verify($db->changes() === 1);
-$service = new MappingService(new StateStore($dir, "$dir.lock"));
+$service = new MappingService(simulatedStore($dir));
 $service->execute('recover', (object)[]);
 $after = $store->mappings()['records'][$key];
 verify(!StaticAnchor::$live && $after['result'] === 'Failed' && $after['retry']['failures'] === 1);

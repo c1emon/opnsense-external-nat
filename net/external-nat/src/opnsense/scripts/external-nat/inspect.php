@@ -1,6 +1,7 @@
 <?php
 
-use Clemon\ExternalNat\MappingService;
+use Clemon\ExternalNat\FilterBusy;
+use Clemon\ExternalNat\InspectionWorker;
 use Clemon\ExternalNat\StateStore;
 
 if (PHP_SAPI !== 'cli' || $argc !== 1) {
@@ -19,14 +20,12 @@ if (!flock($worker, LOCK_EX | LOCK_NB)) {
 }
 require_once '/usr/local/opnsense/mvc/app/library/Clemon/ExternalNat/autoload.php';
 $store = new StateStore();
-$service = new MappingService($store);
 for ($round = 0; $round < 2; ++$round) {
     // Concurrent prompts coalesce. Cron also retries after a lost prompt or an interrupted worker.
     clearstatcache();
     if (!file_exists($pending)) {
         break;
     }
-    unlink($pending);
     try {
         $boot = @fopen('/var/run/booting', 're');
         if (!$boot && file_exists('/var/run/booting')) {
@@ -38,19 +37,8 @@ for ($round = 0; $round < 2; ++$round) {
         if ($boot) {
             fclose($boot);
         }
-        $state = $store->recoverStorage();
-        if (!$state['registerAnchors'] && !$state['records'] && !$store->disabling()
-            && !$state['retiring'] && !$state['emergencyDisabled']) {
-            // Keep observing authorized addresses even before PF anchor registration.
-            $store->locked(static function () use ($store) {
-                $store->stability->poll($store->operationState(), \Clemon\ExternalNat\InterfaceFacts::current(...));
-                return [];
-            });
-            exit;
-        }
-        $service->inspectCycle();
-    } catch (Throwable) {
-        touch($pending);
+        InspectionWorker::inspect($store, $pending);
+    } catch (Throwable $error) {
         if ($store->disabling()) {
             syslog(LOG_CRIT, 'External NAT disable still pending. Isolate before reboot.');
         }
@@ -58,7 +46,11 @@ for ($round = 0; $round < 2; ++$round) {
             usleep(500000);
             continue;
         }
-        syslog(LOG_ERR, 'External NAT inspection incomplete. Check storage and actual firewall rules.');
+        if ($error instanceof FilterBusy) {
+            syslog(LOG_NOTICE, 'External NAT inspection deferred during firewall reload. Prompt retained.');
+        } else {
+            syslog(LOG_ERR, 'External NAT inspection incomplete. Check storage and actual firewall rules.');
+        }
         exit(1);
     }
 }

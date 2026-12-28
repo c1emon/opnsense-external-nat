@@ -19,11 +19,14 @@ final class MappingOperation
     public array $unshared = [];
     public array $residual = [];
     private bool $handlingDrift = false;
+    private ?int $expansionDeadline = null;
+    public bool $deferred = false;
 
     public function __construct(
         public readonly StateStore $store,
         public readonly mixed $lock,
-        public array $early
+        public array $early,
+        public readonly mixed $filterLock = null
     ) {
     }
 
@@ -116,6 +119,14 @@ final class MappingOperation
         return $this->followUp && !$this->halt && !$this->blocked
             && ($this->early || $this->missing || (StaticAllocation::usage($this->state['records'])['endpoints'] < $this->state['maxEndpoints']
             && (bool)array_filter($this->state['records'], StaticAllocation::waiting(...))));
+    }
+
+    /** Yield only between complete attempts. Never interrupt a withdrawal or a pending commit. */
+    public function deferExpansion(): bool
+    {
+        $now = hrtime(true);
+        $this->expansionDeadline ??= $now + 3000000000;
+        return $this->deferred = $now >= $this->expansionDeadline;
     }
 
     public function stopped(): bool

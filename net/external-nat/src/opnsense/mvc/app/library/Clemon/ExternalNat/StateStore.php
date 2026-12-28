@@ -42,7 +42,8 @@ final class StateStore
 
     public function __construct(
         private readonly string $directory = '/usr/local/var/external-nat',
-        private readonly string $lockFile = '/var/run/external-nat.lock'
+        private readonly string $lockFile = '/var/run/external-nat.lock',
+        private readonly string $filterFile = FilterLock::PATH
     ) {
         $this->hint = new RuntimeHint($lockFile . '.hint');
         $this->stability = new AddressStability($lockFile . '.stability');
@@ -79,6 +80,20 @@ final class StateStore
         return file_exists($file) || is_link($file);
     }
 
+    /** Core's exclusive filter lock excludes marker writers, but a snapshot may hold the operation lock. */
+    public function registerBlocked(): bool
+    {
+        clearstatcache(true, $this->lockFile);
+        $stat = @lstat($this->lockFile);
+        if (!$stat) {
+            // Before the first operation the file may not exist. Never create it in a firewall hook.
+            $names = @scandir(dirname($this->lockFile), SCANDIR_SORT_NONE);
+            return $names === false || in_array(basename($this->lockFile), $names, true);
+        }
+        // A partial handoff (even a single NUL) blocks registration until recovery clears it.
+        return $stat['mode'] !== 0100600 || $stat['uid'] !== 0 || $stat['nlink'] !== 1 || $stat['size'] !== 0;
+    }
+
     public function requestDisable(): bool
     {
         $mask = umask(0077);
@@ -112,6 +127,22 @@ final class StateStore
     {
         if ($this->disabling() && !@unlink($this->lockFile . '.disable')) {
             syslog(LOG_CRIT, 'External NAT cannot consume disable request. Verify isolation.');
+        }
+    }
+
+    public function awaitFilter(int $waitMs): void
+    {
+        FilterLock::awaitIdle($this->filterFile, $waitMs);
+    }
+
+    /** Order is always system filter, then plugin operation. Neither acquisition waits. */
+    public function firewallLocked(callable $operation): array
+    {
+        $filter = FilterLock::acquire($this->filterFile);
+        try {
+            return $this->locked(static fn($lock) => $operation($lock, $filter));
+        } finally {
+            fclose($filter);
         }
     }
 
@@ -421,14 +452,17 @@ final class StateStore
         return $confirmed;
     }
 
-    public function enableAnchors(string $revision): array
+    public function enableAnchors(string $revision, ?callable $available = null): array
     {
-        return $this->locked(function ($lock) use ($revision) {
+        return $this->firewallLocked(function ($lock) use ($revision, $available) {
             $state = $this->mappings();
             if ($state['revision'] !== $revision) {
                 throw new RuntimeException('Stale revision');
             }
             if (!$state['registerAnchors']) {
+                if ($available && !$available()) {
+                    throw new \DomainException('External NAT anchor already present. Check ownership.');
+                }
                 if (self::markers($lock)) {
                     throw new RuntimeException('Unresolved protection');
                 }

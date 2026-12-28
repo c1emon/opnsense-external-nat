@@ -55,18 +55,16 @@ try {
     } elseif ($argc === 2 && $argv[1] === 'retry-withdrawals') {
         $confirmed = (new MappingService($store))->retryWithdrawals();
     } elseif ($argc === 2 && $argv[1] === 'inspect-anchors') {
-        $current = $store->snapshot();
-        $empty = $current['registerAnchors'] && PfObservation::emptyAnchor(RuntimeReader::pf(...))
-            && $store->snapshot() === $current;
+        [$empty] = $store->firewallLocked(static function () use ($store) {
+            $current = $store->snapshot();
+            return [$current['registerAnchors'] && PfObservation::emptyAnchor(RuntimeReader::pf(...))
+                && $store->snapshot() === $current];
+        });
         echo json_encode(['emptyVerified' => $empty, 'anchorRisk' => !$empty]), PHP_EOL;
         exit($empty ? 0 : 1);
     } elseif ($argc === 3 && preg_match('/^(0|[1-9][0-9]*)$/D', $argv[2])) {
-        if ($argv[1] === 'enable-anchors' && !$store->snapshot()['registerAnchors'] && !RuntimeReader::nameAvailable()) {
-            fwrite(STDERR, "External NAT anchor already present. Check ownership.\n");
-            exit(1);
-        }
         $confirmed = match ($argv[1]) {
-            'enable-anchors' => $store->enableAnchors($argv[2]),
+            'enable-anchors' => $store->enableAnchors($argv[2], RuntimeReader::nameAvailable(...)),
             default => throw new InvalidArgumentException(),
         };
     } else {

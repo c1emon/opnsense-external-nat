@@ -7,7 +7,7 @@ $steps = example('static-multiple-entries');
 sharedConfig($store, $service, $steps[0]->response->body);
 [, $d, $c, $b, $a] = $steps[2]->request->body->upsert;
 $c->mapping->targetAddress = '10.92.0.41';
-$fresh = fn() => new MappingService(new StateStore($dir, "$dir.lock"));
+$fresh = fn() => new MappingService(simulatedStore($dir));
 $apply = fn($ops = [], $remove = []) => applyBatch($store, $fresh(), $ops, $remove)['results'];
 $observe = fn() => $fresh()->execute('observe', (object)[]);
 $inspect = fn() => $fresh()->inspectCycle();

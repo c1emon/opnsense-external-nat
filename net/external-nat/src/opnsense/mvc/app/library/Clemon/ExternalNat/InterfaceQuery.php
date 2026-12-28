@@ -30,8 +30,8 @@ final class InterfaceQuery
 
     public static function snapshot(StateStore $store): array
     {
-        return $store->locked(static function ($lock) use ($store) {
-            $run = new MappingOperation($store, $lock, []);
+        return $store->firewallLocked(static function ($lock, $filter) use ($store) {
+            $run = new MappingOperation($store, $lock, [], $filter);
             $run->state = $store->mappings();
             $facts = null;
             $data = self::discover($run->state, static function () use ($run, &$facts) {

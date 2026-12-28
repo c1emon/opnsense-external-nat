@@ -226,7 +226,7 @@ final class MappingWithdrawal
             if (!$load) {
                 break;
             }
-            StaticAnchor::load($keep, $run->lock);
+            StaticAnchor::load($keep, $run->lock, filterLock: $run->filterLock);
             $pf = IncidentRecorder::verifyLoaded($run, $keep, cleanup: true, save: $save && !$failure, tasks: $tasks);
             $before = $run->state;
             $load = false;
@@ -301,7 +301,7 @@ final class MappingWithdrawal
                     RetryDelay::failed($row);
                 }
             }
-            // Only an executed repair leaves Active/Succeeded with a withdrawal duty.
+            // Repair failure or verified hook loss after a committed Dynamic opening.
             // Settle the duty and its retry tier in the same transaction, also after restart.
             if ($row['withdraw'] && $row['phase'] === 'Active' && $row['result'] === 'Succeeded') {
                 RetryDelay::failed($row);

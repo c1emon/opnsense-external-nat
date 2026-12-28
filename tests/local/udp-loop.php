@@ -4,7 +4,7 @@ namespace Clemon\ExternalNat;
 require __DIR__ . '/../support/simulation.php';
 
 // The service is recreated across requests. SQLite persists; PF output is simulated.
-$again = fn() => new MappingService(new StateStore($dir, "$dir.lock"));
+$again = fn() => new MappingService(simulatedStore($dir));
 $steps = example('static-tcp-udp');
 [$tcp, $udp] = $steps[1]->request->body->upsert;
 $rule = ['externalPorts' => ['56301'], 'targetPorts' => ['56301']] + rule();

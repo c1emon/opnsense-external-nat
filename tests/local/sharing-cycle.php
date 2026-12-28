@@ -6,7 +6,7 @@ require __DIR__ . '/../support/sharing.php';
 $steps = example('static-multiple-entries');
 sharedConfig($store, $service, $steps[0]->response->body);
 [$e, $d, $c, $b, $a] = $steps[2]->request->body->upsert;
-$again = fn() => new MappingService(new StateStore($dir, "$dir.lock"));
+$again = fn() => new MappingService(simulatedStore($dir));
 $commit = fn(array $state) => $store->locked(fn() => $store->saveMappings($state));
 $apply = fn($ops = [], $remove = []) => applyBatch($store, $again(), $ops, $remove)['results'];
 $rebind = fn() => $again()->execute('rebind', (object)[]);

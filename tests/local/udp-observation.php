@@ -65,7 +65,7 @@ verify(array_column(array_column($extra['findings'], 1), 'pass') === [$udp[1], $
 // Reopen SQLite across a failed shrink and confirm the actual protocol survives.
 StaticAnchor::$failLoads = 4;
 $service->execute('observe', (object)[]);
-$again = new StateStore($dir, "$dir.lock");
+$again = simulatedStore($dir);
 $stopped = $again->mappings()['records']['@m-a'];
 verify($stopped['phase'] === 'Stopped' && $stopped['entry']['protocol'] === 'TCP');
 verify(count($stopped['deviations']) === 1 && $stopped['deviations'][0]['protocol'] === 'UDP'

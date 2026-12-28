@@ -53,6 +53,22 @@ final class PfObservation
         return $text === '' ? [] : explode("\n", substr($text, 0, -1));
     }
 
+    /** Reject partial registrations, misplaced references and ambiguous main-rule output. */
+    public static function bothHooksAbsent(array $sets): bool
+    {
+        if (!$sets['stable']) {
+            return false;
+        }
+        foreach (['nat', 'filter'] as $group) {
+            foreach ($sets[$group] as $line) {
+                if (trim($line) === '' || str_contains($line, 'external-nat')) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
     /** Explicit empty-anchor check for the console. */
     public static function emptyAnchor(callable $read): bool
     {

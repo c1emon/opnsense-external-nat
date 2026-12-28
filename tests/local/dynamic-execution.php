@@ -117,7 +117,7 @@ verify(!StaticAnchor::$live && $failure['risks'] && !$failure['protection']['com
 $db->exec('DROP TRIGGER outage');
 $db->close();
 array_pop(InterfaceFacts::$addresses);
-$service = new MappingService(new StateStore($dir, "$dir.lock"));
+$service = new MappingService(simulatedStore($dir));
 $service->inspectCycle();
 $stopped = $service->execute('observe', (object)[])['mappings'][0];
 verify($stopped['phase'] === 'Stopped' && !StaticAnchor::$live);

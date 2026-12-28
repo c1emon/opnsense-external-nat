@@ -111,7 +111,7 @@ foreach ([[1, false], [1, true], [2, in_array('--partial', $argv, true)]] as [$f
     verify($deviation['externalPort'] === 9443 && $deviation['withdrawal'] === 'Pending'
         && $view['mappings'][0]['phase'] === $row()['phase']);
     if ($failures === 2) {
-        $fresh = new MappingService(new StateStore($dir, $dir . '.lock'));
+        $fresh = new MappingService(simulatedStore($dir));
         rejects(fn() => $fresh->inspectCycle());
         rejects(fn() => $fresh->execute('resume', (object)['expectedRevision' => $store->snapshot()['revision'],
             'eventId' => $view['protection']['incidents'][0]['eventId']]));

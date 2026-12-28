@@ -6,7 +6,7 @@ classes(__DIR__ . '/../../net/external-nat/src/opnsense/mvc/app/library/Clemon/E
 
 // Never open a supplied path. Use a private, disposable database even on a guest.
 $dir = sys_get_temp_dir() . '/enat-journal-' . bin2hex(random_bytes(8));
-$store = new StateStore($dir, "$dir.lock");
+$store = simulatedStore($dir);
 rejects(fn() => $store->recoverStorage());
 verify(!file_exists($dir));
 $store->initialize();

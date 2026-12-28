@@ -6,7 +6,7 @@ $op = example('create-delete')[1]->request->body->upsert[0];
 $create = MappingRequest::parse('apply', json_encode(['expectedRevision' => $store->snapshot()['revision'],
     'upsert' => [$op], 'delete' => []], JSON_THROW_ON_ERROR));
 $service->execute('apply', $create); // discard response
-$again = fn() => new MappingService(new StateStore($dir, "$dir.lock"));
+$again = fn() => new MappingService(simulatedStore($dir));
 $observe = fn() => $again()->execute('observe', (object)[]);
 $before = $store->mappings();
 verify($before['records']['@m-a']['result'] === 'Succeeded' && count($observe()['mappings']) === 1);

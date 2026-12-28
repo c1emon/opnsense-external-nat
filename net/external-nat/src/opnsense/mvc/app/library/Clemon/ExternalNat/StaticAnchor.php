@@ -29,13 +29,15 @@ final class StaticAnchor
         $pf['removable'] = $hooks && $pf['removable'];
         return $pf + [
             'hooks' => $hooks,
+            'detached' => !$hooks && PfObservation::bothHooksAbsent($sets),
             'nat' => array_diff($sets['nat'], ['rdr-anchor "external-nat" all']),
         ];
     }
 
-    public static function load(array $records, $lock, ?bool &$executed = null, ?callable $stop = null): void
+    public static function load(array $records, $lock, ?bool &$executed = null, ?callable $stop = null, $filterLock = null): void
     {
         $executed = false;
+        $filterLock ??= FilterLock::acquire();
         $input = tmpfile();
         $text = self::render($records);
         if (!$input || fwrite($input, $text) !== strlen($text)) {
@@ -48,10 +50,12 @@ final class StaticAnchor
             if ($mode === '-f' && $stop && $stop()) {
                 throw new RuntimeException('Disable pending');
             }
-            // Explicit fd 3 shares the operation lock even if the PHP parent is killed.
+            // Both locks must survive PHP until the last possible pfctl write.
+            $descriptors = [0 => $input, 1 => ['file', '/dev/null', 'w'], 2 => ['file', '/dev/null', 'w'], 3 => $lock];
+            $descriptors[4] = $filterLock;
             $proc = proc_open(
                 ['/sbin/pfctl', '-a', 'external-nat', $mode, '-'],
-                [0 => $input, 1 => ['file', '/dev/null', 'w'], 2 => ['file', '/dev/null', 'w'], 3 => $lock],
+                $descriptors,
                 $pipes, null, ['LC_ALL' => 'C']
             );
             $executed = $mode === '-f' && is_resource($proc);

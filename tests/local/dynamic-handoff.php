@@ -39,7 +39,7 @@ InterfaceFacts::$link = 'Unknown';
 verify(InterfaceQuery::snapshot($store)['interfaces'][0]['state'] === 'Unknown');
 unset($refuseUnlink, $refuseRename);
 InterfaceFacts::$link = 'Up';
-$store = new StateStore($dir, "$dir.lock");
+$store = simulatedStore($dir);
 $service = new MappingService($store);
 verify(InterfaceQuery::snapshot($store)['interfaces'][0]['state'] === 'NotReady');
 verify($store->mappings() === $before);
@@ -91,7 +91,7 @@ foreach (['pf', 'interfaces', 'duplicate', 'cache-unlink', 'cache-create', 'roll
     InterfaceFacts::$addresses = ['10.40.0.2'];
     InterfaceFacts::$boot = 'boot1';
     InterfaceFacts::$monotonic += 1000;
-    $store = new StateStore($dir, "$dir.lock");
+    $store = simulatedStore($dir);
     $service = new MappingService($store);
     if ($source === 'cache-unlink' || $source === 'cache-create') {
         verify(InterfaceQuery::snapshot($store)['interfaces'][0]['state'] === 'NotReady');

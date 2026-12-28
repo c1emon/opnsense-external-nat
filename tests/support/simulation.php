@@ -155,10 +155,11 @@ class StaticAnchor
         $pf['removable'] = $hooks && ($pf['removable'] || ($pf['complete'] && self::$foreign));
         $pf['complete'] = $pf['complete'] && !self::$foreign;
         $pf['foreign'] = array_merge($pf['foreign'], self::$foreignRules);
-        return $pf + ['hooks' => $hooks, 'nat' => self::$nat];
+        return $pf + ['hooks' => $hooks, 'detached' => !$hooks && PfObservation::bothHooksAbsent($sets + ['filter' => []]),
+            'nat' => self::$nat];
     }
 
-    public static function load(array $records, $lock, ?bool &$executed = null, ?callable $stop = null): void
+    public static function load(array $records, $lock, ?bool &$executed = null, ?callable $stop = null, $filterLock = null): void
     {
         if (self::$preflightFailure) {
             $executed = false;
@@ -196,7 +197,7 @@ class StaticAnchor
 }
 
 $dir = sys_get_temp_dir() . '/enat-' . bin2hex(random_bytes(8));
-$store = new StateStore($dir, $dir . '.lock');
+$store = simulatedStore($dir);
 $store->initialize();
 $store->enableAnchors('0');
 $service = new MappingService($store);

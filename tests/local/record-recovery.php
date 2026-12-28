@@ -44,7 +44,7 @@ foreach ([['observe', 'recover'], ['inspect']] as $actions) {
     StaticAnchor::$readable = true;
     verify($failed['results'][0]['outcome'] === 'Unknown'
         && $store->mappings()['records']['@m-a']['phase'] === 'Deleting' && StaticAnchor::$live);
-    $service = new MappingService(new StateStore($dir, "$dir.lock"));
+    $service = new MappingService(simulatedStore($dir));
     foreach ($actions as $action) {
         $service->execute($action, (object)[]);
         verify(!StaticAnchor::$live);

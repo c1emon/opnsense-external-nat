@@ -37,36 +37,19 @@ final class RuntimeReader
         return preg_match('~^\h*/?external-nat(?:/|\s|$)~m', $anchors) === 0;
     }
 
-    /** Hook generation checks ownership only. The real main rules are verified after loading. */
-    public static function mountable(): bool
+    /** Read only the child during generation. The new main rules do not exist yet. */
+    public static function anchor(): array
     {
-        // FreeBSD fails scoped reads for an absent anchor, including on first boot.
+        // FreeBSD rejects scoped reads of an absent anchor on first boot.
         if (self::nameAvailable()) {
-            return true;
+            return ['children' => '', 'rdrRules' => '', 'filterRules' => ''];
         }
         $anchor = ['/sbin/pfctl', '-a', 'external-nat'];
-        if (self::read([...$anchor, '-s', 'Anchors'], true) !== '') {
-            return false;
-        }
-        $nat = self::read([...$anchor, '-Psn'], true);
-        $filter = self::read([...$anchor, '-Psr'], true);
-        if ($nat === '' && $filter === '') {
-            return true;
-        }
-        $records = (new StateStore())->mappings()['records'];
-        $owned = array_filter($records, static fn($row) => $row['phase'] === 'Active' && $row['result'] === 'Succeeded'
-            && !$row['withdraw'] && !$row['confirming']);
-        $pairs = StaticAnchor::reconcile($owned, [
-            'stable' => true, 'children' => [], 'hooks' => true, 'nat' => [],
-            'rdrRules' => PfObservation::lines($nat), 'filterRules' => PfObservation::lines($filter),
-        ]);
-        // Keep both call points reachable while an old binding is being withdrawn.
-        foreach ($pairs['reports'] as $key => $report) {
-            if ($report['runtime']['rules'] && !isset($pairs['live'][$key])) {
-                return false;
-            }
-        }
-        return $pairs['complete'] && !empty($pairs['live']);
+        return [
+            'children' => self::read([...$anchor, '-s', 'Anchors'], true),
+            'rdrRules' => self::read([...$anchor, '-Psn'], true),
+            'filterRules' => self::read([...$anchor, '-Psr'], true),
+        ];
     }
 
     public static function pf(): array

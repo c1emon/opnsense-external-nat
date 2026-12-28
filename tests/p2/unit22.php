@@ -28,7 +28,7 @@ $none = InterfaceQuery::discover(['revision' => '0', 'rules' => []], fn() => thr
 verify(InterfaceQuery::response(json_encode($none), [])['interfaces'] === []);
 verify(InterfaceQuery::response(json_encode($none), $queries)['error']['code'] === 'LocalDenied');
 $lock = tempnam(sys_get_temp_dir(), 'enat');
-$missing = new StateStore($lock . '.missing', $lock);
+$missing = new StateStore($lock . '.missing', $lock, simulatedFilterFile());
 $service = new MappingService($missing);
 $body = example('check-association')[0]->request->body;
 $reply = $service->execute('check', $body);

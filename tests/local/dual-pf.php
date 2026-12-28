@@ -72,7 +72,7 @@ foreach (['rdrRules', 'filterRules'] as $key) {
 unset($pair);
 StaticAnchor::$failLoads = 4;
 $service->execute('observe', (object)[]);
-$again = new StateStore($dir, "$dir.lock");
+$again = simulatedStore($dir);
 $state = $again->mappings();
 $drift = $state['records']['@m4-tcp'];
 verify($drift['phase'] === 'Stopped' && $drift['entry']['family'] === 'IPv4');

@@ -16,9 +16,11 @@ docker run --rm --pull=never --network none --read-only --tmpfs /tmp:rw,nosuid,n
 
 [已接纳声明](local/record-profile.php)模拟当前支持集不再接纳 UDP、原授权配置仍可解析的情形。重读后核对旧标签，单独撤销 UDP，保留同端口 TCP，并拒绝重新创建 UDP。[模式校验](local/profile.php)分别检查静态 DNAT 异址和 Direct 同址同端口。默认候选仍关闭 Dynamic 资格。
 
+[5g-R1～R4](../docs/m4a5-r1-r4.md) 后禁网 PHP 回归共 77 次。新增注册、重载锁、批量让锁及 Dynamic 确认中断用例。模拟设备使用独立临时文件提供系统锁。
+
 ## PPPoE 离线复验
 
-禁网 PHP 回归共 73 次。[接口样本](local/dynamic-discovery.php)核对单次采集的实例一致性、配置模式、断链、IPv6CP 和同址恢复、换址重等及 IPv6 首选期限。[撤销时序](local/dynamic-ipv6.php)覆盖部分地址同时进出和整组换址、确认重启后读取失败。[双栈重拨](local/dynamic-redial.php)区分原入口持续匹配时保留版本、断链撤净后分族换版恢复，并验证拒绝包含会话号的三项绑定。使用临时 SQLite 和模拟 PF。
+[接口样本](local/dynamic-discovery.php)核对单次采集的实例一致性、配置模式、断链、IPv6CP 和同址恢复、换址重等及 IPv6 首选期限。[撤销时序](local/dynamic-ipv6.php)覆盖部分地址同时进出和整组换址、确认重启后读取失败。[双栈重拨](local/dynamic-redial.php)区分原入口持续匹配时保留版本、断链撤净后分族换版恢复，并验证拒绝包含会话号的三项绑定。使用临时 SQLite 和模拟 PF。
 
 [C 夹具](local/pppoe-probe.c)只提供构造的 netgraph 回包，不打开控制 socket。使用匹配的 netgraph 头文件编译，示例如下。
 

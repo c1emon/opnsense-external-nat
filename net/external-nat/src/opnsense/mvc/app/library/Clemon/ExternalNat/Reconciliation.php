@@ -70,7 +70,7 @@ final class Reconciliation
         }
         if ($run->missing || $run->early) {
             MappingOpening::repair($run);
-            if ($run->outage || MappingRecovery::refreshProtection($run)) {
+            if ($run->deferred || $run->outage || MappingRecovery::refreshProtection($run)) {
                 return ['risks' => $run->risks()];
             }
         }
@@ -79,7 +79,8 @@ final class Reconciliation
         $sharing = DeviceCapabilities::sharing($run->state);
         $plan = StaticAllocation::plan($run->state, $facts, $pf, time(), $sharing, early: $run->early);
         foreach ($plan['open'] as $key => $entry) {
-            if ($run->halt || $run->blocked || $run->outage || MappingRecovery::refreshProtection($run)) {
+            if ($run->halt || $run->blocked || $run->outage || MappingRecovery::refreshProtection($run)
+                || $run->deferExpansion()) {
                 break;
             }
             // Each attempt needs fresh evidence and a place in the current mixed queue.

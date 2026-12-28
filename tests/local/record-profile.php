@@ -43,7 +43,7 @@ $tcpPair = StaticAnchor::$live['@m-tcp'];
 $db = new \SQLite3("$dir/state.sqlite");
 $db->enableExceptions(true);
 StaticProfile::$udp = false;
-$store = new StateStore($dir, "$dir.lock");
+$store = simulatedStore($dir);
 $service = new MappingService($store);
 $state = $store->mappings();
 verify($records === $state['records']);

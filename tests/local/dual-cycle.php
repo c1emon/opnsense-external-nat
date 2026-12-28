@@ -9,7 +9,7 @@ $rule = ['families' => ['IPv4', 'IPv6'], 'protocols' => ['TCP', 'UDP'], 'address
     'externalPorts' => ['56301'], 'targetPorts' => ['56301']] + rule();
 configure($store, $service, ['rules' => [$rule]]);
 InterfaceFacts::$addresses6 = ['fd40::2'];
-$again = fn() => new MappingService(new StateStore($dir, "$dir.lock"));
+$again = fn() => new MappingService(simulatedStore($dir));
 $observe = function () use ($again) {
     $view = $again()->execute('observe', (object)[]);
     verify($view['coverage']['declarations'] && $view['coverage']['risks'] && !$view['risks']);

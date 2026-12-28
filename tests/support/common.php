@@ -1,6 +1,22 @@
 <?php
 namespace Clemon\ExternalNat;
 
+function simulatedFilterFile(): string
+{
+    static $path;
+    if (!isset($path)) {
+        $path = tempnam(sys_get_temp_dir(), 'enat-filter-');
+        verify($path !== false && chmod($path, 0600));
+        register_shutdown_function(static fn() => unlink($path));
+    }
+    return $path;
+}
+
+function simulatedStore(string $dir): StateStore
+{
+    return new StateStore($dir, "$dir.lock", simulatedFilterFile());
+}
+
 function verify(bool $ok, string $message = ''): void
 {
     if (!$ok) {

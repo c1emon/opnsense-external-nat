@@ -1,5 +1,6 @@
 <?php
 namespace Clemon\ExternalNat;
+require __DIR__ . '/../support/common.php';
 
 require_once __DIR__ . '/../../net/external-nat/src/opnsense/mvc/app/library/Clemon/ExternalNat/autoload.php';
 
@@ -21,7 +22,7 @@ function reject(callable $op): void
 }
 
 $dir = sys_get_temp_dir() . '/enat-' . bin2hex(random_bytes(8));
-$store = new StateStore($dir, $dir . '.lock');
+$store = simulatedStore($dir);
 $service = new MappingService($store);
 $store->initialize();
 $initial = StateStore::configuration($store->mappings());

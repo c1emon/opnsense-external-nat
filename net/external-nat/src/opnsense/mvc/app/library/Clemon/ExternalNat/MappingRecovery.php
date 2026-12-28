@@ -38,7 +38,32 @@ final class MappingRecovery
         }
     }
 
-    public static function stopAll(MappingOperation $run, string $flag): void
+    /** Lock contention must not turn an emergency disable into a volatile-only request.
+     * Keep the signal and any pending stop markers until a normal operation can drain PF.
+     */
+    public static function deferDisable(StateStore $store, bool $force = false): void
+    {
+        try {
+            $store->locked(static function ($lock) use ($store, $force) {
+                if (!$force && !$store->disabling()) {
+                    return [];
+                }
+                $run = new MappingOperation($store, $lock, []);
+                $run->state = $store->mappings(true);
+                if (!$run->state['emergencyDisabled']) {
+                    self::restrictAll($run, 'emergencyDisabled');
+                    $run->saveDeclaration(cleanupOnly: true);
+                }
+                return [];
+            });
+        } catch (Throwable) {
+            syslog(LOG_CRIT, 'External NAT disable not confirmed. Isolate before reboot.');
+            return;
+        }
+        syslog(LOG_CRIT, 'External NAT disable pending firewall withdrawal. Verify isolation.');
+    }
+
+    private static function restrictAll(MappingOperation $run, string $flag): void
     {
         $run->state[$flag] = true;
         foreach ($run->state['records'] as &$row) {
@@ -49,6 +74,11 @@ final class MappingRecovery
             $row['withdraw'] = $row['endpointVersion'] !== null;
         }
         unset($row);
+    }
+
+    public static function stopAll(MappingOperation $run, string $flag): void
+    {
+        self::restrictAll($run, $flag);
         $plan = $run->state;
         try {
             $run->saveDeclaration(revoking: $flag === 'retiring', cleanupOnly: true);

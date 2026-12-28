@@ -43,7 +43,7 @@ $other = '2606:4700:ffff::42';
 StaticAnchor::$live['@direct-tcp']['filterRules'] = [str_replace("$vip port = 443", "$other port = 444", $line)];
 StaticAnchor::$failLoads = 4;
 $service->execute('observe', (object)[]);
-$again = new StateStore($dir, "$dir.lock");
+$again = simulatedStore($dir);
 $service = new MappingService($again);
 $resolve = fn($id) => $service->execute('resume', (object)['expectedRevision' => $again->mappings()['revision'], 'eventId' => $id]);
 $state = $again->mappings();

@@ -26,7 +26,7 @@ final class MappingOpening
                 }
             }
             self::assertOpen($run, $wanted, $pf);
-            StaticAnchor::load($wanted, $run->lock, $executed, $run->store->disabling(...));
+            StaticAnchor::load($wanted, $run->lock, $executed, $run->store->disabling(...), $run->filterLock);
             self::assertOpen($run, $wanted, IncidentRecorder::verifyLoaded($run, $wanted));
             $run->state['records'][$key]['result'] = 'Succeeded';
             unset($run->state['records'][$key]['retry']);
@@ -60,15 +60,24 @@ final class MappingOpening
             }
             $confirmed[$key] = $run->state['records'][$key];
             return self::confirm($run, $key, $confirmed);
-        } catch (Throwable) {
+        } catch (Throwable $failure) {
             $run->halt = true;
             try {
+                $attempt = $run->state;
                 $run->state = $run->store->mappings();
                 $current = $run->state['records'][$key] ?? null;
                 if (!$current || $current['endpointVersion'] !== $row['endpointVersion']) {
                     throw new RuntimeException('Attempt changed');
                 }
-                if ($current['result'] === 'Succeeded' && !in_array($current['phase'], ['Stopped', 'Deleting'], true)) {
+                if ($failure instanceof PfUnavailable && $failure->getCode() === PfUnavailable::VERIFIED_DETACHMENT
+                    && MappingRecord::confirms($run->state, $attempt)) {
+                    // Replace the success guard with a durable withdrawal duty. A crash
+                    // can only resume shrinkage until a fresh child read proves absence.
+                    $run->state['records'][$key]['confirming'] = false;
+                    $run->state['records'][$key]['withdraw'] = true;
+                    $run->persist();
+                    $expected = null;
+                } elseif ($current['result'] === 'Succeeded' && !in_array($current['phase'], ['Stopped', 'Deleting'], true)) {
                     $run->state['records'][$key]['phase'] = 'Stopped';
                     $run->state['records'][$key]['reason'] = 'RecoveryBlocked';
                     $run->state['records'][$key]['withdraw'] = true;
@@ -105,8 +114,11 @@ final class MappingOpening
 
     private static function confirm(MappingOperation $run, string $key, array $records): bool
     {
-        $pf = IncidentRecorder::verifyLoaded($run, $records);
-        if (self::assertOpen($run, $records, $pf, allowExits: isset($records[$key]['parent']))) {
+        $dynamic = isset($records[$key]['parent']);
+        // A cleanup read can still verify the entire child inventory while both
+        // parents are absent. It can authorize withdrawal only, never success.
+        $pf = IncidentRecorder::verifyLoaded($run, $records, cleanup: $dynamic);
+        if (self::assertOpen($run, $records, $pf, confirmDynamic: $dynamic)) {
             return true;
         }
         // The exit was journaled under this lock. Release the confirmation guard
@@ -121,15 +133,16 @@ final class MappingOpening
     }
 
     /** False denotes only confirmed address exits after a successful save and exact PF readback. */
-    private static function assertOpen(MappingOperation $run, array $records, array $pf, bool $allowExits = false): bool
+    private static function assertOpen(MappingOperation $run, array $records, array $pf, bool $confirmDynamic = false): bool
     {
-        if ($run->outage || MappingRecovery::refreshProtection($run) || StateStore::markers($run->lock)) {
+        $detached = $confirmDynamic && !empty($pf['detached']) && !$pf['hooks'];
+        if (($run->outage && !$detached) || MappingRecovery::refreshProtection($run) || StateStore::markers($run->lock)) {
             throw new RuntimeException('Recovery blocked');
         }
         $facts = OperationFacts::opening($run, $pf);
         $blocked = DeviceCapabilities::sharing($run->state)->blocked($run->state['records']);
         $exiting = false;
-        if ($allowExits) {
+        if ($confirmDynamic) {
             foreach ($records as $id => $row) {
                 $entry = $row['entry'];
                 if (isset($row['parent'], $facts['dynamic'][$entry['family']]) && !isset($blocked[$id])
@@ -144,6 +157,12 @@ final class MappingOpening
         }
         if (!StaticAllocation::reloadable($run->state, $records, $facts, $blocked)) {
             throw new RuntimeException('Cannot confirm authorization');
+        }
+        if ($detached) {
+            if ($run->blocked || $exiting || array_filter($pf['reports'], static fn($report) => $report['conflict'] !== 'Clear')) {
+                throw new RuntimeException('Cannot isolate hook loss');
+            }
+            throw new PfUnavailable('Both hooks absent after load', PfUnavailable::VERIFIED_DETACHMENT);
         }
         return !$exiting;
     }
@@ -163,6 +182,9 @@ final class MappingOpening
             if (!PfObservation::ordinaryMissing($report) || $report['conflict'] !== 'Clear') {
                 continue;
             }
+            if ($run->deferExpansion()) {
+                return;
+            }
             foreach ($pf['reports'] as $other => $evidence) {
                 if ($other !== $key && $evidence['runtime']['rules'] && !isset($pf['live'][$other])) {
                     throw new RuntimeException('Concurrent drift during repair');
@@ -173,7 +195,7 @@ final class MappingOpening
             $run->store->hint->sample($run->state['revision'], 'runtime', null);
             $executed = false;
             try {
-                StaticAnchor::load($wanted, $run->lock, $executed, $run->store->disabling(...));
+                StaticAnchor::load($wanted, $run->lock, $executed, $run->store->disabling(...), $run->filterLock);
                 self::assertOpen($run, $wanted, IncidentRecorder::verifyLoaded($run, $wanted));
             } catch (Throwable $error) {
                 if (!$executed) {

@@ -64,7 +64,7 @@ foreach ([
         (SELECT payload, attempt_count FROM original WHERE original.mapping_id=declarations.mapping_id)');
 }
 $after = $save();
-$reopened = (new StateStore($dir, "$dir.lock"))->mappings();
+$reopened = (simulatedStore($dir))->mappings();
 verify($version() === 10 && $after === $reopened);
 verify(MappingRecord::confirms($after, ['revision' => (string)((int)$before['revision'] + 1)] + $before));
 verify($db->querySingle('SELECT count(*) FROM declarations') === 5 && $db->querySingle('SELECT count(*) FROM attempts') === 4);

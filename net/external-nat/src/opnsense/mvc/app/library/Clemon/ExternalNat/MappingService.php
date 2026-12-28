@@ -21,14 +21,20 @@ final class MappingService
         $early = $rebind ? $this->early : [];
         $this->early = [];
         $this->followUp = $this->outage = false;
-        return $this->store->locked(function ($lock) use ($work, $early) {
-            $run = new MappingOperation($this->store, $lock, $early);
+        $deferred = false;
+        $reply = $this->store->firewallLocked(function ($lock, $filter) use ($work, $early, &$deferred) {
+            $run = new MappingOperation($this->store, $lock, $early, $filter);
             $result = $work($run);
+            $deferred = $run->deferred;
             $this->followUp = $run->needsRebind();
             $this->outage = $run->outage;
             $this->early = $this->followUp ? $run->early : [];
             return $result;
         });
+        if ($deferred) {
+            $this->store->promptInspection();
+        }
+        return $reply;
     }
 
     public function execute(string $action, object $body): array
@@ -67,7 +73,14 @@ final class MappingService
         }
         $body = MappingRequest::parse($action, $raw);
         $force = $action === 'disable' && !$this->store->requestDisable();
-        return $this->locked(static fn($run) => MappingMaintenance::perform($run, $action, $body, $force));
+        try {
+            return $this->locked(static fn($run) => MappingMaintenance::perform($run, $action, $body, $force));
+        } catch (FilterUnavailable $error) {
+            if ($action === 'disable') {
+                MappingRecovery::deferDisable($this->store, $force);
+            }
+            throw $error;
+        }
     }
 
     /** Console only. A preview never consumes a recovery marker or writes PF. */
