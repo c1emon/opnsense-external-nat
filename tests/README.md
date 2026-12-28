@@ -16,6 +16,19 @@ docker run --rm --pull=never --network none --read-only --tmpfs /tmp:rw,nosuid,n
 
 [v7 历史声明](local/record-v7.php)模拟当前支持集不再接纳 UDP、原授权配置仍可解析的情形。重读后核对旧标签，单独撤销 UDP，保留同端口 TCP，并拒绝重新创建 UDP。[模式校验](local/profile.php)分别检查静态 DNAT 异址和 Direct 同址同端口。Dynamic 仍不支持写入。
 
+## PPPoE 离线复验
+
+禁网 PHP 测试增至 71 次。[接口样本](local/dynamic-discovery.php)核对实例、配置模式、断链、IPv6CP 和同址重拨独立计时。[撤销时序](local/dynamic-ipv6.php)覆盖首次确认换会话、随后读取失败。[双栈重拨](local/dynamic-redial.php)核对只读偏差、撤旧、部分未知与健康族重开。使用临时 SQLite 和模拟 PF。
+
+[C 夹具](local/pppoe-probe.c)只提供构造的 netgraph 回包，不打开控制 socket。使用匹配的 netgraph 头文件编译，示例如下。
+
+```sh
+cc -Wall -Wextra -Werror -O2 tests/local/pppoe-probe.c net/external-nat/contrib/pppoe.c -o /tmp/enat-pppoe-test
+/tmp/enat-pppoe-test
+```
+
+本轮在 macOS 指定 OPNsense stable/26.7 的头文件，优化构建和 ASan、UBSan 夹具通过。另用 [FreeBSD 15.1 amd64 base](https://download.freebsd.org/releases/amd64/amd64/15.1-RELEASE/) 的头文件，以 `clang --target=x86_64-unknown-freebsd15.1 --sysroot="$root" -Wall -Wextra -Werror -O2 -c` 分别交叉编译 ifprobe.c、pppoe.c 和夹具。未在设备上链接 libnetgraph、调用内核接口或加载 PF。
+
 ## M4A.5f 跨仓回归
 
 在同级 Controller 仓按[联合复验步骤](../../external-nat-controller/docs/m4a5.md#5f-跨仓本地复验)运行。[标准输入输出桥接](support/dual-wire.php)仅接受测试预设的事件，将模拟时间、接口地址和额度变化交给插件处理。HTTP 客户端无法指定测试事件。每个测试使用独立禁网容器，结束时检查声明和模拟 PF 均已清空。

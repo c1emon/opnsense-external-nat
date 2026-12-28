@@ -33,7 +33,7 @@ final class RuntimeObservation
     public static function inspect(MappingOperation $run): array
     {
         $report = self::read($run, inspection: true);
-        return ['complete' => $report['complete'], 'risks' => $report['view']['risks']];
+        return ['complete' => $report['complete'], 'independent' => $report['independent'], 'risks' => $report['view']['risks']];
     }
 
     private static function read(MappingOperation $run, bool $inspection): array
@@ -103,9 +103,11 @@ final class RuntimeObservation
         ];
         // A lost sharing qualification invalidates the gateway hint. Independent
         // owners can still be checked and re-evaluated against fresh evidence.
-        $verified = $complete && $runtimeKnown && !$pending && $facts && $local && empty($run->state['policyUnreadable']);
+        $known = $complete && !$pending && $facts && $local && empty($run->state['policyUnreadable']);
+        $verified = $known && $runtimeKnown;
         $view['changeToken'] = $run->store->hint->sample($run->state['revision'], 'runtime',
             $verified && !$projection['sharingBlocked'] ? MappingView::sample($view, $facts, $local, $pf) : null);
-        return ['view' => $view, 'complete' => $verified];
+        return ['view' => $view, 'complete' => $verified, 'independent' => $known && $projection['independent']
+            && $view['protection']['complete'] && !$projection['sharingBlocked'] && !empty($pf['hooks'])];
     }
 }

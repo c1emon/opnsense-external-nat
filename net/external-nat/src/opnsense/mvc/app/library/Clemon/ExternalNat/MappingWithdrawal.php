@@ -30,7 +30,13 @@ final class MappingWithdrawal
         }
         $before = $run->state;
         if ($tasks === null) {
-            DynamicFollow::restrict($run->state, $facts, $local, $device, $run->sampled);
+            // A later read can fail or miss an observed loss. Consume the poll
+            // once for restrictions only. Never use it to authorize an opening.
+            if ($run->sample !== null) {
+                DynamicFollow::restrict($run->state, $run->sample, $local, $run->sample['device'], true);
+                $run->sample = null;
+            }
+            DynamicFollow::restrict($run->state, $facts, $local, $device, false);
         }
         $plan = self::selectRetained($run, $pf, $tasks, $device, $facts, $local);
         if ($tasks === null) {

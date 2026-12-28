@@ -108,7 +108,8 @@ final class MappingService
 
     public function inspectCycle(): void
     {
-        if ($this->execute('inspect', (object)[])['failure']) {
+        $failure = $this->execute('inspect', (object)[])['failure'];
+        if ($failure && !$this->needsRebind()) {
             throw new RuntimeException('Incomplete inspection');
         }
         if (!$this->needsRebind()) {
@@ -126,6 +127,10 @@ final class MappingService
                 return [];
             });
             throw $error;
+        }
+        // Independent work never upgrades incomplete coverage to a healthy inspection.
+        if ($failure) {
+            throw new RuntimeException('Incomplete inspection');
         }
     }
 }

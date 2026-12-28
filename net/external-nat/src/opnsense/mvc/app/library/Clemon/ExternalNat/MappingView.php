@@ -14,6 +14,8 @@ final class MappingView
         $dynamic = DynamicFollow::plan($state, $evidence, $sharing);
         $sharingBlocked = (bool)$plan['blocked'];
         $runtimeKnown = !$pending && !$disabling;
+        $familyGap = false;
+        $hasAttempts = array_flip(array_column($state['records'], 'parent'));
         $mappings = [];
         foreach ($state['records'] as $key => $row) {
             if (DynamicRows::parent($row)) {
@@ -21,7 +23,15 @@ final class MappingView
                 unset($entry['externalAddress']);
                 $reason = array_key_exists($key, $dynamic['reasons']) ? $dynamic['reasons'][$key] : $row['reason'];
                 if (isset($dynamic['unknown'][$key])) {
-                    $runtimeKnown = false;
+                    // Only an empty declaration with an unknown family can be
+                    // skipped during independent recalculation. No PF pair to reload.
+                    $family = $entry['family'];
+                    if (!isset($hasAttempts[$key]) && isset($facts['instances'][$family])
+                        && !isset($facts['dynamic'][$family])) {
+                        $familyGap = true;
+                    } else {
+                        $runtimeKnown = false;
+                    }
                 } elseif ($reason === 'EvidenceIncomplete') {
                     $sharingBlocked = true;
                 }
@@ -40,7 +50,8 @@ final class MappingView
                 $result = 'Mismatch';
             } elseif ($result === 'Match') {
                 $addressAvailable = OperationFacts::entryAvailable($facts, $row['entry']);
-                if ($localTarget || $report['conflict'] === 'AdminConflict') {
+                if ($localTarget || $report['conflict'] === 'AdminConflict'
+                    || (isset($row['parent']) && DynamicFollow::bindingChanged($row, $facts))) {
                     $result = 'Mismatch';
                 } elseif ($addressAvailable === null || $local === null || $report['conflict'] === 'Unknown') {
                     $result = 'Unknown';
@@ -110,7 +121,9 @@ final class MappingView
         if (!($pf['complete'] ?? false)) {
             $blocked = true;
         }
-        return compact('mappings', 'runtimeKnown', 'blocked', 'sharingBlocked');
+        $independent = $familyGap && $runtimeKnown;
+        $runtimeKnown = $runtimeKnown && !$familyGap;
+        return compact('mappings', 'runtimeKnown', 'blocked', 'sharingBlocked', 'independent');
     }
 
     public static function sample(array $view, array $facts, array $local, array $pf): array

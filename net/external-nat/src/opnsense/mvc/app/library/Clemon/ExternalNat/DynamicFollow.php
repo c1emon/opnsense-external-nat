@@ -10,6 +10,13 @@ final class DynamicFollow
         return json_encode([$facts['boot'], $facts['device'], $facts['instances'][$family]], JSON_THROW_ON_ERROR);
     }
 
+    public static function bindingChanged(array $row, ?array $facts): bool
+    {
+        $family = $row['entry']['family'];
+        return isset($facts['boot'], $facts['device'], $facts['instances'][$family])
+            && $row['binding'] !== self::binding($facts, $family);
+    }
+
     /** Mutate only the supplied copy for observation, or the durable owner during reconciliation. */
     public static function select(array $state, array &$owner, ?array $facts, array $local, bool $sampled = false): ?array
     {
@@ -85,13 +92,15 @@ final class DynamicFollow
             $entry = $owner['entry'];
             $selected = self::select($state, $owner, $facts, $local, $sampled);
             $grants = DynamicPolicy::grants($state, $entry);
+            // A confirmed new session invalidates the old rules even while the new
+            // family is unreadable. An incomplete binding alone proves no change.
             foreach (DynamicRows::children($records, $key) as $id => $child) {
                 if (in_array($owner['phase'], ['Deleting', 'Stopped'], true)) {
                     continue;
                 }
                 $ip = $child['entry']['externalAddress'];
                 $changed = ($device !== null && $device !== $child['device'])
-                    || ($selected !== null && $child['binding'] !== self::binding($facts, $entry['family']));
+                    || self::bindingChanged($child, $facts);
                 if ($changed && ($facts['link'] ?? null) !== 'Down') {
                     $owner['phase'] = 'Paused';
                     $owner['reason'] = 'BindingChanged';

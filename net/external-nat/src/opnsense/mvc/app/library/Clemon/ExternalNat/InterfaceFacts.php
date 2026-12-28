@@ -4,7 +4,7 @@ namespace Clemon\ExternalNat;
 
 use RuntimeException;
 
-/** Ethernet bindings. No Config singleton (it may restore an invalid XML). */
+/** Interface bindings. No Config singleton (it may restore an invalid XML). */
 final class InterfaceFacts
 {
     public static function binding(string $path, string $interface, string $pending = '/tmp/.interfaces.todo'): array
@@ -75,8 +75,11 @@ final class InterfaceFacts
             throw new RuntimeException('Observation changed');
         }
         // Old probes can still serve Static. Never infer a Dynamic binding from index alone.
-        $trusted = ($last->carrier ?? null) === 'Ethernet'
-            && !preg_match('/^ppp/i', $before['device']) && ($before['IPv4'] ?? '') !== 'pppoe'
+        $ppp = ($last->carrier ?? null) === 'PPPoE';
+        $carrierKnown = $ppp ? self::pppoeBinding($before, $after, $last)
+            : (($last->carrier ?? null) === 'Ethernet' && !preg_match('/^ppp/i', $before['device'])
+                && ($before['IPv4'] ?? '') !== 'pppoe' && ($after['IPv4'] ?? '') !== 'pppoe');
+        $trusted = $carrierKnown
             && is_string($last->instance ?? null) && $last->instance !== ''
             && is_string($last->boot ?? null) && $last->boot !== ''
             && is_int($first->monotonic ?? null) && is_int($last->monotonic ?? null)
@@ -85,11 +88,16 @@ final class InterfaceFacts
         // Routed VIPs require IPv6 on the ingress device, independently of WAN addresses.
         $ipv6Enabled = is_bool($first->ipv6Enabled ?? null) && $first->ipv6Enabled === ($last->ipv6Enabled ?? null)
             ? $first->ipv6Enabled : null;
+        if ($ppp) {
+            // IPv4 readiness cannot attest to IPv6CP. An inconsistent path is not a confirmed loss.
+            $ipv6Enabled = !is_bool($first->pppIPv6 ?? null) || $first->pppIPv6 !== ($last->pppIPv6 ?? null)
+                ? null : ($last->pppIPv6 ? $ipv6Enabled : false);
+        }
         $addresses = $dynamic = $instances = $deadlines = [];
         foreach (StaticProfile::FAMILIES as $family) {
             // null means that the family could not be verified. [] means confirmed unavailable.
             $mode = $before[$family] ?? '';
-            $dynamicMode = $family === 'IPv6' && in_array($mode, ['dhcp6', 'slaac'], true);
+            $dynamicMode = $ppp || ($family === 'IPv6' && in_array($mode, ['dhcp6', 'slaac'], true));
             $eligible = $last->link === 'Down' ? []
                 : self::eligible($before, $after, $family, $first, $last, $ipv6Enabled, $deadlines);
             $addresses[$family] = $dynamicMode && $last->link !== 'Down' ? null : $eligible;
@@ -99,11 +107,34 @@ final class InterfaceFacts
         }
         return [
             'device' => $before['device'], 'link' => $last->link,
-            'ipv6Enabled' => $ipv6Enabled, 'addresses' => $addresses,
+            // New PPP evidence is scoped to Dynamic DNAT, including when Direct is enabled elsewhere.
+            'ipv6Enabled' => $ppp ? null : $ipv6Enabled, 'addresses' => $addresses,
             'dynamicAddresses' => $dynamic, 'instances' => $instances, 'deadlines' => $deadlines,
             'boot' => $trusted ? $last->boot : null, 'monotonic' => $trusted ? $last->monotonic : null,
             'observedAt' => gmdate('c', $last->observed),
         ];
+    }
+
+    private static function pppoeBinding(array $before, array $after, object $sample): bool
+    {
+        if (!preg_match('/^pppoe[0-9]+$/D', $before['device']) || ($before['IPv4'] ?? '') !== 'pppoe'
+            || ($after['IPv4'] ?? '') !== 'pppoe' || !is_string($sample->instance ?? null)) {
+            return false;
+        }
+        if ($sample->link === 'Down') {
+            return $sample->instance === 'down';
+        }
+        // iface, ppp, tee, pppoe and the MPD node rebuilt with IPCP.
+        $ids = explode('.', $sample->instance);
+        if (count(array_unique($ids)) !== 5 || count($ids) !== 5) {
+            return false;
+        }
+        foreach ($ids as $id) {
+            if (!preg_match('/^[1-9][0-9]{0,9}$/D', $id) || (int)$id > 4294967295) {
+                return false;
+            }
+        }
+        return true;
     }
 
     public static function current(string $interface): array
@@ -130,8 +161,11 @@ final class InterfaceFacts
     ): ?array
     {
         $mode = $before[$family] ?? '';
-        if ($mode !== ($after[$family] ?? '') || (IpAddress::family($mode) !== $family
-            && !in_array($mode, $family === 'IPv4' ? ['dhcp'] : ['dhcp6', 'slaac'], true))) {
+        $ppp = ($last->carrier ?? null) === 'PPPoE';
+        $modes = $ppp ? ['IPv4' => ['pppoe'], 'IPv6' => ['dhcp6', 'slaac', 'pppoev6']]
+            : ['IPv4' => ['dhcp'], 'IPv6' => ['dhcp6', 'slaac']];
+        if ($mode !== ($after[$family] ?? '') || (($ppp || IpAddress::family($mode) !== $family)
+            && !in_array($mode, $modes[$family], true))) {
             return null;
         }
         if ($family === 'IPv6' && $ipv6Enabled !== true) {

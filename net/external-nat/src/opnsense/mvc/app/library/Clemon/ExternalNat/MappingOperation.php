@@ -15,7 +15,7 @@ final class MappingOperation
     public bool $outage = false;
     public bool $saveFailed = false;
     private bool $observing = false;
-    public bool $sampled = false;
+    public ?array $sample = null;
     public array $unshared = [];
     public array $residual = [];
     private bool $handlingDrift = false;

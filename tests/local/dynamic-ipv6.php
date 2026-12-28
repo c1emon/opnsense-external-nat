@@ -56,6 +56,27 @@ verify(!StaticAnchor::$live && $observe()['phase'] === 'Stopped');
 verify(applyBatch($store, $service, [['intent' => 'Restore'] + $op])['results'][0]['outcome'] === 'Accepted');
 $poll(60000);
 verify(count(StaticAnchor::$live) === 2);
+// An unreadable family alone proves no loss. A new binding independently
+// invalidates both old endpoints even if IPv6 has not come up yet.
+$prior = $endpoints();
+InterfaceFacts::$addresses6 = null;
+verify($service->execute('inspect', (object)[])['failure']);
+verify(count(StaticAnchor::$live) === 2);
+InterfaceFacts::$instance = 'redial';
+StaticAnchor::$onRead = static function (): void {
+    // The poll proved the binding change, but the subsequent probe fails.
+    StaticAnchor::$onRead = null;
+    InterfaceFacts::$link = 'Unknown';
+};
+verify($service->execute('inspect', (object)[])['failure']);
+verify(InterfaceFacts::$link === 'Unknown' && !StaticAnchor::$live && !$endpoints());
+InterfaceFacts::$link = 'Up';
+InterfaceFacts::$addresses6 = [$a, $b];
+$poll();
+$poll(59999);
+verify(!StaticAnchor::$live);
+$poll(1);
+verify(count(StaticAnchor::$live) === 2 && $endpoints()[$a]['endpointVersion'] > $prior[$a]['endpointVersion']);
 // One altered destination stops the whole mapping and preserves its deviation.
 $key = '@multi/' . $b;
 StaticAnchor::$live[$key]['rdrRules'][0] = str_replace('fd92::40', 'fd92::41', StaticAnchor::$live[$key]['rdrRules'][0]);

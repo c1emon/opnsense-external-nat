@@ -28,6 +28,8 @@ final class Reconciliation
             $view = RuntimeObservation::inspect($run);
             if (!$run->outage && $view['complete'] && !$view['risks']) {
                 $failure = null;
+            } elseif ($run->outage || !$view['independent'] || $view['risks']) {
+                $run->followUp = false;
             }
             return ['risks' => $view['risks'], 'failure' => $failure];
         } catch (PfUnavailable $error) {

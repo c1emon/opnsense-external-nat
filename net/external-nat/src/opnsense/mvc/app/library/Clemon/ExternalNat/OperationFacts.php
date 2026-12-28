@@ -67,8 +67,7 @@ final class OperationFacts
     public static function sampleInterface(MappingOperation $run): void
     {
         try {
-            $run->store->stability->poll($run->state, InterfaceFacts::current(...));
-            $run->sampled = true;
+            $run->sample = $run->store->stability->poll($run->state, InterfaceFacts::current(...));
         } catch (Throwable) {
             $run->blocked = $run->blocked || $run->store->stability->blocked();
             self::track($run, 'interfaces', null);

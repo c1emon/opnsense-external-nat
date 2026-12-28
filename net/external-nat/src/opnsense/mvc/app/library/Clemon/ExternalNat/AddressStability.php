@@ -27,16 +27,17 @@ final class AddressStability
     }
 
     /** Consume old evidence before probing. An interrupted or failed poll cannot preserve an old grant. */
-    public function poll(array $state, callable $collect): void
+    public function poll(array $state, callable $collect): ?array
     {
         $previous = $this->load();
         $this->invalidate();
         if (!self::enabled($state)) {
-            return;
+            return null;
         }
         $facts = $collect($state['interface']);
-        [, $next] = self::evaluate($state, $facts, $previous, true);
+        [$facts['dynamic'], $next] = self::evaluate($state, $facts, $previous, true);
         $this->save($next);
+        return $facts;
     }
 
     public function blocked(): bool

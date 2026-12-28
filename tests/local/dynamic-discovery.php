@@ -109,4 +109,40 @@ file_put_contents($path, '{"now":"broken"}');
 verify($discover($initial)[0]['state'] === 'NotReady');
 rejects(static fn() => $stability->poll($state, static fn() => throw new \RuntimeException()));
 verify(!file_exists($path));
+// Same device, index and addresses on both sides of a missed PPPoE redial.
+$wan = ['device' => 'pppoe0', 'IPv4' => 'pppoe', 'IPv6' => 'dhcp6'];
+$session = ['carrier' => 'PPPoE', 'instance' => '15.16.17.18.19', 'pppIPv6' => true, 'IPv6' => [$b]];
+$ppp = static fn(int $ms, array $extra = [], array $last = []) =>
+    $probe($at($ms) + $extra + $session, $wan, $last);
+$again = ['instance' => '15.16.17.18.20'];
+foreach (['down', '15.16.17.18', '15.16.17.18.18', '15.16.17.18.0', '15.16.17.18.4294967296'] as $id) {
+    verify(array_column($discover($ppp(10000, ['instance' => $id])), 'state') === ['Unknown', 'Unknown']);
+}
+foreach ([['IPv4' => 'dhcp'], ['device' => 'ppp0'], ['device' => 'vtnet1']] as $wrong) {
+    verify(array_column($discover($probe($session, $wrong + $wan)), 'state') === ['Unknown', 'Unknown']);
+}
+rejects(static fn() => $ppp(10000, [], $again));
+$static6 = $probe($session, ['IPv6' => '2606:4700::ff'] + $wan);
+verify($static6['dynamicAddresses']['IPv6'] === null && $static6['dynamicAddresses']['IPv4'] !== null);
+$old = $ppp(10000);
+verify($old['addresses'] === ['IPv4' => null, 'IPv6' => null] && $old['ipv6Enabled'] === null);
+$poll($old);
+$poll($ppp(70000));
+$view = $discover($ppp(70000));
+verify(array_column($view, 'state') === ['Ready', 'Ready']);
+verify(!str_contains($raw($view), $session['instance']) && !str_contains($raw($view), 'pppoe0'));
+$redial = $ppp(71000, $again + ['pppIPv6' => false]);
+verify($poll($redial) === ['IPv4' => ['10.40.0.2' => 'Stabilizing'], 'IPv6' => []]);
+// A partial NCP transition never reuses residual IPv6 or interrupts healthy IPv4.
+verify($poll($ppp(75000, $again, ['pppIPv6' => false]))['IPv6'] === null);
+verify($poll($ppp(76000, $again + ['pppIPv6' => null]))['IPv6'] === null);
+verify($poll($ppp(77000, $again))['IPv6'] === ['2606:4700::2' => 'Stabilizing']);
+verify($poll($ppp(130999, $again))['IPv4'] === ['10.40.0.2' => 'Stabilizing']);
+verify($poll($ppp(131000, $again)) === [
+    'IPv4' => ['10.40.0.2' => 'Available'], 'IPv6' => ['2606:4700::2' => 'Stabilizing'],
+]);
+verify($poll($ppp(137000, $again))['IPv6'] === ['2606:4700::2' => 'Available']);
+$offline = $ppp(138000, ['instance' => 'down', 'link' => 'Down', 'pppIPv6' => null]);
+verify($poll($offline) === ['IPv4' => [], 'IPv6' => []] && !file_exists($path));
+verify(array_column($discover($offline), 'reasons') === [['LinkDown'], ['LinkDown']]);
 echo "Dynamic native samples, binding, lifetimes and monotonic continuity passed\n";

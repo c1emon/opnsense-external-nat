@@ -7,6 +7,7 @@
 #include <net/if.h>
 #include <net/if_dl.h>
 #include <net/if_types.h>
+#include <netgraph/ng_socket.h>
 #include <netinet/in.h>
 #include <netinet6/in6_var.h>
 #include <netinet6/nd6.h>
@@ -18,6 +19,7 @@
 #include <string.h>
 #include <time.h>
 #include <unistd.h>
+#include "pppoe.h"
 
 static const char *
 boolean(int value)
@@ -109,8 +111,23 @@ main(int argc, char **argv)
     const char *dev = argv[1];
     int local = !strcmp(dev, "--local");
     unsigned index = local ? 0 : if_nametoindex(dev);
+    if (!index && !local)
+        return 1;
+    /* Bracket getifaddrs with independent per-session observations. Do
+     * not ask libnetgraph to load a kernel module if it is unavailable. */
+    int ppp = !strncmp(dev, "pppoe", 5) && dev[5] &&
+              strspn(dev + 5, "0123456789") == strlen(dev + 5);
+    int cs = ppp ? socket(AF_NETGRAPH, SOCK_DGRAM, NG_CONTROL) : -1;
+    /* libnetgraph can poll for a reply inside NgSendMsg, before recv().
+     * Bound the whole query even when this helper is invoked directly. */
+    if (cs >= 0)
+        alarm(1);
+    struct timeval timeout = {.tv_usec = 200000};
+    struct pppoe_session first, last;
+    int sampled = cs >= 0 && !setsockopt(cs, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout)) &&
+                  pppoe_sample(cs, dev, index, &first);
     struct ifaddrs *head;
-    if ((!index && !local) || getifaddrs(&head) != 0)
+    if (getifaddrs(&head) != 0)
         return 1;
     if (local) {
         int count = 0;
@@ -151,13 +168,31 @@ main(int argc, char **argv)
              data->ifi_type == IFT_ETHER)
         state = "Up";
 
-    /* Only Ethernet exposes a usable instance here. A PPP interface index
-     * and its residual IPs cannot identify the current PPPoE session. */
+    int point = ppp && data->ifi_type == IFT_PROPVIRTUAL && (link->ifa_flags & IFF_POINTOPOINT);
+    int down = !strcmp(state, "Down");
+    int active = point && !down && (link->ifa_flags & IFF_RUNNING) && sampled &&
+                 pppoe_sample(cs, dev, index, &last) && pppoe_same(&first, &last);
+    if (cs >= 0) {
+        alarm(0);
+        close(cs);
+    }
     struct timeval boot;
     size_t size = sizeof(boot);
-    if (data->ifi_type == IFT_ETHER && data->ifi_lastchange.tv_sec > 0 &&
-        sysctlbyname("kern.boottime", &boot, &size, NULL, 0) == 0 &&
-        size == sizeof(boot) && boot.tv_sec > 0) {
+    int booted = sysctlbyname("kern.boottime", &boot, &size, NULL, 0) == 0 &&
+                 size == sizeof(boot) && boot.tv_sec > 0;
+    if (booted && point && (down || active)) {
+        printf("{\"carrier\":\"PPPoE\",\"boot\":\"%jd.%06jd\",",
+               (intmax_t)boot.tv_sec, (intmax_t)boot.tv_usec);
+        if (down) {
+            printf("\"instance\":\"down\",");
+        } else {
+            /* ng_iface may report LINK_STATE_UNKNOWN even when IPCP is up. */
+            state = "Up";
+            printf("\"instance\":\"%u.%u.%u.%u.%u\",\"pppIPv6\":%s,",
+                   last.iface, last.ppp, last.tee, last.pppoe, last.mss,
+                   first.ipv6 == last.ipv6 && last.ipv6 >= 0 ? boolean(last.ipv6) : "null");
+        }
+    } else if (booted && data->ifi_type == IFT_ETHER && data->ifi_lastchange.tv_sec > 0) {
         printf("{\"carrier\":\"Ethernet\",\"boot\":\"%jd.%06jd\","
                "\"instance\":\"%jd.%06jd\",",
                (intmax_t)boot.tv_sec, (intmax_t)boot.tv_usec,
