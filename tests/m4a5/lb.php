@@ -1,24 +1,13 @@
 <?php
-// Disposable 5h only. Controller exclusively owns the declarations.
+// Disposable 5h and 6e only. Controller exclusively owns the declarations.
 namespace Clemon\ExternalNat;
 
 require __DIR__ . '/../support/common.php';
+require __DIR__ . '/lb-policy.php';
 
 const OUT = '/root/m4a5-lb';
 const ACCOUNT = 'm4a5lb';
 const RIGHTS = ['page-external-nat-read', 'page-external-nat-write'];
-
-function lbPolicy(): array
-{
-    $v4 = ['addressTypes' => ['Dynamic'], 'protocols' => ['TCP', 'UDP'], 'targetPorts' => ['56301'],
-        'externalPorts' => ['56301'], 'targetCIDRs' => ['10.92.0.40/32'],
-        'externalCIDRs' => ['10.40.0.2/32', '10.40.0.3/32']] + rule();
-    $v6 = ['name' => 'dual', 'families' => ['IPv6'], 'addressCategories' => ['GlobalUnicast'],
-        'targetCIDRs' => ['fd88:92::40/128'], 'externalCIDRs' => ['3ffe:6e61:7404::2/128', '3ffe:6e61:7404::3/128']] + $v4;
-    $sharing = array_values(array_filter(VerifiedBuild::PROFILES, static fn($p) => $p['family'] === 'IPv6'));
-    verify(count($sharing) === 2 && array_column($sharing, 'multipleExternalEntries') === [['Addresses'], ['Addresses']]);
-    return ['rules' => [$v4, $v6], 'sharing' => $sharing, 'maxMappings' => 4, 'maxEndpoints' => 6];
-}
 
 function certificates(string $dir): array
 {
@@ -54,8 +43,11 @@ CNF
     return [$bundle, $crt, $prv];
 }
 
-function main(string $action): void
+function main(string $action, string $scenario): void
 {
+    $profiles = match ($scenario) {
+        'combined' => 1, 'firewall' => 6, 'dynamic' => 4,
+    };
     verify(PHP_SAPI === 'cli' && in_array($action, ['setup', 'clear'], true)
         && getenv('ENAT_DISPOSABLE_LAB') === '1' && trim(shell_exec('id -u')) === '0'
         && trim(shell_exec('pkg query %v opnsense')) === '26.7'
@@ -72,8 +64,14 @@ function main(string $action): void
     $cfg->lock();
     $xml = $cfg->object();
     verify((string)$xml->interfaces->lan->if === 'vtnet0' && (string)$xml->interfaces->lan->ipaddr === '192.168.1.1'
-        && (string)$xml->interfaces->wan->if === 'pppoe0' && (string)$xml->ppps->ppp->ports === 'vtnet1'
         && (string)$xml->system->webgui->protocol === 'https' && !$xml->xpath('/opnsense/interfaces/*[if="vtnet2"]'));
+    $wan = $xml->interfaces->wan;
+    if ($scenario === 'dynamic') {
+        verify((string)$wan->if === 'pppoe0' && (string)$xml->ppps->ppp->ports === 'vtnet1');
+    } else {
+        verify((string)$wan->if === 'vtnet1' && (string)$wan->ipaddr === '10.40.0.2'
+            && (string)$wan->ipaddrv6 === 'fd40::2' && !isset($xml->ppps->ppp));
+    }
     $users = new \OPNsense\Auth\User();
     $user = $users->getUserByName(ACCOUNT);
     if ($action === 'clear') {
@@ -92,7 +90,7 @@ function main(string $action): void
             && !preg_match('/\binet6? (?!fe80:)/', $nic) && !file_exists(OUT)
             && trim(shell_exec('sysctl -n net.inet.ip.forwarding')) === '1'
             && trim(shell_exec('sysctl -n net.inet6.ip6.forwarding')) === '1');
-        $policy = lbPolicy();
+        $policy = $scenario === 'dynamic' ? lbPolicy() : staticLBPolicy($scenario);
         $mask = umask(0077);
         verify(mkdir(OUT, 0700));
         [$ca, $crt, $prv] = certificates(OUT);
@@ -114,9 +112,16 @@ function main(string $action): void
         $saved = $users->getApiKeySecret($pair['key']);
         verify($users->getUserPrivs(ACCOUNT) === RIGHTS && $saved['name'] === ACCOUNT
             && password_verify($pair['secret'], $saved['secret']));
-        foreach (['ifconfig vtnet2 inet 10.51.0.2/24 up', 'ifconfig vtnet2 inet6 -ifdisabled',
-            'ifconfig vtnet2 inet6 fd51::2/64 alias', 'route add -host 10.92.0.40 10.51.0.1',
-            'route add -inet6 -host fd88:92::40 fd51::1'] as $command) {
+        $commands = ['ifconfig vtnet2 inet 10.51.0.2/24 up', 'route add -host 10.92.0.40 10.51.0.1'];
+        if ($scenario === 'combined') {
+            $commands[] = 'ifconfig vtnet1 inet 10.40.0.3/32 alias';
+        } else {
+            $commands[] = 'ifconfig vtnet2 inet6 -ifdisabled';
+            $commands[] = 'ifconfig vtnet2 inet6 fd51::2/64 alias';
+            $commands[] = $scenario === 'dynamic' ? 'route add -inet6 -host fd88:92::40 fd51::1'
+                : 'route add -inet6 -host 3ffe:6e61:7403::40 fd51::1';
+        }
+        foreach ($commands as $command) {
             exec($command, $lines, $code);
             verify($code === 0, $command);
         }
@@ -129,14 +134,19 @@ function main(string $action): void
     }
     $result = configure($store, $service, $policy);
     $cap = Snapshot::capabilities(Snapshot::local($store));
-    verify(count($cap['profiles']) === ($action === 'setup' ? 4 : 0));
+    verify(count($cap['profiles']) === ($action === 'setup' ? $profiles : 0));
     echo 'revision ', $result['revision'], ' profiles ', count($cap['profiles']), "\n";
 }
 
 try {
     verify(PHP_SAPI === "cli" && getenv("ENAT_DISPOSABLE_LAB") === "1" && trim(shell_exec("hostname")) === "OPNsense.internal");
     require_once "config.inc";
-    main($argc === 2 ? $argv[1] : '');
+    if (defined(__NAMESPACE__ . '\\M4A6_LB')) {
+        verify($argc === 3);
+        main($argv[1], $argv[2]);
+    } else {
+        main($argc === 2 ? $argv[1] : '', 'dynamic');
+    }
 } catch (\Throwable $e) {
     // Never send exception arguments, config, private keys or API values to the serial log.
     fwrite(STDERR, basename($e->getFile()) . ':' . $e->getLine() . ' ' . get_class($e)
