@@ -60,6 +60,6 @@ final class InterfaceFacts
 
     public static function current(string $interface): array
     {
-        return self::collect(static fn() => self::binding('/conf/config.xml', $interface), RuntimeReader::interface(...));
+        return self::collect(static fn() => self::binding('/conf/config.xml', $interface), RuntimeReader::interfacePair(...));
     }
 }

@@ -58,4 +58,6 @@ kdump -T -f create.ktrace | php tests/p8a1/kdump.php
 
 [统计脚本](kdump.php)用 NAMI 中的 p8a1.begin/end 圈定测量窗口，主 PHP 进程按成功打开的文件描述符归类 fsync 和 fdatasync。输出微秒。对本夹具使用的命令按同 PID 最后一次 ARGS 至 _exit 统计，timeout 包含被执行程序，不能重复累加。核对 windows、syncErrors、未归因项和命令总数。仅 `--whole` 包含测量外的验空等操作，不能与分段数据混用。ktrace 本身影响耗时。
 
+[P8A.3](../../docs/p8a3.md) 起，ifprobe.pair 每次成功返回两次接口观测，和旧版 ifprobe.interface 按观测数对齐。ifprobe.local 单列。并发 pfctl 的进程耗时彼此重叠，不能累加为请求耗时。用 plain 比较端到端时间，用 trace 的 StaticAnchor::read 比较完整读取耗时。
+
 最后删除全部实验映射和授权，独立执行 admin.php inspect-anchors 验空，核实收据和负向新流。关停并销毁来宾及后端，清除临时网络、介质、跟踪和工作目录，复核常驻实验室。

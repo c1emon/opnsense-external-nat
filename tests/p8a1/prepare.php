@@ -11,7 +11,7 @@ if (PHP_SAPI !== 'cli' || !is_file('/.dockerenv') || __DIR__ !== '/work/tests/p8
 require __DIR__ . '/probes.php';
 $targets = COMMON_PROBES + [
     'InterfaceFacts' => ['binding', 'current'],
-    'RuntimeReader' => ['interface', 'localAddresses', 'pf', 'read'],
+    'RuntimeReader' => ['interfacePair', 'localAddresses', 'pf', 'read', 'collect'],
     'PfObservation' => ['sample', 'compare'],
     'StaticAnchor' => ['read', 'load'],
 ];

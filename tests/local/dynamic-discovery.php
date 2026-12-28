@@ -26,9 +26,8 @@ $probe = static function (
     $bindings = [$config + $binding, $after + $config + $binding];
     return InterfaceFacts::collect(static function () use (&$bindings) {
         return array_shift($bindings);
-    }, static function () use (&$samples) {
-        return json_encode(array_shift($samples), JSON_THROW_ON_ERROR);
-    });
+    }, static fn() => json_encode($samples[0], JSON_THROW_ON_ERROR) . "\n"
+        . json_encode($samples[1], JSON_THROW_ON_ERROR) . "\n");
 };
 $poll = static function (array $facts) use ($state, $stability) {
     $stability->poll($state, static fn() => $facts);

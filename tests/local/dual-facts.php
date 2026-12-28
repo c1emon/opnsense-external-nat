@@ -10,11 +10,23 @@ $sample = ['index' => 3, 'now' => 10, 'monotonic' => 10000, 'observed' => 12, 'l
     'IPv4' => [['address' => '10.40.0.2', 'prefixLength' => 24]], 'IPv6' => [$address]];
 $binding = ['device' => 'vtnet1', 'IPv4' => 'dhcp', 'IPv6' => 'fd40::2'];
 $probe = static function (array $first, ?array $last = null, array $config = []) use ($binding) {
-    $samples = [$first, $last ?? $first];
-    return InterfaceFacts::collect(fn() => $config + $binding, static function () use (&$samples) {
-        return json_encode(array_shift($samples), JSON_THROW_ON_ERROR);
-    });
+    return InterfaceFacts::collect(fn() => $config + $binding,
+        fn() => json_encode($first, JSON_THROW_ON_ERROR) . "\n" . json_encode($last ?? $first, JSON_THROW_ON_ERROR) . "\n");
 };
+$line = json_encode($sample, JSON_THROW_ON_ERROR) . "\n";
+$events = [];
+InterfaceFacts::collect(static function () use (&$events, $binding) {
+    $events[] = 'binding';
+    return $binding;
+}, static function ($device) use (&$events, $line) {
+    $events[] = $device;
+    return $line . $line;
+});
+verify($events === ['binding', 'vtnet1', 'binding']);
+foreach ([$line, $line . rtrim($line), $line . "{}\n", $line . "\n", $line . $line . $line,
+    $line . str_repeat(' ', 1048576) . $line] as $invalid) {
+    rejects(fn() => InterfaceFacts::collect(fn() => $binding, fn() => $invalid));
+}
 // Every current probe reports monotonic time, even without a Dynamic carrier identity.
 rejects(fn() => $probe(array_diff_key($sample, ['monotonic' => null])));
 rejects(fn() => $probe(['monotonic' => 11000] + $sample));

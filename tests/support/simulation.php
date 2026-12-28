@@ -44,7 +44,8 @@ class InterfaceFacts
                 'address' => $ip, 'prefixLength' => 64, 'flags' => $flags, 'preferredUntil' => -1, 'validUntil' => -1,
             ], self::$addresses6),
         ];
-        return self::collect(static fn() => $binding, static fn() => json_encode($sample, JSON_THROW_ON_ERROR));
+        return self::collect(static fn() => $binding,
+            static fn() => str_repeat(json_encode($sample, JSON_THROW_ON_ERROR) . "\n", 2));
     }
 }
 

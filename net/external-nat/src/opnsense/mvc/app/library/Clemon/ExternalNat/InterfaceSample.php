@@ -8,11 +8,16 @@ use RuntimeException;
 trait InterfaceSample
 {
     /** Compare complete kernel samples, never infer loss from an unstable observation. */
-    public static function collect(callable $binding, callable $read): array
+    public static function collect(callable $binding, callable $readPair): array
     {
         $before = $binding();
-        $first = self::decode($read($before['device']));
-        $last = self::decode($read($before['device']));
+        $lines = explode("\n", $readPair($before['device']), 3);
+        // Each line must fit the original single-read budget including its newline.
+        if (($lines[2] ?? null) !== '' || strlen($lines[0]) >= 1048576 || strlen($lines[1]) >= 1048576) {
+            throw new RuntimeException('Incomplete interface pair');
+        }
+        $first = self::decode($lines[0]);
+        $last = self::decode($lines[1]);
         try {
             $after = $binding();
         } catch (\OutOfBoundsException $error) {

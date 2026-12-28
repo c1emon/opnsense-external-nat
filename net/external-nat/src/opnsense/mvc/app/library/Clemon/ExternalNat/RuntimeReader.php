@@ -7,12 +7,12 @@ use RuntimeException;
 /** Read-only system probes. No shell, credentials or raw command errors in responses. */
 final class RuntimeReader
 {
-    public static function interface(string $device): string
+    public static function interfacePair(string $device): string
     {
         if (!preg_match('/^[a-zA-Z][a-zA-Z0-9_.-]{0,14}$/D', $device)) {
             throw new RuntimeException('Invalid device');
         }
-        return self::read(['/usr/local/libexec/external-nat-ifprobe', $device]);
+        return self::read(['/usr/local/libexec/external-nat-ifprobe', '--pair', $device], limit: 2097152);
     }
 
     public static function localAddresses(): array
@@ -63,42 +63,94 @@ final class RuntimeReader
             throw new RuntimeException('PF unavailable');
         }
         $anchor = ['/sbin/pfctl', '-a', 'external-nat'];
-        $sets = [];
-        foreach ([
+        // Only the five independent reads within this pass may overlap.
+        // PfObservation starts its second pass after all of these have exited.
+        return self::collect([
             'nat' => [...$pf, '-Psn'],
             'filter' => [...$pf, '-Psr'],
             'children' => [...$anchor, '-s', 'Anchors'],
             'rdrRules' => [...$anchor, '-Psn'],
             'filterRules' => [...$anchor, '-Psr'],
-        ] as $key => $command) {
-            try {
-                $sets[$key] = self::read($command);
-            } catch (RuntimeException $error) {
-                $sets[$key] = null;
-            }
-        }
-        return $sets;
+        ]);
     }
 
-    private static function read(array $command, bool $mount = false): string
+    private static function read(array $command, bool $mount = false, int $limit = 1048576): string
     {
-        $proc = proc_open(
-            ['/bin/timeout', '-k', $mount ? '0.1' : '1', $mount ? '0.25' : '2', ...$command],
-            [0 => ['file', '/dev/null', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
-            $pipes,
-            null,
-            ['LC_ALL' => 'C']
-        );
-        if (!is_resource($proc)) {
-            throw new RuntimeException('Probe unavailable');
-        }
-        $output = stream_get_contents($pipes[1], 1048577);
-        fclose($pipes[1]);
-        $error = stream_get_contents($pipes[2], 1);
-        fclose($pipes[2]);
-        if (proc_close($proc) !== 0 || $error !== '' || $output === false || strlen($output) > 1048576) {
-            throw new RuntimeException('Incomplete probe');
+        return self::collect([$command], $mount, $limit)[0] ?? throw new RuntimeException('Incomplete probe');
+    }
+
+    /** A failed command is unknown (null), never a successful empty list (''). */
+    private static function collect(array $commands, bool $mount = false, int $limit = 1048576): array
+    {
+        $processes = $streams = $owners = [];
+        $output = array_fill_keys(array_keys($commands), null);
+        try {
+            foreach ($commands as $key => $command) {
+                $process = proc_open(
+                    ['/bin/timeout', '-k', $mount ? '0.1' : '1', $mount ? '0.25' : '2', ...$command],
+                    [0 => ['file', '/dev/null', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
+                    $pipes,
+                    null,
+                    ['LC_ALL' => 'C']
+                );
+                if (!is_resource($process)) {
+                    continue;
+                }
+                $processes[$key] = $process;
+                $output[$key] = '';
+                foreach ($pipes as $fd => $pipe) {
+                    if (!stream_set_blocking($pipe, false)) {
+                        $output[$key] = null;
+                        fclose($pipe);
+                        continue;
+                    }
+                    $streams[(int)$pipe] = $pipe;
+                    $owners[(int)$pipe] = [$key, $fd];
+                }
+            }
+            self::drain($streams, $owners, $output, $limit);
+        } finally {
+            foreach ($streams as $pipe) {
+                fclose($pipe);
+            }
+            foreach ($processes as $key => $process) {
+                if (proc_close($process) !== 0) {
+                    $output[$key] = null;
+                }
+            }
         }
         return $output;
+    }
+
+    // Drain both pipes for every process. Waiting on a single child can
+    // leave another blocked on a full pipe until its timeout expires.
+    private static function drain(array &$streams, array $owners, array &$output, int $limit): void
+    {
+        while ($streams) {
+            $ready = $streams;
+            $write = $except = null;
+            if (stream_select($ready, $write, $except, null) === false) {
+                foreach ($streams as $pipe) {
+                    $output[$owners[(int)$pipe][0]] = null;
+                }
+                break;
+            }
+            foreach ($ready as $pipe) {
+                [$key, $fd] = $owners[(int)$pipe];
+                $chunk = fread($pipe, 65536);
+                if ($chunk === false || ($fd === 2 && $chunk !== '')) {
+                    $output[$key] = null;
+                } elseif ($output[$key] !== null && $fd === 1) {
+                    $output[$key] .= $chunk;
+                    if (strlen($output[$key]) > $limit) {
+                        $output[$key] = null;
+                    }
+                }
+                if ($output[$key] === null || feof($pipe)) {
+                    unset($streams[(int)$pipe]);
+                    fclose($pipe);
+                }
+            }
+        }
     }
 }

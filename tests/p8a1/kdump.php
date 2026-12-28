@@ -17,7 +17,11 @@ function programGroup(array $argv): string
             ['-a', 'external-nat', '-Psn'], ['-a', 'external-nat', '-Psr'] => 'pfctl.read',
             default => 'pfctl.other',
         },
-        'external-nat-ifprobe' => $argv === ['--local'] ? 'ifprobe.local' : 'ifprobe.interface',
+        'external-nat-ifprobe' => match (true) {
+            $argv === ['--local'] => 'ifprobe.local',
+            count($argv) === 2 && $argv[0] === '--pair' => 'ifprobe.pair',
+            default => 'ifprobe.interface',
+        },
         'timeout', 'php' => $name,
         default => 'other',
     };

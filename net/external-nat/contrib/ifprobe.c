@@ -1,4 +1,4 @@
-/* Read one FreeBSD interface. Only a successful, complete JSON document is usable. */
+/* One JSON line per observation. Discard all output on a nonzero exit. */
 #include <sys/types.h>
 #include <sys/socket.h>
 #include <sys/ioctl.h>
@@ -103,12 +103,9 @@ address(int fd, const struct ifaddrs *ifa, int family)
     putchar('}');
 }
 
-int
-main(int argc, char **argv)
+static int
+observe(const char *dev)
 {
-    if (argc != 2 || !argv[1][0] || strlen(argv[1]) >= IFNAMSIZ)
-        return 2;
-    const char *dev = argv[1];
     int local = !strcmp(dev, "--local");
     unsigned index = local ? 0 : if_nametoindex(dev);
     if (!index && !local)
@@ -234,4 +231,17 @@ main(int argc, char **argv)
            (intmax_t)ts.tv_sec, (intmax_t)ts.tv_sec * 1000 + ts.tv_nsec / 1000000,
            (intmax_t)observed);
     return fflush(stdout) || ferror(stdout);
+}
+
+int
+main(int argc, char **argv)
+{
+    int pair = argc == 3 && !strcmp(argv[1], "--pair");
+    if (argc != 2 && !pair)
+        return 2;
+    const char *dev = argv[pair ? 2 : 1];
+    if (!dev[0] || strlen(dev) >= IFNAMSIZ || !strcmp(dev, "--pair") || (pair && !strcmp(dev, "--local")))
+        return 2;
+    /* Reopen sockets and reacquire index, session and addresses for each line. */
+    return observe(dev) || (pair && observe(dev));
 }

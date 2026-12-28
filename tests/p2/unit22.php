@@ -6,7 +6,8 @@ classes(__DIR__ . '/../../net/external-nat/src/opnsense/mvc/app/library/Clemon/E
 $sample = ['index' => 7, 'link' => 'Up', 'now' => 10, 'monotonic' => 10000, 'observed' => 12, 'ipv6Enabled' => null,
     'IPv4' => array_map(fn($ip) => ['address' => $ip, 'prefixLength' => 24], ['10.40.0.2', '10.40.0.3', '10.41.0.2'])];
 $binding = fn() => ['device' => 'vtnet1', 'IPv4' => 'dhcp'];
-$collect = fn($data) => InterfaceFacts::collect($binding, fn() => json_encode($data));
+$pair = fn($data) => str_repeat(json_encode($data) . "\n", 2);
+$collect = fn($data) => InterfaceFacts::collect($binding, fn() => $pair($data));
 $state = ['revision' => '1', 'interface' => 'opt1', 'rules' => [rule(), rule()]];
 $discover = fn($data) => InterfaceQuery::discover($state, fn() => $collect($data));
 $raw = json_encode($discover($sample));
@@ -21,9 +22,7 @@ verify($discover(array_replace($sample, ['link' => 'Down']))['interfaces'][0]['r
 verify($discover(array_replace($sample, ['IPv4' => []]))['interfaces'][0]['state'] === 'NotReady');
 verify($discover(array_replace($sample, ['IPv4' => null]))['interfaces'][0]['state'] === 'Unknown');
 $reads = [json_encode($sample), json_encode(array_replace($sample, ['index' => 8]))];
-rejects(fn() => InterfaceFacts::collect($binding, function () use (&$reads) {
-    return array_shift($reads);
-}));
+rejects(fn() => InterfaceFacts::collect($binding, fn() => implode("\n", $reads) . "\n"));
 $none = InterfaceQuery::discover(['revision' => '0', 'rules' => []], fn() => throw new \Exception());
 verify(InterfaceQuery::response(json_encode($none), [])['interfaces'] === []);
 verify(InterfaceQuery::response(json_encode($none), $queries)['error']['code'] === 'LocalDenied');
@@ -53,5 +52,5 @@ $vanish = function () use (&$once, $binding) {
     $once = false;
     return $binding();
 };
-$changed = InterfaceQuery::discover($state, fn() => InterfaceFacts::collect($vanish, fn() => json_encode($sample)));
+$changed = InterfaceQuery::discover($state, fn() => InterfaceFacts::collect($vanish, fn() => $pair($sample)));
 verify($changed['interfaces'][0]['state'] === 'Unknown');
