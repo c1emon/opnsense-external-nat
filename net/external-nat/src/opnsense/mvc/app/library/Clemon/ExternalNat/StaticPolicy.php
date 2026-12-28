@@ -78,27 +78,7 @@ final class StaticPolicy
 
     public static function category(string $ip): ?string
     {
-        $family = IpAddress::family($ip);
-        if ($family === null) {
-            return null;
-        }
-        if ($family === 'IPv6') {
-            return match (true) {
-                IpAddress::contains(['fc00::/7'], $ip) => 'ULA',
-                // Exclude special-use, documentation and transition ranges from static grants.
-                IpAddress::contains(['2001::/23', '2001:db8::/32', '2002::/16', '3fff::/20'], $ip) => null,
-                IpAddress::contains(['2000::/3'], $ip) => 'GlobalUnicast',
-                default => null,
-            };
-        }
-        return match (true) {
-            IpAddress::contains(['10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16'], $ip) => 'Private',
-            IpAddress::contains(['100.64.0.0/10'], $ip) => 'Shared',
-            IpAddress::contains(['0.0.0.0/8', '127.0.0.0/8', '169.254.0.0/16', '192.0.0.0/24',
-                '192.0.2.0/24', '192.88.99.0/24', '198.18.0.0/15', '198.51.100.0/24',
-                '203.0.113.0/24', '224.0.0.0/3'], $ip) => null,
-            default => 'GlobalUnicast',
-        };
+        return IpAddress::category($ip);
     }
 
     private static function matchesPort(array $ports, int $port): bool
@@ -121,25 +101,13 @@ final class StaticPolicy
 
     public static function invalid(object $item): ?string
     {
-        if ($item->interface === '' || !in_array($item->family, ['IPv4', 'IPv6'], true)
-            || !in_array($item->mode, ['DNAT', 'Firewall'], true)
-            || !in_array($item->protocol, ['TCP', 'UDP'], true)
-            || !in_array($item->addressType, ['Static', 'Dynamic', 'Direct'], true)
-            || ($item->mode === 'Firewall') !== ($item->addressType === 'Direct')
-            || ($item->mode === 'Firewall' && ($item->family !== 'IPv6'
-                || $item->externalPort !== $item->targetPort
-                || @inet_pton($item->externalAddress) !== @inet_pton($item->targetAddress)))
-            || $item->externalPort < 1 || $item->externalPort > 65535
-            || $item->targetPort < 1 || $item->targetPort > 65535
-            || IpAddress::family($item->targetAddress) !== $item->family
-            || ($item->addressType !== 'Dynamic' && IpAddress::family($item->externalAddress) !== $item->family)) {
+        if (!MappingEntry::valid($item)) {
             return 'InvalidEntry';
         }
         if (!StaticProfile::supports((array)$item)) {
             return 'UnsupportedProfile';
         }
-        return IpAddress::canonical($item->externalAddress) !== IpAddress::canonical($item->targetAddress)
-            && self::category($item->externalAddress) && self::category($item->targetAddress) ? null : 'InvalidEntry';
+        return self::category($item->externalAddress) && self::category($item->targetAddress) ? null : 'InvalidEntry';
     }
 
     public static function denial(object $item, array $state): ?string

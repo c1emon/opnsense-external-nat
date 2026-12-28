@@ -87,10 +87,7 @@ final class MappingRecord
         if (!MappingRequest::id($entry['mappingId'] ?? null) || $key !== '@' . $entry['mappingId']
             || count($entry) !== 10 + (int)isset($entry['metadata'])
             || (isset($entry['metadata']) && (!$entry['metadata'] || MappingRequest::metadata($entry['metadata']) !== $entry['metadata']))
-            || !is_int($entry['externalPort'] ?? null) || !is_int($entry['targetPort'] ?? null)
-            || ($entry['interface'] ?? null) !== $state['interface'] || StaticPolicy::invalid((object)$entry)
-            || IpAddress::canonical($entry['externalAddress']) !== $entry['externalAddress']
-            || IpAddress::canonical($entry['targetAddress']) !== $entry['targetAddress']
+            || ($entry['interface'] ?? null) !== $state['interface'] || !MappingEntry::validV7($entry)
             || !self::version($row['mappingVersion'] ?? null) || !self::version($row['baseRevision'] ?? null)
             || $row['baseRevision'] >= $row['mappingVersion'] || $row['mappingVersion'] > $state['revision']
             || !in_array($row['phase'] ?? null, ['Active', 'Paused', 'Stopped', 'Deleting'], true)

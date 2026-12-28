@@ -9,7 +9,7 @@ trait StaticAnchorRules
 {
     private static function tag(array $row): string
     {
-        if (!StaticProfile::supports($row['entry'])) {
+        if (!MappingEntry::validV7($row['entry'])) {
             throw new RuntimeException('Unsupported anchor profile');
         }
         // Preserve the v7 ownership tag across refactors and normal reboots.
@@ -22,9 +22,8 @@ trait StaticAnchorRules
         foreach ($records as $row) {
             $item = $row['entry'];
             $tag = self::tag($row);
-            if (StaticPolicy::invalid((object)$item) !== null
-                || IpAddress::canonical($item['externalAddress']) !== $item['externalAddress']
-                || IpAddress::canonical($item['targetAddress']) !== $item['targetAddress']) {
+            // Recognizing an old tag does not authorize rendering it again.
+            if (StaticPolicy::invalid((object)$item) !== null) {
                 throw new RuntimeException('Invalid anchor address');
             }
             $family = $item['family'] === 'IPv6' ? 'inet6' : 'inet';

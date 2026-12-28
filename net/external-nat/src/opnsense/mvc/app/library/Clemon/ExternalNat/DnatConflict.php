@@ -16,7 +16,7 @@ final class DnatConflict
     public static function inspect(array $lines, string $device, string $address, int $port, string $protocol): string
     {
         $requested = IpAddress::family($address);
-        if ($requested === null || !in_array($protocol, StaticProfile::PROTOCOLS, true)) {
+        if ($requested === null || !in_array($protocol, MappingEntry::PROTOCOLS, true)) {
             return 'Unknown';
         }
         $address = IpAddress::canonical($address);

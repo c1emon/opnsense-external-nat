@@ -17,7 +17,7 @@ final class IncidentEvidence
     {
         return is_array($item) && count($item) === 7 && array_key_exists('address', $item)
             && array_key_exists('externalPort', $item) && array_key_exists('endpointVersion', $item)
-            && $item['endpointVersion'] === $version && in_array($item['protocol'] ?? null, StaticProfile::PROTOCOLS, true)
+            && $item['endpointVersion'] === $version && in_array($item['protocol'] ?? null, MappingEntry::PROTOCOLS, true)
             && in_array($item['withdrawal'] ?? null, $version === null ? ['Unknown'] : ['Pending', 'Verified', 'Unknown'], true)
             && self::validEndpoint($item['targetAddress'] ?? null, $item['targetPort'] ?? null)
             && (($item['address'] === null && $item['externalPort'] === null)

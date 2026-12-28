@@ -27,6 +27,12 @@ verify(!array_intersect($keys, MappingIdentity::reservations(['protocol' => 'UDP
 $ipv6 = ['family' => 'IPv6', 'externalAddress' => '2001:db8::1', 'targetAddress' => '2001:db8::2'];
 $direct = ['mode' => 'Firewall', 'addressType' => 'Direct', 'externalPort' => 443,
     'externalAddress' => '2001:db8::2'] + $ipv6;
+$same = ['externalAddress' => '2606:4700::1', 'targetAddress' => '2606:4700:0::1'];
+verify(StaticPolicy::invalid((object)($same + $direct + $entry)) === 'UnsupportedProfile');
+verify(StaticPolicy::invalid((object)($same + $ipv6 + $entry)) === 'InvalidEntry');
+foreach ([['externalPort' => 444], ['targetAddress' => '2606:4700::2'], ['mode' => 'DNAT']] as $bad) {
+    verify(StaticPolicy::invalid((object)($bad + $same + $direct + $entry)) === 'InvalidEntry');
+}
 verify(StaticPolicy::invalid((object)($ipv6 + $entry)) === 'InvalidEntry');
 rejects(fn() => StaticAnchor::render([['entry' => $ipv6 + $entry] + $row]));
 foreach ([$direct, ['addressType' => 'Dynamic', 'externalAddress' => '']] as $change) {

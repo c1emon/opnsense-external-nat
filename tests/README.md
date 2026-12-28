@@ -14,6 +14,8 @@ docker run --rm --network none --read-only --tmpfs /tmp:rw,nosuid,nodev \
 
 本地回归使用真实临时 SQLite 数据库和设备替身。原生 PF、开机、ACL 与 HTTPS 需要[隔离来宾](p4/README.md)。
 
+[v7 历史声明](local/record-v7.php)模拟当前支持集不再接纳 UDP、原授权配置仍可解析的情形。重读后核对旧标签，单独撤销 UDP，保留同端口 TCP，并拒绝重新创建 UDP。[模式校验](local/profile.php)分别检查静态 DNAT 异址和 Direct 同址同端口。Direct 和 Dynamic 仍不支持写入。
+
 ## M4A.2 本地范围
 
 本轮共 46 次本地运行。0.8.1 候选新增同一共享 Anchor 上 IPv4 回归与 IPv6 事实不明的组合，连续两次观察和重绑不改变 SQLite 版本、声明或 PF，事实恢复后再确认四项。能力检查要求 Unsupported 和空 profiles。[接口事实](local/dual-facts.php)和[本地授权](local/dual-policy.php)验证两族独立取值、地址资格及精确能力组合。[四项闭环](local/dual-cycle.php)与[规则回读](local/dual-pf.php)覆盖单族失址、Unknown、共享 Anchor 保护、实际偏差和重建。原生探针、PF 文本及转发效果见[隔离来宾记录](../docs/m4a2-device.md)。

@@ -19,6 +19,32 @@ final class IpAddress
         return self::canonical($ip) === null ? null : (str_contains($ip, ':') ? 'IPv6' : 'IPv4');
     }
 
+    /** Address classes recognized by v7. Apply any narrower grants in StaticPolicy. */
+    public static function category(string $ip): ?string
+    {
+        $family = self::family($ip);
+        if ($family === null) {
+            return null;
+        }
+        if ($family === 'IPv6') {
+            return match (true) {
+                self::contains(['fc00::/7'], $ip) => 'ULA',
+                // Exclude special-use, documentation and transition ranges from static grants.
+                self::contains(['2001::/23', '2001:db8::/32', '2002::/16', '3fff::/20'], $ip) => null,
+                self::contains(['2000::/3'], $ip) => 'GlobalUnicast',
+                default => null,
+            };
+        }
+        return match (true) {
+            self::contains(['10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16'], $ip) => 'Private',
+            self::contains(['100.64.0.0/10'], $ip) => 'Shared',
+            self::contains(['0.0.0.0/8', '127.0.0.0/8', '169.254.0.0/16', '192.0.0.0/24',
+                '192.0.2.0/24', '192.88.99.0/24', '198.18.0.0/15', '198.51.100.0/24',
+                '203.0.113.0/24', '224.0.0.0/3'], $ip) => null,
+            default => 'GlobalUnicast',
+        };
+    }
+
     public static function cidr(string $value): bool
     {
         if (!preg_match('~^([^/]+)/(0|[1-9][0-9]{0,2})$~D', $value, $m)) {
