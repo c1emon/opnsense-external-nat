@@ -32,4 +32,4 @@ p8_sample run.sh trace 10 2 mixed | jq '.operations.inspect'
 - stages 的 calls、totalNs、selfNs、maxNs 分别为次数、含子调用总时长、扣除已测子调用的总时长和单次最长时长。父子 totalNs 有重叠，selfNs 仍含未单列工作和计时开销。lock.callback 只计成功取得插件锁至回调结束的部分，不含开关锁。sqlite.commit 只计 saveMappings 的 COMMIT 调用。模拟加载与采样计数不等于原生命令次数。
 - [矩阵](matrix.sh)每组连续运行三次 plain 和一次 trace。[汇总](summary.jq)各操作及 createReply 取前三次中位数，单位毫秒。末六列取 trace 的创建阶段次数，合并回调前后，依次为 SQLite 提交、映射集读取、接口 current、模拟 PF 读取、模拟 PF 加载、rebind。elapsedNs 不含 HTTP、configd、真实 PF 或磁盘同步时延，不作设备容量结论。
 
-[本地基线及后续测量](../../docs/p8a1.md) · [调用链](../../docs/p8a1-paths.md)
+[本地基线](../../docs/p8a1.md) · [隔离设备测量](device.md) · [调用链](../../docs/p8a1-paths.md)
