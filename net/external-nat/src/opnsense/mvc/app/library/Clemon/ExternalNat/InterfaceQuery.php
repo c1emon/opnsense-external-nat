@@ -32,8 +32,14 @@ final class InterfaceQuery
     public static function discover(array $state, callable $collect): array
     {
         $result = ['revision' => $state['revision'], 'interfaces' => []];
-        $combinations = StaticProfile::combinations($state['rules']);
-        if (!$combinations) {
+        // Only a DNAT grant authorizes disclosure of addresses held by the interface.
+        $families = [];
+        foreach ($state['rules'] as $rule) {
+            if (StaticProfile::enabled($rule) && in_array('DNAT', $rule['modes'], true)) {
+                $families += array_fill_keys($rule['families'], true);
+            }
+        }
+        if (!$families) {
             return $result;
         }
         try {
@@ -43,7 +49,7 @@ final class InterfaceQuery
         } catch (\Throwable) {
             $facts = null;
         }
-        foreach (array_unique(array_map(static fn($key) => explode('/', $key)[0], $combinations)) as $family) {
+        foreach (array_intersect(StaticProfile::FAMILIES, array_keys($families)) as $family) {
             $item = ['interface' => $state['interface'], 'family' => $family,
                 'observedAt' => $facts['observedAt'] ?? gmdate('c')];
             $candidates = $facts['addresses'][$family] ?? null;

@@ -4,12 +4,12 @@ namespace Clemon\ExternalNat;
 
 use RuntimeException;
 
-/** SQLite v7 stores a declaration and its optional current attempt separately. */
+/** SQLite v8 extends v7's stored identities to include a routed IPv6 VIP. */
 final class MappingRecord
 {
     private const ATTEMPT = ['endpointVersion' => null, 'device' => null, 'result' => null, 'appliedAt' => null];
 
-    public static function decode(string $key, array $data, array $state): array
+    public static function decode(string $key, array $data, array $state, int $format): array
     {
         $row = json_decode($data['payload'], true, 12, JSON_THROW_ON_ERROR);
         $attempt = $data['attempt'] === null ? self::ATTEMPT : json_decode($data['attempt'], true, 12, JSON_THROW_ON_ERROR);
@@ -20,13 +20,13 @@ final class MappingRecord
             throw new RuntimeException('Invalid mapping identity');
         }
         $row += $attempt;
-        self::validate($key, $row, $state);
+        self::validate($key, $row, $state, $format);
         return $row;
     }
 
-    public static function encode(string $key, array $row, array $state): array
+    public static function encode(string $key, array $row, array $state, int $format = 8): array
     {
-        self::validate($key, $row, $state);
+        self::validate($key, $row, $state, $format);
         $pieces = [array_diff_key($row, self::ATTEMPT)];
         if ($row['endpointVersion'] !== null) {
             $pieces[] = array_intersect_key($row, self::ATTEMPT);
@@ -81,13 +81,18 @@ final class MappingRecord
     }
 
     /** Validate identity and history independently of present authorization and limits. */
-    private static function validate(string $key, array $row, array $state): void
+    private static function validate(string $key, array $row, array $state, int $format): void
     {
         $entry = $row['entry'] ?? [];
         if (!MappingRequest::id($entry['mappingId'] ?? null) || $key !== '@' . $entry['mappingId']
             || count($entry) !== 10 + (int)isset($entry['metadata'])
             || (isset($entry['metadata']) && (!$entry['metadata'] || MappingRequest::metadata($entry['metadata']) !== $entry['metadata']))
-            || ($entry['interface'] ?? null) !== $state['interface'] || !MappingEntry::validV7($entry)
+            || ($entry['interface'] ?? null) !== $state['interface']
+            || !match ($format) {
+                7 => MappingEntry::validV7($entry),
+                8 => MappingEntry::validV8($entry),
+                default => false,
+            }
             || !self::version($row['mappingVersion'] ?? null) || !self::version($row['baseRevision'] ?? null)
             || $row['baseRevision'] >= $row['mappingVersion'] || $row['mappingVersion'] > $state['revision']
             || !in_array($row['phase'] ?? null, ['Active', 'Paused', 'Stopped', 'Deleting'], true)

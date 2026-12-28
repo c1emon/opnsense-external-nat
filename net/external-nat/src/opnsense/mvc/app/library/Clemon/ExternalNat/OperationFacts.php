@@ -26,6 +26,19 @@ final class OperationFacts
         return $addresses === null ? null : in_array($address, $addresses, true);
     }
 
+    /** A routed VIP is never required on the WAN. Its ingress binding still must be up. */
+    public static function entryAvailable(?array $facts, array $entry): ?bool
+    {
+        if ($entry['mode'] === 'Firewall') {
+            return match ($facts['link'] ?? null) {
+                'Up' => true,
+                'Down' => false,
+                default => null,
+            };
+        }
+        return self::available($facts, $entry['externalAddress']);
+    }
+
     /** Collect one fresh interface and local-address sample alongside an explicit PF inspection. */
     public static function allocation(MappingOperation $run, array $pf): array
     {

@@ -9,7 +9,7 @@ $expected = ['family' => 'IPv4', 'mode' => 'DNAT', 'protocol' => 'TCP', 'address
 verify(StaticProfile::supports($entry) && StaticProfile::authorized([rule()]));
 $disabled = ['enabled' => false] + rule();
 verify(!StaticProfile::authorized([$disabled]));
-$cap = ['verifiedBuild' => true, 'platformVersion' => '26.7', 'pluginVersion' => '0.9.0', 'combinations' => ['IPv4/TCP'], 'registerAnchors' => true, 'authorized' => true];
+$cap = ['verifiedBuild' => true, 'platformVersion' => '26.7', 'pluginVersion' => '0.9.0', 'combinations' => ['IPv4/DNAT/TCP/Static'], 'registerAnchors' => true, 'authorized' => true];
 verify(Snapshot::capabilities($cap)['profiles'] === []);
 verify(StaticProfile::profiles($cap['combinations'], StaticProfile::COMBINATIONS) === [$expected + ['multipleExternalEntries' => []]]);
 foreach (['registerAnchors', 'authorized'] as $key) {
@@ -28,7 +28,7 @@ $ipv6 = ['family' => 'IPv6', 'externalAddress' => '2001:db8::1', 'targetAddress'
 $direct = ['mode' => 'Firewall', 'addressType' => 'Direct', 'externalPort' => 443,
     'externalAddress' => '2001:db8::2'] + $ipv6;
 $same = ['externalAddress' => '2606:4700::1', 'targetAddress' => '2606:4700:0::1'];
-verify(StaticPolicy::invalid((object)($same + $direct + $entry)) === 'UnsupportedProfile');
+verify(StaticPolicy::invalid((object)($same + $direct + $entry)) === null);
 verify(StaticPolicy::invalid((object)($same + $ipv6 + $entry)) === 'InvalidEntry');
 foreach ([['externalPort' => 444], ['targetAddress' => '2606:4700::2'], ['mode' => 'DNAT']] as $bad) {
     verify(StaticPolicy::invalid((object)($bad + $same + $direct + $entry)) === 'InvalidEntry');
@@ -38,8 +38,10 @@ rejects(fn() => StaticAnchor::render([['entry' => $ipv6 + $entry] + $row]));
 foreach ([$direct, ['addressType' => 'Dynamic', 'externalAddress' => '']] as $change) {
     $other = $change + $entry;
     verify(!MappingIdentity::sameNetwork($entry, $other));
-    verify(StaticPolicy::invalid((object)$other) === 'UnsupportedProfile');
-    verify(DnatConflict::forEntry([], 'vtnet1', $other) === 'Unknown');
+    verify(StaticPolicy::invalid((object)$other) === ($change === $direct ? 'InvalidEntry' : 'UnsupportedProfile'));
+    if ($change !== $direct) {
+        verify(DnatConflict::forEntry([], 'vtnet1', $other) === 'Unknown');
+    }
     rejects(fn() => StaticAnchor::render([['entry' => $other] + $row]));
 }
 

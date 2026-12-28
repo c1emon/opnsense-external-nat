@@ -45,12 +45,10 @@ final class StaticPolicy
             $names[$name] = true;
             $rule += ['enabled' => true, 'addressCategories' => ['GlobalUnicast']];
             self::require(is_bool($rule['enabled']), 'enabled');
-            foreach (StaticProfile::RULE_FIELDS as $field => $value) {
-                self::require(isset($rule[$field]), $field);
-            }
+            self::require((bool)StaticProfile::ruleKeys($rule), 'profile combination');
             self::require(isset($rule['externalPorts']), 'externalPorts');
             foreach ($rule as $field => $values) {
-                if ($field === 'name' || $field === 'enabled') {
+                if ($field === 'name' || $field === 'enabled' || isset(StaticProfile::RULE_FIELDS[$field])) {
                     continue;
                 }
                 self::require(is_array($values) && array_is_list($values) && $values, 'rule field');
@@ -59,7 +57,7 @@ final class StaticPolicy
                         'addressCategories' => in_array($value, ['Private', 'Shared', 'GlobalUnicast', 'ULA'], true),
                         'externalCIDRs', 'targetCIDRs' => IpAddress::cidr($value),
                         'externalPorts', 'targetPorts' => $values === ['*'] || self::port($value),
-                        default => in_array($value, StaticProfile::RULE_FIELDS[$field] ?? [], true),
+                        default => false,
                     }, 'rule value');
                 }
             }
@@ -92,11 +90,13 @@ final class StaticPolicy
         return false;
     }
 
-    public static function allowsAddress(array $rule, string $ip): bool
+    public static function allowsAddress(array $rule, string $ip, string $mode = 'DNAT'): bool
     {
-        return StaticProfile::enabled($rule) && in_array(IpAddress::family($ip), $rule['families'], true)
+        return StaticProfile::enabled($rule) && in_array($mode, $rule['modes'], true)
+            && in_array(IpAddress::family($ip), $rule['families'], true)
             && in_array(self::category($ip), $rule['addressCategories'], true)
-            && (!isset($rule['externalCIDRs']) || IpAddress::contains($rule['externalCIDRs'], $ip));
+            && ($mode === 'Firewall' ? self::category($ip) === 'GlobalUnicast'
+                : !isset($rule['externalCIDRs']) || IpAddress::contains($rule['externalCIDRs'], $ip));
     }
 
     public static function invalid(object $item): ?string
@@ -117,7 +117,8 @@ final class StaticPolicy
         }
         if ($item->interface === $state['interface']) {
             foreach ($state['rules'] as $rule) {
-                if (self::allowsAddress($rule, $item->externalAddress)
+                if (self::allowsAddress($rule, $item->externalAddress, $item->mode)
+                    && in_array($item->addressType, $rule['addressTypes'], true)
                     && in_array($item->protocol, $rule['protocols'], true)
                     && self::matchesPort($rule['externalPorts'], $item->externalPort)
                     && (!isset($rule['targetCIDRs']) || IpAddress::contains($rule['targetCIDRs'], $item->targetAddress))

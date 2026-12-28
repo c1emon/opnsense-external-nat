@@ -39,7 +39,7 @@ final class StaticAllocation
         if (in_array($entry['targetAddress'], $facts['local'], true)) {
             return 'LocalDenied';
         }
-        $available = OperationFacts::available($facts, $entry['externalAddress']);
+        $available = OperationFacts::entryAvailable($facts, $entry);
         if ($available === null) {
             return 'EvidenceIncomplete';
         }

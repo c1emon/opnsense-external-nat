@@ -22,10 +22,10 @@ verify(StaticPolicy::allowsAddress($rule6, 'fd40::2') && !StaticPolicy::allowsAd
 verify(!StaticPolicy::allowsAddress(['addressCategories' => ['GlobalUnicast']] + $rule6, 'fd40::2'));
 verify(!StaticPolicy::allowsAddress(['families' => ['IPv4']] + $rule6, 'fd40::2'));
 $combinations = StaticProfile::combinations([rule(), $rule6]);
-verify($combinations === ['IPv4/TCP', 'IPv6/UDP']);
+verify($combinations === ['IPv4/DNAT/TCP/Static', 'IPv6/DNAT/UDP/Static']);
 verify(array_column(StaticProfile::profiles($combinations, StaticProfile::COMBINATIONS), 'protocol', 'family')
     === ['IPv4' => 'TCP', 'IPv6' => 'UDP']);
-verify(StaticProfile::profiles($combinations, ['IPv4/UDP', 'IPv6/TCP']) === []);
+verify(StaticProfile::profiles($combinations, ['IPv4/DNAT/UDP/Static', 'IPv6/DNAT/TCP/Static']) === []);
 $config = StateStore::configuration($store->mappings());
 foreach (['fd40::/129', 'fd40::/-1', '::ffff:a28:2/128', '0.0.0.0/0'] as $bad) {
     rejects(fn() => StaticPolicy::config(['rules' => [['externalCIDRs' => [$bad]] + $rule6]] + $config));

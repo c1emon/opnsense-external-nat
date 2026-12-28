@@ -2,45 +2,52 @@
 
 namespace Clemon\ExternalNat;
 
-/** Single-entry static DNAT. Never combine unrelated grants across families. */
+/** Single-entry profiles. A key always represents all four dimensions of one grant. */
 final class StaticProfile
 {
-    public const CAPABILITY = ['mode' => 'DNAT', 'addressType' => 'Static'];
     public const FAMILIES = ['IPv4', 'IPv6'];
-    public const COMBINATIONS = ['IPv4/TCP', 'IPv4/UDP', 'IPv6/TCP', 'IPv6/UDP'];
+    public const COMBINATIONS = [
+        'IPv4/DNAT/TCP/Static', 'IPv4/DNAT/UDP/Static', 'IPv6/DNAT/TCP/Static', 'IPv6/DNAT/UDP/Static',
+        'IPv6/Firewall/TCP/Direct', 'IPv6/Firewall/UDP/Direct',
+    ];
     public const PROTOCOLS = ['TCP', 'UDP'];
     public const RULE_FIELDS = [
-        'families' => self::FAMILIES, 'modes' => [self::CAPABILITY['mode']],
-        'protocols' => self::PROTOCOLS, 'addressTypes' => [self::CAPABILITY['addressType']],
+        'families' => self::FAMILIES, 'modes' => ['DNAT', 'Firewall'],
+        'protocols' => self::PROTOCOLS, 'addressTypes' => ['Static', 'Direct'],
     ];
 
     public static function supports(array $entry): bool
     {
-        foreach (self::CAPABILITY as $field => $value) {
-            if (($entry[$field] ?? null) !== $value) {
-                return false;
+        $values = [$entry['family'] ?? null, $entry['mode'] ?? null,
+            $entry['protocol'] ?? null, $entry['addressType'] ?? null];
+        return count(array_filter($values, 'is_string')) === 4 && in_array(implode('/', $values), self::COMBINATIONS, true);
+    }
+
+    /** Reject the whole rule if any product of the fields would be unsupported. */
+    public static function ruleKeys(array $rule): array
+    {
+        $keys = [''];
+        foreach (self::RULE_FIELDS as $field => $allowed) {
+            if (!is_array($rule[$field] ?? null) || !$rule[$field] || !array_is_list($rule[$field])) {
+                return [];
             }
+            $next = [];
+            foreach ($rule[$field] as $value) {
+                if (!in_array($value, $allowed, true)) {
+                    return [];
+                }
+                foreach ($keys as $key) {
+                    $next[$key === '' ? $value : "$key/$value"] = true;
+                }
+            }
+            $keys = array_keys($next);
         }
-        return in_array($entry['family'] ?? null, self::FAMILIES, true)
-            && in_array($entry['protocol'] ?? null, self::PROTOCOLS, true);
+        return array_diff($keys, self::COMBINATIONS) ? [] : $keys;
     }
 
     public static function enabled(array $rule): bool
     {
-        if (($rule['enabled'] ?? null) !== true) {
-            return false;
-        }
-        foreach (self::RULE_FIELDS as $field => $allowed) {
-            if (!is_array($rule[$field] ?? null) || !$rule[$field]) {
-                return false;
-            }
-            foreach ($rule[$field] as $value) {
-                if (!in_array($value, $allowed, true)) {
-                    return false;
-                }
-            }
-        }
-        return true;
+        return ($rule['enabled'] ?? null) === true && self::ruleKeys($rule);
     }
 
     /** Canonical union for discovery only. Authorization still requires one complete rule. */
@@ -48,13 +55,8 @@ final class StaticProfile
     {
         $enabled = [];
         foreach ($rules as $rule) {
-            if (!self::enabled($rule)) {
-                continue;
-            }
-            foreach ($rule['families'] as $family) {
-                foreach ($rule['protocols'] as $protocol) {
-                    $enabled[$family . '/' . $protocol] = true;
-                }
+            if (($rule['enabled'] ?? null) === true) {
+                $enabled += array_fill_keys(self::ruleKeys($rule), true);
             }
         }
         return array_values(array_intersect(self::COMBINATIONS, array_keys($enabled)));
@@ -69,9 +71,8 @@ final class StaticProfile
     {
         $profiles = [];
         foreach (array_intersect(self::COMBINATIONS, $enabled, $verified) as $combination) {
-            [$family, $protocol] = explode('/', $combination);
-            $profiles[] = ['family' => $family, 'mode' => self::CAPABILITY['mode'],
-                'protocol' => $protocol, 'addressType' => self::CAPABILITY['addressType'], 'multipleExternalEntries' => []];
+            [$family, $mode, $protocol, $addressType] = explode('/', $combination);
+            $profiles[] = compact('family', 'mode', 'protocol', 'addressType') + ['multipleExternalEntries' => []];
         }
         return $profiles;
     }
