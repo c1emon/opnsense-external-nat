@@ -11,6 +11,7 @@ final class MappingView
         $blocked = false;
         $evidence = $facts && $local !== null && isset($pf['nat']) ? $facts + ['local' => $local, 'nat' => $pf['nat']] : null;
         $plan = StaticAllocation::plan($state, $evidence, $pf, $now);
+        $sharingBlocked = (bool)$plan['blocked'];
         $runtimeKnown = !$pending && !$disabling;
         $mappings = [];
         foreach ($state['records'] as $key => $row) {
@@ -46,7 +47,7 @@ final class MappingView
                 $reasons = [];
             } elseif (isset($plan['wait'][$key])) {
                 $reason = $localTarget ? 'LocalDenied' : $plan['wait'][$key];
-                if ($reason === 'EvidenceIncomplete') {
+                if ($reason === 'EvidenceIncomplete' && !isset($plan['blocked'][$key])) {
                     $runtimeKnown = false;
                 } elseif ($reason === 'LocalDenied') {
                     $blocked = true;
@@ -57,9 +58,13 @@ final class MappingView
                 }
             }
             if (isset($plan['blocked'][$key])) {
-                // Keep ownership and the actual PF evidence even when this profile
-                // can no longer authorize a shared reload.
-                $runtimeKnown = false;
+                // Losing permission to reload is not a missing PF observation.
+                // A complete view still permits independent withdrawal by ID.
+                if (empty($pf['complete']) || empty($pf['hooks']) || !$evidence || !empty($state['policyUnreadable'])
+                    || OperationFacts::entryAvailable($facts, $row['entry']) === null
+                    || ($row['endpointVersion'] !== null && ($result === 'Unknown' || $report['conflict'] === 'Unknown'))) {
+                    $runtimeKnown = false;
+                }
                 $reasons = array_values(array_unique([...$reasons, 'EvidenceIncomplete']));
             }
             $mappings[] = $waiting + [
@@ -77,7 +82,7 @@ final class MappingView
         if (!($pf['complete'] ?? false)) {
             $blocked = true;
         }
-        return compact('mappings', 'runtimeKnown', 'blocked');
+        return compact('mappings', 'runtimeKnown', 'blocked', 'sharingBlocked');
     }
 
     public static function sample(array $view, array $facts, array $local, array $pf): array

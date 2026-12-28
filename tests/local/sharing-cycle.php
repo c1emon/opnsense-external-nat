@@ -67,10 +67,19 @@ unset(StaticAnchor::$live['@m-b']);
 $writes = StaticAnchor::$writes;
 $commit(array_replace($before, ['sharing' => $separate]));
 $view = $observe();
-verify(!$view['coverage']['runtime'] && $view['changeToken'] === null);
+verify($view['coverage'] === ['declarations' => true, 'runtime' => true, 'risks' => true, 'reasons' => []]
+    && !$view['risks'] && $view['changeToken'] === null);
 foreach ($view['mappings'] as $item) {
     verify(in_array('EvidenceIncomplete', $item['reasons'], true));
+    verify($item['endpoints'][0]['runtime']['result'] === ($item['mapping']['mappingId'] === 'm-b' ? 'Missing' : 'Match'));
 }
+// The same lost qualification with an unreadable anchor cannot authorize cleanup.
+StaticAnchor::$readable = false;
+$unknown = $observe();
+verify(!$unknown['coverage']['runtime'] && !$unknown['coverage']['risks']
+    && $unknown['changeToken'] === null && $unknown['risks']);
+StaticAnchor::$readable = true;
+verify($observe()['coverage']['runtime']);
 $rebind();
 verify(StaticAnchor::$writes === $writes && !isset(StaticAnchor::$live['@m-b']));
 verify($apply([$e])[0]['reason'] === 'EntryConflict');

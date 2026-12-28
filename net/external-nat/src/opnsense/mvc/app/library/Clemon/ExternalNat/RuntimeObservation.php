@@ -90,7 +90,8 @@ final class RuntimeObservation
                 'risks' => $complete, 'reasons' => $complete && $runtimeKnown ? [] : ['EvidenceIncomplete']],
         ];
         $view['changeToken'] = $run->store->hint->sample($run->state['revision'], 'runtime',
-            $complete && $runtimeKnown && !$pending && $facts && $local && empty($run->state['policyUnreadable'])
+            $complete && $runtimeKnown && !$projection['sharingBlocked'] && !$pending
+                && $facts && $local && empty($run->state['policyUnreadable'])
                 ? MappingView::sample($view, $facts, $local, $pf) : null);
         return $view;
     }
