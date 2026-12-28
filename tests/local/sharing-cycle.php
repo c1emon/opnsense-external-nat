@@ -96,7 +96,8 @@ configure($store, $service, ['rules' => $before['rules']]);
 $commit(array_replace($store->mappings(), ['sharing' => []]));
 $restore = (object)['intent' => 'Restore', 'mapping' => $a->mapping];
 verify($apply([$restore])[0]['outcome'] === 'Rejected' && !StaticAnchor::$live);
-verify($apply([], ['m-b'])[0]['outcome'] === 'Deleted');
+[$deleted, $sameBatch] = $apply([$restore], ['m-b']);
+verify($deleted['outcome'] === 'Deleted' && $sameBatch['outcome'] === 'Rejected' && !StaticAnchor::$live);
 verify($apply([$restore])[0]['outcome'] === 'Accepted' && array_keys(StaticAnchor::$live) === ['@m-a']);
 verify($apply([], ['m-a'])[0]['outcome'] === 'Deleted' && !StaticAnchor::$live);
 

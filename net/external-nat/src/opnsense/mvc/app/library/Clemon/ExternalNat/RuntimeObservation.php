@@ -21,11 +21,22 @@ final class RuntimeObservation
             $run->blocked = true;
             $run->state = $run->store->mappings(true);
         }
-        return self::report($run, $facts, $local, enforce: true);
+        return self::report($run, $facts, $local, enforce: true)['view'];
     }
 
-    /** Inspection already ran recovery. Only the console and fallback paths are read-only. */
-    public static function snapshot(MappingOperation $run, bool $inspection = false): array
+    public static function snapshot(MappingOperation $run): array
+    {
+        return self::read($run, inspection: false)['view'];
+    }
+
+    /** Inspection already ran recovery. Never send its internal evidence gate on the wire. */
+    public static function inspect(MappingOperation $run): array
+    {
+        $report = self::read($run, inspection: true);
+        return ['complete' => $report['complete'], 'risks' => $report['view']['risks']];
+    }
+
+    private static function read(MappingOperation $run, bool $inspection): array
     {
         $facts = $local = null;
         try {
@@ -89,10 +100,11 @@ final class RuntimeObservation
             'coverage' => ['declarations' => true, 'runtime' => $complete && $runtimeKnown,
                 'risks' => $complete, 'reasons' => $complete && $runtimeKnown ? [] : ['EvidenceIncomplete']],
         ];
+        // A lost sharing qualification invalidates the gateway hint. Independent
+        // owners can still be checked and re-evaluated against fresh evidence.
+        $verified = $complete && $runtimeKnown && !$pending && $facts && $local && empty($run->state['policyUnreadable']);
         $view['changeToken'] = $run->store->hint->sample($run->state['revision'], 'runtime',
-            $complete && $runtimeKnown && !$projection['sharingBlocked'] && !$pending
-                && $facts && $local && empty($run->state['policyUnreadable'])
-                ? MappingView::sample($view, $facts, $local, $pf) : null);
-        return $view;
+            $verified && !$projection['sharingBlocked'] ? MappingView::sample($view, $facts, $local, $pf) : null);
+        return ['view' => $view, 'complete' => $verified];
     }
 }

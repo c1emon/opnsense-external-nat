@@ -3,8 +3,10 @@ namespace Clemon\ExternalNat;
 
 // Simulate qualification only. Production policy validation, intersection, allocation,
 // SQLite, PF text parsing and all recovery decisions remain in the execution path.
-final class VerifiedSharing
+final class VerifiedBuild
 {
+    public const FULL_VERSION = 'simulation';
+    public const COMBINATIONS = StaticProfile::COMBINATIONS;
     private const COMBINED = ['mode' => 'DNAT', 'addressType' => 'Static', 'multipleExternalEntries' => ['Combined']];
     public const PROFILES = [
         ['family' => 'IPv4', 'protocol' => 'TCP'] + self::COMBINED,
@@ -12,6 +14,26 @@ final class VerifiedSharing
         ['family' => 'IPv6', 'protocol' => 'TCP'] + self::COMBINED,
         ['family' => 'IPv6', 'protocol' => 'UDP'] + self::COMBINED,
     ];
+}
+
+final class SimulatedBuild
+{
+    public static string $platform = '26.7';
+    public static string $plugin = VerifiedBuild::FULL_VERSION;
+    public static string $architecture = 'amd64';
+    public static bool $readable = true;
+}
+
+function file_get_contents(string $filename, ...$args): string|false
+{
+    if (!in_array($filename, ['/usr/local/opnsense/version/core', '/usr/local/opnsense/version/external-nat'], true)) {
+        return \file_get_contents($filename, ...$args);
+    }
+    $core = basename($filename) === 'core';
+    return !SimulatedBuild::$readable ? false : json_encode([
+        'product_version' => $core ? SimulatedBuild::$platform : SimulatedBuild::$plugin,
+        'product_id' => $core ? 'opnsense' : 'os-external-nat', 'product_arch' => SimulatedBuild::$architecture,
+    ], JSON_THROW_ON_ERROR);
 }
 
 require __DIR__ . '/simulation.php';
@@ -27,7 +49,6 @@ function sharedConfig(StateStore $store, MappingService $service, object $cap): 
     $rules = count($profiles) === 1 ? [['protocols' => ['TCP']] + $v4] : [$v4, $v6];
     configure($store, $service, ['sharing' => $profiles, 'rules' => $rules,
         'maxMappings' => $cap->limits->maxMappings, 'maxEndpoints' => $cap->limits->maxEndpoints]);
-    $state = $store->mappings();
-    verify(StaticProfile::profiles(StaticProfile::combinations($state['rules']), StaticProfile::COMBINATIONS,
-        $state['sharing'], VerifiedSharing::PROFILES) === $profiles);
+    $actual = Snapshot::capabilities(Snapshot::local($store));
+    verify($actual['compatibility'] === 'Full' && $actual['profiles'] === $profiles);
 }

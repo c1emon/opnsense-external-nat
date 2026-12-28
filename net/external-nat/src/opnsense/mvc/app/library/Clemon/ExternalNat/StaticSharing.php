@@ -89,10 +89,29 @@ final class StaticSharing
         return in_array('Combined', $modes, true) ? self::MODES : $modes;
     }
 
-    /** Evaluate all owners together, including inactive or unresolved declarations. */
-    public static function blocked(array $state): array
+    private static function settings(array $state, ?array $build = null): array
     {
-        $settings = self::intersection($state['sharing'] ?? [], VerifiedSharing::PROFILES);
+        if (empty($state['sharing']) || !VerifiedBuild::PROFILES || !empty($state['policyUnreadable'])) {
+            return [];
+        }
+        try {
+            $build ??= DeviceCapabilities::build();
+        } catch (\Throwable) {
+            // Unreadable metadata cannot grant sharing or prevent a verified withdrawal.
+            return [];
+        }
+        $settings = [];
+        foreach (DeviceCapabilities::profiles($build, $state['registerAnchors'],
+            StaticProfile::combinations($state['rules']), $state['sharing']) as $profile) {
+            $settings[self::key($profile)] = $profile['multipleExternalEntries'];
+        }
+        return $settings;
+    }
+
+    /** Evaluate all owners together, including inactive or unresolved declarations. */
+    public static function blocked(array $state, ?array $build = null): array
+    {
+        $settings = self::settings($state, $build);
         $targets = $ingress = $blocked = [];
         foreach ($state['records'] as $id => $row) {
             [$outside, $inside] = MappingIdentity::reservations($row['entry']);
@@ -113,7 +132,7 @@ final class StaticSharing
     /** Prior reservations win. Evaluate simultaneous new contenders before either quota. */
     public static function arbitrate(array $state, array $prior, array $new, array $uncertain): array
     {
-        $settings = self::intersection($state['sharing'] ?? [], VerifiedSharing::PROFILES);
+        $settings = self::settings($state);
         $occupied = $owners = $ingress = $targets = $denied = [];
         foreach ($prior as $id => $row) {
             [$outside, $inside] = MappingIdentity::reservations($row['entry']);

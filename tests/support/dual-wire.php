@@ -7,16 +7,7 @@ if (PHP_SAPI !== 'cli' || is_dir('/usr/local/opnsense') || getenv('ENAT_DISPOSAB
     exit(2);
 }
 $multiple = ($argv[1] ?? '') === 'multiple';
-require __DIR__ . ($multiple ? '/sharing.php' : '/simulation.php');
-
-// Allow Snapshot::local to read simulated package metadata without installing it.
-function file_get_contents(string $filename, ...$args): string|false
-{
-    if (in_array($filename, ['/usr/local/opnsense/version/core', '/usr/local/opnsense/version/external-nat'], true)) {
-        return '{"product_version":"simulation"}';
-    }
-    return \file_get_contents($filename, ...$args);
-}
+require __DIR__ . '/sharing.php';
 
 InterfaceFacts::$addresses = ['10.40.0.2'];
 InterfaceFacts::$addresses6 = ['fd40::2'];
@@ -36,7 +27,7 @@ if ($multiple) {
     InterfaceFacts::$addresses[] = '10.40.0.3';
     $rule = ['externalPorts' => ['56301-56302'], 'targetPorts' => ['56301'], 'targetCIDRs' => ['10.92.0.40/32']] + rule();
     configure($store, $service, ['maxMappings' => 3, 'maxEndpoints' => 2, 'rules' => [$rule],
-        'sharing' => [VerifiedSharing::PROFILES[0]]]);
+        'sharing' => [VerifiedBuild::PROFILES[0]]]);
 } else {
     configure($store, $service, ['maxMappings' => 4, 'maxEndpoints' => 4, 'rules' => $rules]);
 }
@@ -50,12 +41,9 @@ function query(StateStore $store, string $action, string $raw): array
         if ($action === 'status') {
             return $header + Snapshot::status($data);
         }
-        // Only this fixture assumes a qualified build. The package gate stays closed.
-        verify($data['registerAnchors'] && $data['authorized'] && !$data['verifiedBuild']);
-        return $header + ['platformVersion' => 'simulation', 'pluginVersion' => 'simulation',
-            'permissions' => ['Read', 'Write'], 'compatibility' => 'Full',
-            'profiles' => StaticProfile::profiles($data['combinations'], StaticProfile::COMBINATIONS,
-                $data['sharing'], VerifiedSharing::PROFILES)];
+        $capabilities = Snapshot::capabilities($data);
+        verify($capabilities['compatibility'] === 'Full' && $capabilities['profiles']);
+        return $header + ['permissions' => ['Read', 'Write']] + $capabilities;
     }
     if ($action === 'interfaces') {
         $snapshot = InterfaceQuery::discover($store->mappings(), InterfaceFacts::current(...));

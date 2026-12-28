@@ -103,7 +103,11 @@ final class StaticAllocation
         if ($new) {
             $denied += StaticSharing::arbitrate($state, $prior, array_diff_key($new, $denied), $uncertain);
         }
-        $blocked = StaticSharing::blocked(['records' => $prior] + $state);
+        // Remote admissions still respect the prior owners. An existing
+        // waiter competes on the state after verified withdrawals.
+        $blocked = StaticSharing::blocked($state);
+        $restoreBlocked = $restore && $prior !== $state['records']
+            ? StaticSharing::blocked(['records' => $prior] + $state) : $blocked;
         $usage = self::usage($state['records']);
         $room = max(0, $state['maxMappings'] - $usage['mappings']);
         $candidates = array_diff_key($new, $denied);
@@ -129,7 +133,7 @@ final class StaticAllocation
         }
         // A stopped declaration still owns its logical slot and ingress reservation.
         foreach ($restore as $id => $entry) {
-            $reason = isset($blocked[$id]) ? 'EvidenceIncomplete' : self::eligibility($state, $entry, $facts);
+            $reason = isset($restoreBlocked[$id]) ? 'EvidenceIncomplete' : self::eligibility($state, $entry, $facts);
             if ($reason === null) {
                 $eligible[$id] = true;
             } elseif (in_array($reason, ['NoAddress', 'LinkDown'], true)) {

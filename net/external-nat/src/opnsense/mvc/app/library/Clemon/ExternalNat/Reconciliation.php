@@ -25,8 +25,8 @@ final class Reconciliation
         $failure = 'EvidenceIncomplete';
         try {
             self::recover($run);
-            $view = RuntimeObservation::snapshot($run, inspection: true);
-            if (!$run->outage && $view['changeToken'] !== null && !$view['risks']) {
+            $view = RuntimeObservation::inspect($run);
+            if (!$run->outage && $view['complete'] && !$view['risks']) {
                 $failure = null;
             }
             return ['risks' => $view['risks'], 'failure' => $failure];

@@ -6,21 +6,14 @@ use OPNsense\Core\Backend;
 
 final class Snapshot
 {
-    // Requalify the platform, plugin and combinations together before widening this gate.
-    private const FULL_VERSION = null;
-    private const VERIFIED_COMBINATIONS = [
-        'IPv4/DNAT/TCP/Static', 'IPv4/DNAT/UDP/Static', 'IPv6/DNAT/TCP/Static', 'IPv6/DNAT/UDP/Static',
-        'IPv6/Firewall/TCP/Direct', 'IPv6/Firewall/UDP/Direct',
-    ];
-
     public static function local(StateStore $store, bool $console = false): array
     {
         [$state, $pending, $hint, $disabling] = $store->locked(static fn($lock) => [
             $store->operationState(), StateStore::markers($lock), $store->hint->get(), $store->disabling(),
         ]);
         $combinations = StaticProfile::combinations($state['rules']);
-        // A firmware qualification can change without a local revision change.
-        $sharingKnown = !StaticSharing::blocked($state);
+        $build = DeviceCapabilities::build();
+        $sharingKnown = !StaticSharing::blocked($state, $build);
         $data = [
             'revision' => $state['revision'], 'maxMappings' => $state['maxMappings'],
             'maxEndpoints' => $state['maxEndpoints'], 'registerAnchors' => $state['registerAnchors'],
@@ -43,19 +36,7 @@ final class Snapshot
             $data['retries'] = array_values(array_map(static fn($row) => ['mappingId' => $row['entry']['mappingId']] + $row['retry'],
                 array_filter($state['records'], static fn($row) => isset($row['retry']))));
         }
-        $data['verifiedBuild'] = true;
-        foreach (['core' => 'platformVersion', 'external-nat' => 'pluginVersion'] as $product => $field) {
-            $raw = @file_get_contents('/usr/local/opnsense/version/' . $product);
-            $info = json_decode($raw, true, 32, JSON_THROW_ON_ERROR);
-            if (!is_string($info['product_version'] ?? null) || $info['product_version'] === '') {
-                throw new \RuntimeException('Missing product version');
-            }
-            $data[$field] = $info['product_version'];
-            $expected = $product === 'core' ? 'opnsense' : 'os-external-nat';
-            $data['verifiedBuild'] = $data['verifiedBuild'] && ($info['product_id'] ?? null) === $expected
-                && ($info['product_arch'] ?? null) === 'amd64';
-        }
-        return $data;
+        return $data + $build;
     }
 
     public static function limits(array $data): array
@@ -68,14 +49,11 @@ final class Snapshot
 
     public static function capabilities(array $data): array
     {
-        $full = self::FULL_VERSION !== null && ($data['verifiedBuild'] ?? false) === true && $data['platformVersion'] === '26.7'
-            && $data['pluginVersion'] === self::FULL_VERSION;
         return [
             'pluginVersion' => $data['pluginVersion'], 'platformVersion' => $data['platformVersion'],
-            'compatibility' => $full ? 'Full' : 'Unsupported',
-            'profiles' => !$full || !$data['authorized'] || !$data['registerAnchors'] ? []
-                : StaticProfile::profiles($data['combinations'], self::VERIFIED_COMBINATIONS,
-                    $data['sharing'], VerifiedSharing::PROFILES),
+            'compatibility' => DeviceCapabilities::full($data) ? 'Full' : 'Unsupported',
+            'profiles' => DeviceCapabilities::profiles($data, $data['authorized'] && $data['registerAnchors'],
+                $data['combinations'], $data['sharing'] ?? []),
         ];
     }
 
