@@ -24,7 +24,11 @@ $accepted = applyBatch($store, $service, [$op])['results'][0];
 verify($accepted['outcome'] === 'Accepted' && $accepted['reason'] === 'WaitingForAddress');
 verify(!$read()['endpoints'] && !StaticAnchor::$live);
 InterfaceFacts::$addresses = ['10.40.0.2'];
-$poll();
+// A display-only update cannot start the address wait before the first poll.
+$update = ['intent' => 'Update', 'mapping' => ['metadata' => ['owner' => 'lab']] + (array)$op->mapping];
+verify(applyBatch($store, $service, [$update])['results'][0]['outcome'] === 'Updated');
+verify(!$service->needsRebind());
+$poll(1);
 $poll(59999);
 verify(!$read()['endpoints'] && $read()['reasons'] === ['Stabilizing']);
 $poll(1);

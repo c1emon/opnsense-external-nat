@@ -66,7 +66,8 @@ final class MappingOperation
             try {
                 if (in_array($action, ['inspect', 'recover', 'rebind'], true)
                     || ($action === 'apply' && array_filter($body->upsert,
-                        static fn($op) => ($op->mapping->addressType ?? null) === 'Dynamic'))) {
+                        static fn($op) => ($op->mapping->addressType ?? null) === 'Dynamic'
+                            && in_array($op->intent, ['Create', 'Restore'], true)))) {
                     OperationFacts::sampleInterface($this);
                 }
                 $response = match ($action) {
