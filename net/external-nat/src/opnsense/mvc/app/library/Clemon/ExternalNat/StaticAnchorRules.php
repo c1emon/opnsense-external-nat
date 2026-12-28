@@ -4,16 +4,17 @@ namespace Clemon\ExternalNat;
 
 use RuntimeException;
 
-/** Exact, independently tagged pairs. Never infer that a foreign rule is ours. */
+/** A DNAT tag owns a pair. A separate Direct label owns one filter only. */
 trait StaticAnchorRules
 {
     private static function tag(array $row): string
     {
-        if (!MappingEntry::validV7($row['entry'])) {
+        if (!MappingEntry::validV8($row['entry'])) {
             throw new RuntimeException('Unsupported anchor profile');
         }
         // Preserve the v7 ownership tag across refactors and normal reboots.
-        return 'enat_' . substr(hash('sha256', $row['entry']['mappingId'] . ':' . $row['entry']['externalAddress'] . ':' . $row['endpointVersion']), 0, 16);
+        $prefix = $row['entry']['mode'] === 'Firewall' ? 'enat_fw_' : 'enat_';
+        return $prefix . substr(hash('sha256', $row['entry']['mappingId'] . ':' . $row['entry']['externalAddress'] . ':' . $row['endpointVersion']), 0, 16);
     }
 
     public static function render(array $records): string
@@ -29,6 +30,11 @@ trait StaticAnchorRules
             $family = $item['family'] === 'IPv6' ? 'inet6' : 'inet';
             $match = "on {$row['device']} $family proto " . strtolower($item['protocol']) . " from any to ";
             $vip = "{$item['targetAddress']} port {$item['targetPort']}";
+            if ($item['mode'] === 'Firewall') {
+                $flags = $item['protocol'] === 'TCP' ? ' flags S/SA' : '';
+                $filter .= "pass in quick {$match}$vip$flags keep state label \"$tag\"\n";
+                continue;
+            }
             $nat .= "rdr {$match}{$item['externalAddress']} port {$item['externalPort']} tag $tag -> $vip\n";
             $filter .= "pass in quick {$match}$vip tagged $tag keep state label \"$tag\"\n";
         }
@@ -56,7 +62,9 @@ trait StaticAnchorRules
         foreach (['rdrRules' => 'Rdr', 'filterRules' => 'Filter'] as $group => $kind) {
             foreach ($sets[$group] as $line) {
                 $rule = PfObservation::parse($line, $kind);
-                $key = $tags[$rule['tag'] ?? $rule['tagged'] ?? ''] ?? null;
+                // A lost DNAT tagged condition can still identify a deviation by
+                // label. Only the expected mode can decide whether it matches.
+                $key = $tags[$rule['tag'] ?? $rule['tagged'] ?? $rule['label'] ?? ''] ?? null;
                 if ($key === null) {
                     // Never treat a parse failure or a conflicting ownership label as foreign.
                     if (!$rule || isset($tags[$rule['label'] ?? ''])) {
@@ -73,7 +81,7 @@ trait StaticAnchorRules
             $item = $row['entry'];
             $report = PfObservation::compare(
                 $pairs[$key] + $sets, $row['device'], $item['externalAddress'], $item['externalPort'],
-                $item['targetAddress'], $item['targetPort'], self::tag($row), $item['protocol']
+                $item['targetAddress'], $item['targetPort'], self::tag($row), $item['protocol'], $item['mode'] === 'Firewall'
             );
             if ($report['runtime']['result'] === 'Match') {
                 $live[$key] = $row;

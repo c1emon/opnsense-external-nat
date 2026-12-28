@@ -73,10 +73,10 @@ final class IncidentResolution
                     return true;
                 }
                 $actual = [$rule['protocol'], $rule['destination'], $rule['destinationPort']];
+                if (($rule['kind'] === 'Rdr' || IncidentEvidence::standalone($rule)) && in_array($actual, $entrances, true)) {
+                    return true;
+                }
                 if ($rule['kind'] === 'Rdr') {
-                    if (in_array($actual, $entrances, true)) {
-                        return true;
-                    }
                     $actual = [$rule['protocol'], $rule['translation']['address'], $rule['translation']['port']];
                 }
                 if (in_array($actual, $targets, true)) {

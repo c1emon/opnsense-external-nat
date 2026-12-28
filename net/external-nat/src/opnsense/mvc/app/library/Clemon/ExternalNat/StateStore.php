@@ -248,7 +248,7 @@ final class StateStore
                     && IncidentEvidence::validEndpoint($expected['address'] ?? null, $expected['port'] ?? null)
                     && IncidentEvidence::validEndpoint($expected['target'] ?? null, $expected['targetPort'] ?? null)
                     && IpAddress::family($expected['address']) === IpAddress::family($expected['target']);
-                if ((!$orphan && !$associated) || ($orphan && (!isset($actual['tag']) || ($item['pass']['tagged'] ?? null) !== $actual['tag']
+                if ((!$orphan && !$associated) || ($orphan && (!IncidentEvidence::validOrphanRule($item)
                         || !array_key_exists('mappingId', $item)
                         || $item['mappingId'] !== null || ($item['mappingVersion'] ?? $item['endpointVersion'] ?? null) !== null))
                     || !is_bool($item['verified'] ?? null) || !is_string($actual['device'] ?? null)

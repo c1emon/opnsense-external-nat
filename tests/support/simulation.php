@@ -83,6 +83,11 @@ class StaticAnchor
         $flags = $protocol === 'tcp' ? ' flags S/SA' : '';
         $family = $item['family'] === 'IPv6' ? 'inet6' : 'inet';
         $match = "on {$row['device']} $family proto $protocol from any to";
+        if ($item['mode'] === 'Firewall') {
+            $pass = "pass in quick $match {$item['targetAddress']} port = {$item['targetPort']}"
+                . "$flags keep state label \"$tag\"";
+            return ['endpointVersion' => $row['endpointVersion'], 'rdrRules' => [], 'filterRules' => [$pass]];
+        }
         $rdr = "rdr $match {$item['externalAddress']} port = {$item['externalPort']} tag $tag"
             . " -> {$item['targetAddress']} port {$item['targetPort']}";
         $pass = "pass in quick $match {$item['targetAddress']} port = {$item['targetPort']}"

@@ -7,13 +7,15 @@ final class DnatConflict
 {
     public static function forEntry(array $lines, string $device, array $entry): string
     {
-        if (!StaticProfile::supports($entry) || IpAddress::family($entry['externalAddress']) !== $entry['family']) {
+        if (!StaticProfile::supports($entry) || !MappingEntry::valid((object)$entry)) {
             return 'Unknown';
         }
-        return self::inspect($lines, $device, $entry['externalAddress'], $entry['externalPort'], $entry['protocol']);
+        return self::inspect($lines, $device, $entry['externalAddress'], $entry['externalPort'], $entry['protocol'],
+            $entry['mode'] === 'Firewall');
     }
 
-    public static function inspect(array $lines, string $device, string $address, int $port, string $protocol): string
+    public static function inspect(array $lines, string $device, string $address, int $port, string $protocol,
+        bool $direct = false): string
     {
         $requested = IpAddress::family($address);
         if ($requested === null || !in_array($protocol, MappingEntry::PROTOCOLS, true)) {
@@ -59,6 +61,33 @@ final class DnatConflict
                 continue;
             }
             [, $src, $dst, $number, $suffix] = $fields;
+            if ($direct) {
+                // An untagged pass also matches traffic redirected from a different
+                // public address or port. Exclude both overlaps before returning Clear.
+                $destination = IpAddress::canonical($dst);
+                $ingress = ($number === '' || (int)$number === $port)
+                    && ($destination === null || $destination === $address);
+                if ($no !== '' && !$ingress) {
+                    continue;
+                }
+                if ($no !== '' || !preg_match('/^(?: tag [\w.-]+)? -> (\S+)(?: port (\d+))?$/D', $suffix, $translation)
+                    || IpAddress::family($translation[1]) !== $requested) {
+                    $result = 'Unknown';
+                    continue;
+                }
+                $translatedPort = $translation[2] ?? $number;
+                $translated = IpAddress::canonical($translation[1]) === $address
+                    && ($translatedPort === '' || (int)$translatedPort === $port);
+                if (!$ingress && !$translated) {
+                    continue;
+                }
+                if (($on !== '' && $on !== $device) || ($dst !== 'any' && IpAddress::family($dst) !== $requested)
+                    || ($src !== 'any' && IpAddress::family($src) !== $requested)) {
+                    $result = 'Unknown';
+                    continue;
+                }
+                return 'AdminConflict';
+            }
             if ($number !== '' && (int)$number !== $port) {
                 continue;
             }
