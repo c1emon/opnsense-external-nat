@@ -25,6 +25,22 @@ final class StaticAllocation
         );
     }
 
+    /** Negative prefilter only. Never choose an address or authorize a load here. */
+    public static function mayExpand(array $state, array $early = []): bool
+    {
+        $slots = $state['maxEndpoints'];
+        $candidate = false;
+        $now = time();
+        foreach ($state['records'] as $key => $row) {
+            if (MappingAttempts::countsEndpoint($row['phase'], $row) && --$slots <= 0) {
+                return false;
+            }
+            $candidate = $candidate || self::waiting($row, ($early[$key] ?? null) === $row, $now)
+                || (DynamicRows::parent($row) && !in_array($row['phase'], ['Deleting', 'Stopped'], true));
+        }
+        return $slots > 0 && $candidate;
+    }
+
     public static function eligibility(array $state, array $entry, ?array $facts): ?string
     {
         if (!empty($state['policyUnreadable'])) {

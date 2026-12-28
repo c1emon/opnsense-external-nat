@@ -11,7 +11,8 @@ final class MappingOperation
     public bool $followUp = false;
     public bool $halt = false;
     public bool $blocked = false;
-    public bool $missing = false;
+    /** Missing repair candidates from this operation's withdrawal, never proof for a load. */
+    public array $missing = [];
     public bool $outage = false;
     public bool $saveFailed = false;
     private bool $observing = false;
@@ -19,7 +20,8 @@ final class MappingOperation
     public array $unshared = [];
     public array $residual = [];
     private bool $handlingDrift = false;
-    private ?int $expansionDeadline = null;
+    private readonly int $expansionDeadline;
+    private bool $attempted = false;
     public bool $deferred = false;
 
     public function __construct(
@@ -28,6 +30,8 @@ final class MappingOperation
         public array $early,
         public readonly mixed $filterLock = null
     ) {
+        // Include handoff, discovery, withdrawal and planning in the same lock budget.
+        $this->expansionDeadline = hrtime(true) + 3000000000;
     }
 
     public function execute(string $action, object $body): array
@@ -114,20 +118,26 @@ final class MappingOperation
 
     public function needsRebind(): bool
     {
-        if ($this->followUp && array_filter($this->state['records'], DynamicRows::parent(...))) {
-            return !$this->observing && !$this->halt && !$this->blocked;
+        if (!$this->followUp || $this->halt || $this->blocked) {
+            return false;
         }
-        return $this->followUp && !$this->halt && !$this->blocked
-            && ($this->early || $this->missing || (StaticAllocation::usage($this->state['records'])['endpoints'] < $this->state['maxEndpoints']
-            && (bool)array_filter($this->state['records'], StaticAllocation::waiting(...))));
+        foreach ($this->state['records'] as $row) {
+            if (DynamicRows::parent($row)) {
+                return !$this->observing;
+            }
+        }
+        return $this->early || $this->missing || StaticAllocation::mayExpand($this->state);
     }
 
-    /** Yield only between complete attempts. Never interrupt a withdrawal or a pending commit. */
+    /** Let one eligible attempt progress even when preparation alone consumed the budget. */
     public function deferExpansion(): bool
     {
-        $now = hrtime(true);
-        $this->expansionDeadline ??= $now + 3000000000;
-        return $this->deferred = $now >= $this->expansionDeadline;
+        return $this->deferred = $this->attempted && hrtime(true) >= $this->expansionDeadline;
+    }
+
+    public function beginExpansion(): void
+    {
+        $this->attempted = true;
     }
 
     public function stopped(): bool

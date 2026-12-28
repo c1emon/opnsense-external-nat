@@ -106,7 +106,9 @@ final class StaticSharing
         $logical = array_filter($records, static fn($row) => !isset($row['parent']));
         $actual = array_filter($records, static fn($row) => !DynamicRows::parent($row)
             && (!isset($row['parent']) || MappingAttempts::countsEndpoint($row['phase'], $row)));
-        return $this->conflicts($logical) + $this->conflicts($actual);
+        // Static-only batches have identical reservation sets in both views.
+        $blocked = $this->conflicts($logical);
+        return $logical === $actual ? $blocked : $blocked + $this->conflicts($actual);
     }
 
     private function conflicts(array $records): array
@@ -131,6 +133,9 @@ final class StaticSharing
     /** Prior reservations win. Evaluate simultaneous new contenders before either quota. */
     public function arbitrate(array $prior, array $new, array $uncertain): array
     {
+        if (!$new) {
+            return $uncertain;
+        }
         $occupied = $owners = $ingress = $targets = $denied = [];
         foreach ($prior as $id => $row) {
             [$outside, $inside] = MappingIdentity::reservations($row['entry']);

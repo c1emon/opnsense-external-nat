@@ -110,7 +110,9 @@ final class MappingWithdrawal
                 if (isset($pf['live'][$key])) {
                     $keep[$key] = $row;
                 } elseif (PfObservation::ordinaryMissing($report)) {
-                    $run->missing = $run->missing || RetryDelay::due($row);
+                    if ($report['conflict'] === 'Clear' && (RetryDelay::due($row) || isset($run->early[$key]))) {
+                        $run->missing[$key] = true;
+                    }
                     // Shrink away a lone exact translation. Never complete a pair during deletion.
                     $load = $load || $partial;
                 }

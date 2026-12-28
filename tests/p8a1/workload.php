@@ -139,6 +139,14 @@ verify(!$expectedMappings);
 $before = $store->mappings();
 measure('inspect', static fn() => $service->inspectCycle());
 verify($store->mappings() === $before && StaticAnchor::$writes === $writes);
+if (getenv('P8A1_REPAIR') === '1') {
+    // Remove one complete simulated pair, never a product or device rule.
+    $live = StaticAnchor::$live;
+    unset(StaticAnchor::$live[array_key_last($live)]);
+    $reply = measure('repair', static fn() => $service->execute('rebind', (object)[]));
+    verify(!$reply['risks'] && StaticAnchor::$writes === $writes + 1 && StaticAnchor::$live == $live);
+    verify($store->mappings() === $before);
+}
 $apply('delete', 'Deleted', [], $ids);
 $checkCount($inventory);
 verify($store->mappings()['records'] == $seedRecords && StaticAnchor::$live == $seedRules);

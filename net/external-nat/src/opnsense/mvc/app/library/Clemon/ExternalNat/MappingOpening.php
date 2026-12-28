@@ -170,12 +170,16 @@ final class MappingOpening
     public static function repair(MappingOperation $run): void
     {
         $blocked = DeviceCapabilities::sharing($run->state)->blocked($run->state['records']);
-        foreach (array_keys($run->state['records']) as $key) {
+        // Only keys survive withdrawal. Recheck each candidate against the current anchor.
+        foreach (array_keys(array_intersect_key($run->state['records'], $run->missing)) as $key) {
             // Withdrawal during a previous repair can also retire another address.
             $row = $run->state['records'][$key] ?? null;
             if (!$row || isset($blocked[$key]) || $row['phase'] !== 'Active' || $row['result'] !== 'Succeeded' || $row['withdraw']
                 || $row['confirming'] || (!isset($run->early[$key]) && !RetryDelay::due($row)) || MappingRecovery::refreshProtection($run)) {
                 continue;
+            }
+            if ($run->deferExpansion()) {
+                return;
             }
             $pf = IncidentRecorder::inspectAndContain($run);
             $report = $pf['reports'][$key];
@@ -192,6 +196,7 @@ final class MappingOpening
             }
             $wanted = $pf['live'] + [$key => $row];
             self::assertOpen($run, $wanted, $pf);
+            $run->beginExpansion();
             $run->store->hint->sample($run->state['revision'], 'runtime', null);
             $executed = false;
             try {

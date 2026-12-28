@@ -68,14 +68,18 @@ final class Reconciliation
         if ($run->outage || MappingRecovery::refreshProtection($run)) {
             return ['risks' => $run->risks()];
         }
-        if ($run->missing || $run->early) {
+        if ($run->missing) {
             MappingOpening::repair($run);
             if ($run->deferred || $run->outage || MappingRecovery::refreshProtection($run)) {
                 return ['risks' => $run->risks()];
             }
         }
+        // Withdrawal tolerates missing evidence. Rebind must still report it at full capacity.
         $pf = IncidentRecorder::inspectAndContain($run);
         $facts = OperationFacts::allocation($run, $pf);
+        if (!StaticAllocation::mayExpand($run->state, $run->early)) {
+            return ['risks' => $run->risks()];
+        }
         $sharing = DeviceCapabilities::sharing($run->state);
         $plan = StaticAllocation::plan($run->state, $facts, $pf, time(), $sharing, early: $run->early);
         foreach ($plan['open'] as $key => $entry) {
@@ -104,6 +108,10 @@ final class Reconciliation
             $row['result'] = 'Pending';
             $row['reason'] = $row['appliedAt'] = null;
             $row['endpointVersion'] = (string)((int)$run->state['revision'] + 1);
+            if ($run->deferExpansion()) {
+                break;
+            }
+            $run->beginExpansion();
             if (!MappingOpening::open($run, $key, $row) && ($run->halt || $run->blocked)) {
                 break;
             }
