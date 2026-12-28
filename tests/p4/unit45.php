@@ -49,9 +49,12 @@ foreach ([['platformVersion' => '26.7.1'], ['pluginVersion' => '0.6.6'], ['plugi
     verify(Snapshot::capabilities($other + $snapshot)['compatibility'] === 'Unsupported');
 }
 $preview = Snapshot::capabilities(['pluginVersion' => '0.9.0'] + $snapshot);
-verifyLab45Build($preview, lab45ExpectedBuild(['--candidate=0.9.0']));
-verify($preview['profiles'] === []);
-rejects(fn() => lab45ExpectedBuild(['--full=0.9.0']));
+verifyLab45Build($preview, lab45ExpectedBuild(['--full=0.9.0']));
+verify($preview['profiles'] === [
+    ['family' => 'IPv4', 'mode' => 'DNAT', 'protocol' => 'TCP', 'addressType' => 'Static', 'multipleExternalEntries' => []],
+]);
+rejects(fn() => verifyLab45Build($preview, lab45ExpectedBuild(['--candidate=0.9.0'])));
+verifyLab45Build(['pluginVersion' => '0.9.0'] + $candidate, lab45ExpectedBuild(['--candidate=0.9.0']));
 $current = ['pluginVersion' => '0.8.1'] + $qualified;
 $currentCandidate = ['pluginVersion' => '0.8.1'] + $candidate;
 verifyLab45Build($current, lab45ExpectedBuild(['--full=0.8.1']));

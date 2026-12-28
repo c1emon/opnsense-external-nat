@@ -7,8 +7,11 @@ use OPNsense\Core\Backend;
 final class Snapshot
 {
     // Requalify the platform, plugin and combinations together before widening this gate.
-    private const FULL_VERSION = null;
-    private const VERIFIED_COMBINATIONS = [];
+    private const FULL_VERSION = '0.9.0';
+    private const VERIFIED_COMBINATIONS = [
+        'IPv4/DNAT/TCP/Static', 'IPv4/DNAT/UDP/Static', 'IPv6/DNAT/TCP/Static', 'IPv6/DNAT/UDP/Static',
+        'IPv6/Firewall/TCP/Direct', 'IPv6/Firewall/UDP/Direct',
+    ];
 
     public static function local(StateStore $store, bool $console = false): array
     {

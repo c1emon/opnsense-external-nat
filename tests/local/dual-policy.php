@@ -35,7 +35,7 @@ $state = $store->mappings();
 verify(StaticProfile::combinations($state['rules']) === $combinations);
 $cap = Snapshot::capabilities(['verifiedBuild' => true, 'pluginVersion' => '0.9.0', 'platformVersion' => '26.7',
     'combinations' => $combinations, 'authorized' => true, 'registerAnchors' => true]);
-verify($cap['compatibility'] === 'Unsupported' && $cap['profiles'] === []);
+verify($cap['compatibility'] === 'Full' && $cap['profiles'] === StaticProfile::profiles($combinations, StaticProfile::COMBINATIONS));
 $entry = example('create-delete')[1]->request->body->upsert[0]->mapping;
 $entry = (object)(['family' => 'IPv6', 'protocol' => 'UDP', 'externalAddress' => 'FD40:0::2',
     'targetAddress' => 'fd92:0::0040', 'externalPort' => 56301, 'targetPort' => 56301] + (array)$entry);
