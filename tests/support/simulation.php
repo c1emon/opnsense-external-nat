@@ -7,6 +7,8 @@ require_once __DIR__ . '/../../net/external-nat/src/opnsense/mvc/app/library/Cle
 
 class InterfaceFacts
 {
+    use InterfaceSample;
+
     public static array $addresses = ['10.40.0.2', '10.40.0.3'];
     public static ?array $addresses6 = null;
     public static ?bool $ipv6Enabled = true;
@@ -28,19 +30,21 @@ class InterfaceFacts
 
     public static function current(string $name): array
     {
-        if (self::$link === 'Unknown') {
-            throw new \RuntimeException('Simulated outage');
-        }
-        $ipv6 = match (self::$ipv6Enabled) {
-            true => self::$addresses6,
-            false => [],
-            null => null,
-        };
-        return ['device' => self::$device, 'link' => self::$link, 'ipv6Enabled' => self::$ipv6Enabled,
-            'monotonic' => self::$monotonic, 'boot' => self::$boot,
-            'instances' => array_fill_keys(['IPv4', 'IPv6'], self::$device . '/' . self::$instance),
-            'addresses' => ['IPv4' => self::$link === 'Up' ? self::$addresses : [],
-                'IPv6' => self::$link === 'Up' ? $ipv6 : []], 'observedAt' => gmdate('c')];
+        $ppp = str_starts_with(self::$device, 'pppoe');
+        $binding = ['device' => self::$device, 'IPv4' => $ppp ? 'pppoe' : 'dhcp',
+            'IPv6' => $ppp ? 'pppoev6' : 'fd40::1'];
+        $flags = array_fill_keys(['temporary', 'deprecated', 'tentative', 'duplicated', 'detached', 'anycast'], false);
+        $sample = [
+            'carrier' => $ppp ? 'PPPoE' : 'Ethernet', 'index' => 10,
+            'instance' => $ppp && self::$link === 'Down' ? 'down' : self::$instance,
+            'boot' => self::$boot, 'link' => self::$link, 'ipv6Enabled' => self::$ipv6Enabled, 'pppIPv6' => $ppp,
+            'monotonic' => self::$monotonic, 'now' => intdiv(self::$monotonic, 1000), 'observed' => time(),
+            'IPv4' => array_map(static fn($ip) => ['address' => $ip, 'prefixLength' => 24], self::$addresses),
+            'IPv6' => self::$addresses6 === null ? null : array_map(static fn($ip) => [
+                'address' => $ip, 'prefixLength' => 64, 'flags' => $flags, 'preferredUntil' => -1, 'validUntil' => -1,
+            ], self::$addresses6),
+        ];
+        return self::collect(static fn() => $binding, static fn() => json_encode($sample, JSON_THROW_ON_ERROR));
     }
 }
 

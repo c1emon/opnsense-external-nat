@@ -40,3 +40,20 @@ verify(isset(StaticAnchor::$live[$key]) && $store->mappings()['records'][$key]['
 // Force same-version repair and lose the address on that load as well.
 StaticAnchor::$live = [];
 $loseAfterLoad();
+
+// Address loss alone is recoverable. An incomplete check after the success
+// was saved must still stop the owner, even with an exit already journaled.
+InterfaceFacts::$addresses = ['10.40.0.2'];
+StaticAnchor::$afterLoad = static function (): void {
+    $read = 2;
+    StaticAnchor::$onRead = static function () use (&$read): void {
+        if (--$read === 0) {
+            StaticAnchor::$onRead = null;
+            InterfaceFacts::$addresses = [];
+            RuntimeReader::$failOn = 1;
+        }
+    };
+};
+$service->inspectCycle();
+$stopped = $store->mappings()['records']['@m-a'];
+verify(!StaticAnchor::$live && $stopped['phase'] === 'Stopped' && $stopped['reason'] === 'RecoveryBlocked');

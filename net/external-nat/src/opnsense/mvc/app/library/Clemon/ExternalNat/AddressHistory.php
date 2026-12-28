@@ -5,6 +5,8 @@ namespace Clemon\ExternalNat;
 /** Recent address evidence, scoped to one logical interface and its configured device. */
 final class AddressHistory
 {
+    public const WAIT_MS = 60000;
+
     // One scheduled minute plus worker jitter. A confirmed outage is not a missed sample.
     private const MAX_GAP_MS = 90000;
 
@@ -26,18 +28,17 @@ final class AddressHistory
 
         $next = compact('boot', 'interface', 'device') + ['now' => $poll ? $now : $last,
             'since' => [], 'deadlines' => [], 'absent' => [], 'seen' => []];
-        $candidates = $facts['dynamicAddresses'] ?? $facts['addresses'];
         $dynamic = [];
         foreach (StaticProfile::FAMILIES as $family) {
             // The probe must attest to this sample. Its session identifier is not an address identity.
-            $instance = $facts['instances'][$family] ?? null;
+            $candidates = $facts['dynamicAddresses'][$family] ?? null;
             if (!is_int($now) || $now < 0 || !is_string($boot) || $boot === ''
-                || !is_string($instance) || $instance === '' || !is_array($candidates[$family] ?? null)
+                || ($facts['bindingKnown'][$family] ?? false) !== true || !is_array($candidates)
                 || !in_array($facts['link'] ?? null, ['Up', 'Down'], true)) {
                 $dynamic[$family] = null;
                 continue;
             }
-            $addresses = $facts['link'] === 'Down' ? [] : $candidates[$family];
+            $addresses = $facts['link'] === 'Down' ? [] : $candidates;
             $dynamic[$family] = self::family($family, $addresses, $state['rules'], $facts, $previous, $next, $poll);
         }
         return [$dynamic, $next];
@@ -54,7 +55,7 @@ final class AddressHistory
                 continue;
             }
             $current[$ip] = true;
-            if (AddressStability::allowed($rules, $family, $ip)) {
+            if (DynamicPolicy::allowsAddress($rules, $family, $ip)) {
                 $eligible[$ip] = true;
             }
         }
@@ -87,7 +88,7 @@ final class AddressHistory
             $expiry = $next['deadlines'][$ip] ?? -1;
             $limit = $facts['deadlines'][$ip] ?? -1;
             $next['deadlines'][$ip] = $poll ? $limit : self::earlier($expiry, $limit);
-            if (!isset($next['absent'][$ip]) && $next['now'] - $next['since'][$ip] >= AddressStability::WAIT_MS) {
+            if (!isset($next['absent'][$ip]) && $next['now'] - $next['since'][$ip] >= self::WAIT_MS) {
                 $result[$ip] = 'Available';
             }
         }
@@ -101,14 +102,14 @@ final class AddressHistory
         $last = $previous['now'] ?? $now;
         foreach ($previous['since'] ?? [] as $ip => $start) {
             $expiry = $previous['deadlines'][$ip] ?? null;
-            if (!is_string($ip) || !AddressStability::allowed($rules, $family, $ip)
+            if (!is_string($ip) || !DynamicPolicy::allowsAddress($rules, $family, $ip)
                 || !is_int($start) || $start < 0 || $start > $last || !is_int($expiry)
                 || ($expiry !== -1 && $expiry <= intdiv($now, 1000))) {
                 continue;
             }
             if (!isset($eligible[$ip]) || (!$poll && isset($previous['absent'][$ip]))) {
                 // An absence can preserve a completed wait, never finish a partial one.
-                if ($last - $start < AddressStability::WAIT_MS) {
+                if ($last - $start < self::WAIT_MS) {
                     continue;
                 }
                 // A negative observation can shorten the old IPv6 lifetime, never extend it.

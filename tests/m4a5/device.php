@@ -64,7 +64,7 @@ if ($action === 'configure' || $action === 'clear') {
 } elseif ($action === 'facts') {
     $facts = InterfaceFacts::current('wan');
     verify(preg_match('/^(vtnet[12]|pppoe[0-9]+)$/D', $facts['device']) === 1);
-    $out = array_intersect_key($facts, array_flip(['device', 'link', 'instances', 'boot', 'monotonic']));
+    $out = array_intersect_key($facts, array_flip(['device', 'link', 'bindingKnown', 'boot', 'monotonic']));
     foreach (['IPv4' => WAN4, 'IPv6' => WAN6] as $family => $scope) {
         $addresses = $facts['dynamicAddresses'][$family];
         $out[$family] = $addresses === null ? null : array_values(array_intersect($scope, $addresses));

@@ -73,6 +73,9 @@ final class MappingOperation
                     'apply' => (new MappingBatch($this))->apply($body),
                     'resume' => MappingMaintenance::resume($this, $body->eventId),
                     'rebind' => Reconciliation::rebind($this),
+                    // A read may repair Static only. Never poll here or act on a new Dynamic owner.
+                    'rebindAfterObserve' => array_filter($this->state['records'], DynamicRows::parent(...))
+                        ? [] : Reconciliation::rebind($this),
                     'recover' => Reconciliation::recover($this),
                     'inspect' => Reconciliation::inspect($this),
                 };

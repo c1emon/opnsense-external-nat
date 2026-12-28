@@ -7,7 +7,6 @@ use RuntimeException;
 /** Volatile continuity evidence. All accesses run under the gateway operation lock. */
 final class AddressStability
 {
-    public const WAIT_MS = 60000;
     private bool $invalid = false;
 
     public function __construct(private readonly string $path)
@@ -153,18 +152,5 @@ final class AddressStability
             $this->save($next);
         }
         return $facts;
-    }
-
-    public static function allowed(array $rules, string $family, string $ip): bool
-    {
-        if (IpAddress::family($ip) !== $family || ($family === 'IPv6' && IpAddress::category($ip) !== 'GlobalUnicast')) {
-            return false;
-        }
-        foreach ($rules as $rule) {
-            if (in_array('Dynamic', $rule['addressTypes'], true) && StaticPolicy::allowsAddress($rule, $ip)) {
-                return true;
-            }
-        }
-        return false;
     }
 }

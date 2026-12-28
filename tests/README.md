@@ -18,7 +18,7 @@ docker run --rm --pull=never --network none --read-only --tmpfs /tmp:rw,nosuid,n
 
 ## PPPoE 离线复验
 
-禁网 PHP 回归共 73 次。[接口样本](local/dynamic-discovery.php)核对实例、配置模式、断链、IPv6CP 和同址恢复、换址重等及 IPv6 首选期限。[撤销时序](local/dynamic-ipv6.php)覆盖部分地址同时进出和整组换址、确认重启后读取失败。[双栈重拨](local/dynamic-redial.php)核对跨会话同址不换版、旧绑定兼容、断链撤旧与分族恢复。使用临时 SQLite 和模拟 PF。
+禁网 PHP 回归共 73 次。[接口样本](local/dynamic-discovery.php)核对单次采集的实例一致性、配置模式、断链、IPv6CP 和同址恢复、换址重等及 IPv6 首选期限。[撤销时序](local/dynamic-ipv6.php)覆盖部分地址同时进出和整组换址、确认重启后读取失败。[双栈重拨](local/dynamic-redial.php)区分原入口持续匹配时保留版本、断链撤净后分族换版恢复，并核对旧绑定兼容。使用临时 SQLite 和模拟 PF。
 
 [C 夹具](local/pppoe-probe.c)只提供构造的 netgraph 回包，不打开控制 socket。使用匹配的 netgraph 头文件编译，示例如下。
 
@@ -49,7 +49,7 @@ PHP 语法和 63 次本地运行通过。[旧库夹具](support/legacy.php)按�
 
 ## M4A.5a 本地范围
 
-脚本共 60 次运行。[动态契约](local/dynamic-contract.php)用插件解析器读取同级 Controller 的 `discovery` 和 `dynamic-follow` 请求，核对接口查询及 Dynamic 声明省略外部地址的要求。显式地址、空串和 null 均须拒绝。样例响应覆盖 IPv6 无地址接纳、单址等待、部分退出和同址重现。`dynamic-ipv4-ambiguity` 验证 IPv4 多址时保留 Active 声明并撤净端点，恢复唯一地址后先等待稳定，再以新版本和新提交时间开放。响应来自离线脚本，未启用插件 Dynamic 能力，也未验证设备或 PF。
+本阶段脚本共 60 次运行。[动态契约](local/dynamic-contract.php)用插件解析器读取同级 Controller 的 `discovery` 和 `dynamic-follow` 请求，核对接口查询及 Dynamic 声明省略外部地址的要求。显式地址、空串和 null 均须拒绝。现行 [IPv6 样例](../../external-nat-controller/contracts/gateway/v1/examples/dynamic-follow.json)区分无地址接纳、容量等待、同址重拨保留版本和单址退出撤净后换版重建。`dynamic-ipv4-ambiguity` 验证 IPv4 多址时保留 Active 声明并撤净端点，恢复唯一地址后先等待稳定，再以新版本和新提交时间开放。响应来自离线脚本，未启用插件 Dynamic 能力，也未验证设备或 PF。
 
 ## M4A.4 本地范围
 

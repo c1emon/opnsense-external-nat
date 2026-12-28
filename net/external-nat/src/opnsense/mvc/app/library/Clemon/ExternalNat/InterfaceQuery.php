@@ -90,7 +90,7 @@ final class InterfaceQuery
                 continue;
             }
             foreach ($dynamic ?? [] as $ip => $status) {
-                if (AddressStability::allowed($families[$family]['Dynamic'], $family, $ip)) {
+                if (DynamicPolicy::allowsAddress($families[$family]['Dynamic'], $family, $ip)) {
                     $addresses[$ip] ??= ['address' => $ip, 'category' => StaticPolicy::category($ip), 'state' => $status];
                 }
             }

@@ -110,9 +110,6 @@ final class OperationFacts
     public static function bindingSample(array $facts): array
     {
         unset($facts['observedAt'], $facts['local'], $facts['monotonic'], $facts['deadlines']);
-        if (isset($facts['instances'])) {
-            $facts['instances'] = array_map(static fn($instance) => $instance !== null, $facts['instances']);
-        }
         return $facts;
     }
 

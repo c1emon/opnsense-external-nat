@@ -36,7 +36,9 @@ final class MappingOpening
             // saveDeclaration performs one independent confirmation on a lost commit reply.
             $run->saveDeclaration();
             $confirmed = array_replace($wanted, [$key => $run->state['records'][$key]]);
-            self::assertOpen($run, $confirmed, IncidentRecorder::verifyLoaded($run, $confirmed));
+            if (!self::confirm($run, $key, $confirmed)) {
+                return false;
+            }
             $run->state['records'][$key]['confirming'] = false;
             try {
                 $run->persist();
@@ -57,8 +59,7 @@ final class MappingOpening
                 }
             }
             $confirmed[$key] = $run->state['records'][$key];
-            self::assertOpen($run, $confirmed, IncidentRecorder::verifyLoaded($run, $confirmed));
-            return true;
+            return self::confirm($run, $key, $confirmed);
         } catch (Throwable) {
             $run->halt = true;
             try {
@@ -102,16 +103,49 @@ final class MappingOpening
         }
     }
 
-    private static function assertOpen(MappingOperation $run, array $records, array $pf): void
+    private static function confirm(MappingOperation $run, string $key, array $records): bool
+    {
+        $pf = IncidentRecorder::verifyLoaded($run, $records);
+        if (self::assertOpen($run, $records, $pf, allowExits: isset($records[$key]['parent']))) {
+            return true;
+        }
+        // The exit was journaled under this lock. Release the confirmation guard
+        // only with withdrawal still mandatory, then shrink before any more opens.
+        $run->halt = true;
+        if ($run->state['records'][$key]['confirming']) {
+            $run->state['records'][$key]['confirming'] = false;
+            $run->persist();
+        }
+        MappingWithdrawal::withdraw($run);
+        return false;
+    }
+
+    /** False denotes only confirmed address exits after a successful save and exact PF readback. */
+    private static function assertOpen(MappingOperation $run, array $records, array $pf, bool $allowExits = false): bool
     {
         if ($run->outage || MappingRecovery::refreshProtection($run) || StateStore::markers($run->lock)) {
             throw new RuntimeException('Recovery blocked');
         }
         $facts = OperationFacts::opening($run, $pf);
         $blocked = DeviceCapabilities::sharing($run->state)->blocked($run->state['records']);
+        $exiting = false;
+        if ($allowExits) {
+            foreach ($records as $id => $row) {
+                $entry = $row['entry'];
+                if (isset($row['parent'], $facts['dynamic'][$entry['family']]) && !isset($blocked[$id])
+                    && ($run->state['records'][$id] ?? null) === array_replace($row, ['withdraw' => true, 'exiting' => true])
+                    && ($pf['reports'][$id]['conflict'] ?? null) === 'Clear'
+                    && !in_array($entry['targetAddress'], $facts['local'], true)
+                    && DeviceCapabilities::dynamic($run->state, $entry)) {
+                    unset($records[$id]);
+                    $exiting = true;
+                }
+            }
+        }
         if (!StaticAllocation::reloadable($run->state, $records, $facts, $blocked)) {
             throw new RuntimeException('Cannot confirm authorization');
         }
+        return !$exiting;
     }
 
     public static function repair(MappingOperation $run): void

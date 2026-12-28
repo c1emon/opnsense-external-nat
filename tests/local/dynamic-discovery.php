@@ -40,6 +40,14 @@ $discover = static function (array $facts, array $extra = []) use ($state, $stab
     return InterfaceQuery::discover($config, static fn() => $stability->read($config, $facts))['interfaces'];
 };
 $initial = $probe();
+// Neither a static list nor a missing family attestation can establish continuity.
+$staticOnly = $initial;
+unset($staticOnly['dynamicAddresses']);
+verify($staticOnly['addresses']['IPv4'] && $poll($staticOnly) === ['IPv4' => null, 'IPv6' => null]);
+$unverified = $initial;
+$unverified['bindingKnown']['IPv4'] = false;
+$partial = AddressHistory::evaluate($state, $unverified, [], true)[0];
+verify($partial['IPv4'] === null && $partial['IPv6']['2606:4700::2'] === 'Stabilizing');
 $view = $discover($initial);
 verify(!file_exists($path));
 verify(array_column($view, 'state') === ['NotReady', 'NotReady']);
@@ -102,7 +110,7 @@ foreach (['index' => 5, 'instance' => 'link2', 'boot' => 'boot2', 'carrier' => '
 }
 rejects(static fn() => $probe([], [], [], ['device' => 'vtnet2']));
 $modeChange = $probe([], [], [], ['IPv6' => 'slaac']);
-verify($modeChange['instances']['IPv6'] === null && $modeChange['dynamicAddresses']['IPv6'] === null);
+verify($modeChange['bindingKnown']['IPv6'] === false && $modeChange['dynamicAddresses']['IPv6'] === null);
 verify($modeChange['dynamicAddresses']['IPv4'] === $initial['dynamicAddresses']['IPv4']);
 $rebuilt = $poll($probe($at(83000) + ['instance' => 'link2']));
 verify($rebuilt === $recovered);
@@ -157,7 +165,7 @@ $view = $discover($ppp(70000));
 verify(array_column($view, 'state') === ['Ready', 'Ready']);
 verify(!str_contains($raw($view), $session['instance']) && !str_contains($raw($view), 'pppoe0'));
 $same = $ppp(71000, $again);
-verify($same['instances'] !== $old['instances'] && $same['dynamicAddresses'] === $old['dynamicAddresses']);
+verify($same['bindingKnown'] === ['IPv4' => true, 'IPv6' => true] && $same['dynamicAddresses'] === $old['dynamicAddresses']);
 verify(OperationFacts::bindingSample($old) === OperationFacts::bindingSample($same));
 verify(array_column($discover($same), 'state') === ['Ready', 'Ready']);
 verify($poll($same) === ['IPv4' => $ready['IPv4'], 'IPv6' => ['2606:4700::2' => 'Available']]);

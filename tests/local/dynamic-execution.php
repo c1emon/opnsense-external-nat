@@ -50,7 +50,11 @@ foreach ([['boot' => 'boot2'], ['device' => 'vtnet3']] as $change) {
 InterfaceFacts::$instance = 'during-ambiguity-recovery';
 $poll(59000);
 verify(!$read()['endpoints'] && $read()['reasons'] === ['Stabilizing']);
-$poll(1000);
+// A mature interface address cannot finish the mapping's wait on a read.
+$waiting = $store->mappings();
+InterfaceFacts::$monotonic += 1000;
+verify($read()['reasons'] === ['Stabilizing'] && !StaticAnchor::$live && $store->mappings() === $waiting);
+$poll();
 $back = $read();
 verify($back['mappingVersion'] === $one['mappingVersion']
     && $back['endpoints'][0]['endpointVersion'] > $one['endpoints'][0]['endpointVersion']);

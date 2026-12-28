@@ -33,7 +33,8 @@ final class MappingService
 
     public function execute(string $action, object $body): array
     {
-        return $this->locked(static fn($run) => $run->execute($action, $body), $action === 'rebind');
+        $rebind = in_array($action, ['rebind', 'rebindAfterObserve'], true);
+        return $this->locked(static fn($run) => $run->execute($action, $body), $rebind);
     }
 
     /** The reply must be delivered outside the request lock, before any autonomous work. */
@@ -52,7 +53,7 @@ final class MappingService
         if (in_array($action, ['observe', 'apply'], true) && $this->needsRebind()) {
             try {
                 // Reacquire the lock and read fresh declarations, interface facts and PF.
-                $this->execute('rebind', (object)[]);
+                $this->execute($action === 'observe' ? 'rebindAfterObserve' : 'rebind', (object)[]);
             } catch (Throwable) {
                 syslog(LOG_ERR, 'External NAT post-reply recalculation failed');
             }

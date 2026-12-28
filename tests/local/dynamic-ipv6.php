@@ -47,6 +47,30 @@ $poll();
 $back = $endpoints();
 verify(count($back) === 2 && $back[$a]['endpointVersion'] > $both[$a]['endpointVersion']
     && $back[$b]['endpointVersion'] === $both[$b]['endpointVersion'] && $back[$b]['commit'] === $both[$b]['commit']);
+// A can disappear again during either confirmation of its saved success.
+// The surviving B keeps its original evidence even if A returns on the next poll.
+foreach ([2, 3] as $read) {
+    InterfaceFacts::$addresses6 = [$b];
+    $poll();
+    InterfaceFacts::$addresses6 = [$a, $b];
+    StaticAnchor::$afterLoad = static function () use ($read, $b): void {
+        StaticAnchor::$onRead = static function () use (&$read, $b): void {
+            if (--$read === 0) {
+                StaticAnchor::$onRead = null;
+                InterfaceFacts::$addresses6 = [$b];
+            }
+        };
+    };
+    $poll();
+    verify(!StaticAnchor::$onRead && !StaticAnchor::$afterLoad && array_keys(StaticAnchor::$live) === ["@multi/$b"]);
+    verify($observe()['phase'] === 'Active' && array_keys($endpoints()) === [$b]);
+    InterfaceFacts::$addresses6 = [$a, $b];
+    $poll();
+    $next = $endpoints();
+    verify($next[$a]['endpointVersion'] > $back[$a]['endpointVersion']
+        && $next[$b]['endpointVersion'] === $both[$b]['endpointVersion'] && $next[$b]['commit'] === $both[$b]['commit']);
+    $back = $next;
+}
 // Losing A and gaining C in one observation does not replace the entire set.
 $c = '2606:4700::20';
 InterfaceFacts::$addresses6 = [$b, $c];

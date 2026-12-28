@@ -80,3 +80,35 @@ $results = applyBatch($store, $service, [$dynamic, $op])['results'];
 verify(!StaticAnchor::$onRead && !StaticAnchor::$live && $results[1]['reason'] === 'CapacityExceeded');
 $service->inspectCycle();
 verify(array_keys(StaticAnchor::$live) === ['@a/10.40.0.2']);
+
+// A Static-only repair after an observe reply must not poll unrelated Dynamic grants.
+applyBatch($store, $service, [], ['a', 'm-a']);
+$v6 = ['name' => 'v6', 'families' => ['IPv6'], 'addressTypes' => ['Dynamic'],
+    'addressCategories' => ['GlobalUnicast'], 'externalCIDRs' => ['2606:4700::/64']] + rule();
+configure($store, $service, ['rules' => [rule(), $v6]]);
+InterfaceFacts::$addresses6 = ['2606:4700::2'];
+$status = static fn() => InterfaceQuery::snapshot($store)['interfaces'][1]['addresses'][0]['state'];
+verify(applyBatch($store, $service, [$op])['results'][0]['outcome'] === 'Accepted');
+StaticAnchor::$live = [];
+$service->dispatch('observe', '{}', static fn() => null);
+verify(array_keys(StaticAnchor::$live) === ['@m-a']);
+InterfaceFacts::$monotonic += 60000;
+$service->inspectCycle();
+verify($status() === 'Stabilizing');
+InterfaceFacts::$addresses = [];
+InterfaceFacts::$monotonic += 60000;
+$service->dispatch('observe', '{}', static fn() => null);
+verify(!StaticAnchor::$live && $status() === 'Stabilizing');
+$service->inspectCycle();
+verify($status() === 'Available');
+
+// A peer may add a Dynamic declaration between the reply and the new operation lock.
+$dynamic['mapping']['family'] = 'IPv6';
+$dynamic['mapping']['targetAddress'] = 'fd92::40';
+$service->dispatch('observe', '{}', static function () use ($store, $dynamic): void {
+    $peer = new MappingService($store);
+    verify(applyBatch($store, $peer, [$dynamic])['results'][0]['outcome'] === 'Accepted');
+});
+verify(!StaticAnchor::$live);
+$service->inspectCycle();
+verify(array_keys(StaticAnchor::$live) === ['@a/2606:4700::2']);

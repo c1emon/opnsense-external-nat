@@ -39,12 +39,17 @@ final class DynamicPolicy
 
     public static function allows(array $grants, array $entry, string $ip): bool
     {
-        if (IpAddress::family($ip) !== $entry['family'] || $ip === $entry['targetAddress']
-            || ($entry['family'] === 'IPv6' && IpAddress::category($ip) !== 'GlobalUnicast')) {
+        return $ip !== $entry['targetAddress'] && self::allowsAddress($grants, $entry['family'], $ip);
+    }
+
+    /** Discovery checks just the address scope. A mapping must first narrow the rules with grants(). */
+    public static function allowsAddress(array $rules, string $family, string $ip): bool
+    {
+        if (IpAddress::family($ip) !== $family || ($family === 'IPv6' && IpAddress::category($ip) !== 'GlobalUnicast')) {
             return false;
         }
-        foreach ($grants as $rule) {
-            if (StaticPolicy::allowsAddress($rule, $ip)) {
+        foreach ($rules as $rule) {
+            if (in_array('Dynamic', $rule['addressTypes'], true) && StaticPolicy::allowsAddress($rule, $ip)) {
                 return true;
             }
         }

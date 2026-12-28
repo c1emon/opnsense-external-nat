@@ -7,6 +7,7 @@ $v4 = ['addressTypes' => ['Dynamic']] + rule();
 $v6 = ['name' => 'v6', 'families' => ['IPv6'], 'addressCategories' => ['GlobalUnicast'],
     'externalCIDRs' => ['2606:4700::/64']] + $v4;
 InterfaceFacts::$device = 'pppoe0';
+InterfaceFacts::$instance = '1.2.3.4.5';
 InterfaceFacts::$addresses = ['10.40.0.2'];
 InterfaceFacts::$addresses6 = ['2606:4700::2'];
 configure($store, $service, ['rules' => [$v4, $v6], 'maxEndpoints' => 2]);
@@ -35,7 +36,7 @@ foreach ([['boot' => 'boot2'], ['device' => 'pppoe1']] as $change) {
 verify(DynamicFollow::bindingChanged(['binding' => '["boot1","pppoe0",null]'] + $state['records'][$key], $facts));
 $before = $service->execute('observe', (object)[]);
 verify($before['changeToken'] !== null);
-InterfaceFacts::$instance = 'next';
+InterfaceFacts::$instance = '1.2.3.4.6';
 $console = $service->execute('mappings', (object)[]);
 verify($console['coverage']['runtime'] && $console['changeToken'] === $before['changeToken']);
 foreach ($console['mappings'] as $row) {
@@ -50,7 +51,7 @@ verify($after['changeToken'] === $before['changeToken'] && $store->mappings() ==
 // rechecks both pairs under a fresh session before and after the write.
 unset(StaticAnchor::$live[$key]);
 StaticAnchor::$afterLoad = static function (): void {
-    InterfaceFacts::$instance = 'after-repair';
+    InterfaceFacts::$instance = '1.2.3.4.7';
 };
 $service->inspectCycle();
 verify(!StaticAnchor::$afterLoad && StaticAnchor::$live[$key] === $original[$key]
@@ -62,7 +63,7 @@ InterfaceFacts::$link = 'Down';
 $service->inspectCycle();
 verify(!StaticAnchor::$live && array_keys($store->mappings()['records']) === ['@v4', '@v6']);
 InterfaceFacts::$link = 'Up';
-InterfaceFacts::$instance = 'reconnected';
+InterfaceFacts::$instance = '1.2.3.4.8';
 verify(!$service->execute('observe', (object)[])['mappings'][0]['endpoints'] && !StaticAnchor::$live);
 InterfaceFacts::$addresses6 = null;
 InterfaceFacts::$monotonic++;
@@ -86,12 +87,12 @@ verify(count(StaticAnchor::$live) === 2 && StaticAnchor::$live[$key]['endpointVe
     && StaticAnchor::$live['@v6/2606:4700::2']['endpointVersion'] > $original['@v6/2606:4700::2']['endpointVersion']);
 // Losing sight of a family with a live pair is not the empty-family exception.
 $oldPair = $store->mappings()['records'][$key];
-$partial = ['device' => InterfaceFacts::$device, 'instances' => ['IPv4' => null]];
+$partial = ['device' => InterfaceFacts::$device, 'bindingKnown' => ['IPv4' => false]];
 verify(!DynamicFollow::bindingChanged($oldPair, $partial));
 verify(!DynamicFollow::bindingChanged($oldPair, $partial + ['boot' => InterfaceFacts::$boot]));
 verify(DynamicFollow::bindingChanged($oldPair, $partial + ['boot' => 'next-boot']));
 InterfaceFacts::$addresses6 = null;
-InterfaceFacts::$instance = 'another-session';
+InterfaceFacts::$instance = '1.2.3.4.9';
 verify($service->execute('inspect', (object)[])['failure'] && !$service->needsRebind());
 verify(count(StaticAnchor::$live) === 2);
 InterfaceFacts::$addresses6 = ['2606:4700::2'];

@@ -34,7 +34,7 @@ final class MappingView
                     // Only an empty declaration with an unknown family can be
                     // skipped during independent recalculation. No PF pair to reload.
                     $family = $entry['family'];
-                    if (!isset($hasAttempts[$key]) && isset($facts['instances'][$family])
+                    if (!isset($hasAttempts[$key]) && ($facts['bindingKnown'][$family] ?? false) === true
                         && !isset($facts['dynamic'][$family])) {
                         $familyGap = true;
                     } else {
