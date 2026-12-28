@@ -141,7 +141,7 @@ final class StateStore
                 $db->exec("INSERT INTO gateway VALUES (1, 0, 'wan', 0, 0, 0)");
                 $db->exec("INSERT INTO authorization VALUES (1, '[]')");
                 $db->exec("INSERT INTO protection VALUES (1, '[]', NULL, NULL, 0, 0, '[]')");
-                $db->exec('PRAGMA user_version = 7');
+                $db->exec('PRAGMA user_version = 8');
                 $db->exec('COMMIT');
             } finally {
                 $db->close();
@@ -156,9 +156,10 @@ final class StateStore
         return array_intersect_key($state, array_flip(['revision', 'interface', 'maxMappings', 'maxEndpoints', 'rules']));
     }
 
-    private function readGateway(SQLite3 $db, bool $cleanup = false): array
+    private function readGateway(SQLite3 $db, bool $cleanup = false, ?int &$format = null): array
     {
-        if ($db->querySingle('PRAGMA user_version') !== 7 || $db->querySingle('PRAGMA quick_check(1)') !== 'ok') {
+        $format = $db->querySingle('PRAGMA user_version');
+        if (!in_array($format, [7, 8], true) || $db->querySingle('PRAGMA quick_check(1)') !== 'ok') {
             throw new RuntimeException('Invalid state database');
         }
         foreach (self::TABLES as $name => $ddl) {
@@ -180,6 +181,13 @@ final class StateStore
         try {
             $config['rules'] = json_decode((string)$rules, false, 10, JSON_THROW_ON_ERROR);
             $config = StaticPolicy::decoded($config);
+            if ($format === 7) {
+                foreach ($config['rules'] as $rule) {
+                    if (in_array('Firewall', $rule['modes'], true)) {
+                        throw new \InvalidArgumentException('Unexpected v7 authorization');
+                    }
+                }
+            }
         } catch (\JsonException | \InvalidArgumentException $error) {
             if (!$cleanup) {
                 throw $error;
@@ -240,7 +248,7 @@ final class StateStore
                     && IncidentEvidence::validEndpoint($expected['address'] ?? null, $expected['port'] ?? null)
                     && IncidentEvidence::validEndpoint($expected['target'] ?? null, $expected['targetPort'] ?? null)
                     && IpAddress::family($expected['address']) === IpAddress::family($expected['target']);
-                if ((!$orphan && !$associated) || ($orphan && (!isset($actual['tag']) || ($item['pass']['tagged'] ?? null) !== $actual['tag']
+                if ((!$orphan && !$associated) || ($orphan && (!IncidentEvidence::validOrphanRule($item)
                         || !array_key_exists('mappingId', $item)
                         || $item['mappingId'] !== null || ($item['mappingVersion'] ?? $item['endpointVersion'] ?? null) !== null))
                     || !is_bool($item['verified'] ?? null) || !is_string($actual['device'] ?? null)
@@ -332,20 +340,26 @@ final class StateStore
         $db = $this->open(SQLITE3_OPEN_READONLY);
         try {
             $db->exec('BEGIN');
-            $state = $this->readGateway($db, $cleanup) + ['records' => []];
-            if ($db->querySingle('PRAGMA foreign_key_check') !== null) {
-                throw new RuntimeException('Unbound attempt');
-            }
-            $rows = $db->query('SELECT d.*, a.payload AS attempt FROM declarations d
-                LEFT JOIN attempts a USING(mapping_id, mapping_version) ORDER BY d.rowid');
-            while ($data = $rows->fetchArray(SQLITE3_ASSOC)) {
-                $key = '@' . $data['mapping_id'];
-                $state['records'][$key] = MappingRecord::decode($key, $data, $state);
-            }
-            return $state;
+            $state = $this->readGateway($db, $cleanup, $format);
+            return $state + ['records' => self::readRecords($db, $state, $format)];
         } finally {
             $db->close();
         }
+    }
+
+    private static function readRecords(SQLite3 $db, array $state, int $format): array
+    {
+        if ($db->querySingle('PRAGMA foreign_key_check') !== null) {
+            throw new RuntimeException('Unbound attempt');
+        }
+        $records = [];
+        $rows = $db->query('SELECT d.*, a.payload AS attempt FROM declarations d
+            LEFT JOIN attempts a USING(mapping_id, mapping_version) ORDER BY d.rowid');
+        while ($data = $rows->fetchArray(SQLITE3_ASSOC)) {
+            $key = '@' . $data['mapping_id'];
+            $records[$key] = MappingRecord::decode($key, $data, $state, $format);
+        }
+        return $records;
     }
 
     /** Called under the operation lock. Keep PF outside this transaction. */
@@ -355,12 +369,21 @@ final class StateStore
         try {
             $db->exec('BEGIN IMMEDIATE');
             $cleanup = !empty($state['policyUnreadable']);
-            $current = $this->readGateway($db, $cleanup);
+            $current = $this->readGateway($db, $cleanup, $format);
             if ($cleanup && (empty($current['policyUnreadable']) || $state['rules'])) {
                 throw new RuntimeException('Policy changed');
             }
             if ($current['revision'] !== $state['revision'] || (int)$state['revision'] === PHP_INT_MAX) {
                 throw new RuntimeException('Stale state');
+            }
+            // Validate under the old format before the first write. Never reinterpret a
+            // broken v7 policy as a valid v8 grant during a cleanup-only transaction.
+            if ($format === 7) {
+                self::readRecords($db, $current, $format);
+                if (!$cleanup) {
+                    $db->exec('PRAGMA user_version = 8');
+                    $format = 8;
+                }
             }
             $state['revision'] = (string)((int)$state['revision'] + 1);
             StaticPolicy::config(self::configuration($state));
@@ -397,7 +420,7 @@ final class StateStore
             $logical = $db->prepare('INSERT INTO declarations (mapping_id, mapping_version, payload, endpoint_version) VALUES(?, ?, ?, ?)');
             $actual = $db->prepare('INSERT INTO attempts VALUES(?, ?, ?)');
             foreach ($state['records'] as $key => $row) {
-                $pieces = MappingRecord::encode($key, $row, $state);
+                $pieces = MappingRecord::encode($key, $row, $state, $format);
                 foreach ($pieces as $index => $payload) {
                     $stmt = $index ? $actual : $logical;
                     $stmt->reset();

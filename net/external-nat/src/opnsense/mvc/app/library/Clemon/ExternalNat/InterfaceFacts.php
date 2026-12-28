@@ -71,15 +71,18 @@ final class InterfaceFacts
             || $first->link !== $last->link || $last->link === 'Unknown') {
             throw new RuntimeException('Observation changed');
         }
+        // Routed VIPs require IPv6 on the ingress device, independently of WAN addresses.
+        $ipv6Enabled = is_bool($first->ipv6Enabled ?? null) && $first->ipv6Enabled === ($last->ipv6Enabled ?? null)
+            ? $first->ipv6Enabled : null;
         $addresses = [];
         foreach (StaticProfile::FAMILIES as $family) {
             // null means that the family could not be verified. [] means confirmed unavailable.
             $addresses[$family] = $last->link === 'Down' ? []
-                : self::eligible($before, $after, $family, $first, $last);
+                : self::eligible($before, $after, $family, $first, $last, $ipv6Enabled);
         }
         return [
             'device' => $before['device'], 'link' => $last->link,
-            'addresses' => $addresses,
+            'ipv6Enabled' => $ipv6Enabled, 'addresses' => $addresses,
             'observedAt' => gmdate('c', $last->observed),
         ];
     }
@@ -103,7 +106,9 @@ final class InterfaceFacts
         return $sample;
     }
 
-    private static function eligible(array $before, array $after, string $family, object $first, object $last): ?array
+    private static function eligible(
+        array $before, array $after, string $family, object $first, object $last, ?bool $ipv6Enabled
+    ): ?array
     {
         // IPv6 currently requires a static Ethernet binding. Dynamic modes need separate qualification.
         $mode = $before[$family] ?? '';
@@ -111,14 +116,8 @@ final class InterfaceFacts
             && !($family === 'IPv4' && $mode === 'dhcp'))) {
             return null;
         }
-        if ($family === 'IPv6') {
-            if (!is_bool($first->ipv6Enabled ?? null) || !is_bool($last->ipv6Enabled ?? null)
-                || $first->ipv6Enabled !== $last->ipv6Enabled) {
-                return null;
-            }
-            if (!$last->ipv6Enabled) {
-                return [];
-            }
+        if ($family === 'IPv6' && $ipv6Enabled !== true) {
+            return $ipv6Enabled === false ? [] : null;
         }
         $addresses = self::addresses($last->$family ?? null, $family);
         if ($addresses === null || $addresses !== self::addresses($first->$family ?? null, $family)) {

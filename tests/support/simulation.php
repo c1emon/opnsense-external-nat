@@ -9,6 +9,7 @@ class InterfaceFacts
 {
     public static array $addresses = ['10.40.0.2', '10.40.0.3'];
     public static ?array $addresses6 = null;
+    public static ?bool $ipv6Enabled = true;
     public static bool $failBinding = false;
     public static string $device = 'vtnet2';
     public static string $link = 'Up';
@@ -27,9 +28,14 @@ class InterfaceFacts
         if (self::$link === 'Unknown') {
             throw new \RuntimeException('Simulated outage');
         }
-        return ['device' => self::$device, 'link' => self::$link,
+        $ipv6 = match (self::$ipv6Enabled) {
+            true => self::$addresses6,
+            false => [],
+            null => null,
+        };
+        return ['device' => self::$device, 'link' => self::$link, 'ipv6Enabled' => self::$ipv6Enabled,
             'addresses' => ['IPv4' => self::$link === 'Up' ? self::$addresses : [],
-                'IPv6' => self::$link === 'Up' ? self::$addresses6 : []], 'observedAt' => gmdate('c')];
+                'IPv6' => self::$link === 'Up' ? $ipv6 : []], 'observedAt' => gmdate('c')];
     }
 }
 
@@ -83,6 +89,11 @@ class StaticAnchor
         $flags = $protocol === 'tcp' ? ' flags S/SA' : '';
         $family = $item['family'] === 'IPv6' ? 'inet6' : 'inet';
         $match = "on {$row['device']} $family proto $protocol from any to";
+        if ($item['mode'] === 'Firewall') {
+            $pass = "pass in quick $match {$item['targetAddress']} port = {$item['targetPort']}"
+                . "$flags keep state label \"$tag\"";
+            return ['endpointVersion' => $row['endpointVersion'], 'rdrRules' => [], 'filterRules' => [$pass]];
+        }
         $rdr = "rdr $match {$item['externalAddress']} port = {$item['externalPort']} tag $tag"
             . " -> {$item['targetAddress']} port {$item['targetPort']}";
         $pass = "pass in quick $match {$item['targetAddress']} port = {$item['targetPort']}"

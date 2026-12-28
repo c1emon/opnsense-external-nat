@@ -29,7 +29,8 @@ final class MappingEntry
         return match ($item->mode ?? null) {
             'DNAT' => ($item->addressType ?? null) === 'Static' && !$same,
             'Firewall' => ($item->addressType ?? null) === 'Direct' && $item->family === 'IPv6'
-                && $same && $item->externalPort === $item->targetPort,
+                && $same && $item->externalPort === $item->targetPort
+                && IpAddress::category($item->targetAddress) === 'GlobalUnicast',
             default => false,
         };
     }
@@ -42,5 +43,12 @@ final class MappingEntry
             && IpAddress::canonical($entry['externalAddress']) === $entry['externalAddress']
             && IpAddress::canonical($entry['targetAddress']) === $entry['targetAddress']
             && IpAddress::category($entry['externalAddress']) !== null && IpAddress::category($entry['targetAddress']) !== null;
+    }
+
+    public static function validV8(array $entry): bool
+    {
+        return self::validV7($entry) || (($entry['mode'] ?? null) === 'Firewall' && self::valid((object)$entry)
+            && $entry['externalAddress'] === $entry['targetAddress']
+            && IpAddress::canonical($entry['targetAddress']) === $entry['targetAddress']);
     }
 }

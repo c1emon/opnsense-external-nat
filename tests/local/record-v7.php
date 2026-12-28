@@ -5,6 +5,7 @@ namespace Clemon\ExternalNat;
 final class StaticProfile
 {
     public const PROTOCOLS = ['TCP'];
+    public const FAMILIES = ['IPv4'];
     public const RULE_FIELDS = ['families' => ['IPv4'], 'modes' => ['DNAT'],
         'protocols' => ['TCP', 'UDP'], 'addressTypes' => ['Static']];
     public static bool $udp = true;
@@ -19,9 +20,9 @@ final class StaticProfile
         return (bool)$rules;
     }
 
-    public static function combinations(array $rules): array
+    public static function ruleKeys(array $rule): array
     {
-        return self::$udp ? ['IPv4/TCP', 'IPv4/UDP'] : ['IPv4/TCP'];
+        return array_map(static fn($protocol) => "IPv4/DNAT/$protocol/Static", $rule['protocols']);
     }
 
     public static function enabled(array $rule): bool
@@ -39,6 +40,8 @@ verify(array_column($reply['results'], 'outcome') === ['Accepted', 'Accepted']);
 $records = $store->mappings()['records'];
 $tcpPair = StaticAnchor::$live['@m-tcp'];
 
+$db = new \SQLite3("$dir/state.sqlite");
+$db->exec('PRAGMA user_version = 7');
 StaticProfile::$udp = false;
 $store = new StateStore($dir, "$dir.lock");
 $service = new MappingService($store);
@@ -63,10 +66,17 @@ foreach ([['externalPort' => 0], ['targetPort' => '56301'], ['protocol' => 'SCTP
         'payload' => json_encode(['entry' => $bad] + $declaration, JSON_THROW_ON_ERROR),
         'attempt' => json_encode($attempt, JSON_THROW_ON_ERROR),
         'mapping_version' => (int)$row['mappingVersion'], 'endpoint_version' => (int)$row['endpointVersion'],
-    ], $state));
+    ], $state, 7));
 }
 
+verify($db->querySingle('PRAGMA user_version') === 7);
+$db->exec("CREATE TRIGGER outage BEFORE UPDATE ON gateway BEGIN SELECT RAISE(ABORT, 'outage'); END");
+rejects(fn() => $store->locked(fn() => $store->saveMappings($state)));
+verify($db->querySingle('PRAGMA user_version') === 7 && $store->mappings() === $state);
+$db->exec('DROP TRIGGER outage');
 verify(applyBatch($store, $service, [], ['m-udp'])['results'][0]['outcome'] === 'Deleted');
+verify($db->querySingle('PRAGMA user_version') === 8);
+$db->close();
 verify(StaticAnchor::$live === ['@m-tcp' => $tcpPair] && $store->mappings()['records'] === ['@m-tcp' => $records['@m-tcp']]);
 verify(applyBatch($store, $service, [$udp])['results'][0]['reason'] === 'UnsupportedProfile');
 verify(StaticAnchor::$live === ['@m-tcp' => $tcpPair]);

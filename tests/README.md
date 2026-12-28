@@ -14,7 +14,11 @@ docker run --rm --pull=never --network none --read-only --tmpfs /tmp:rw,nosuid,n
 
 本地回归使用真实临时 SQLite 数据库和设备替身。原生 PF、开机、ACL 与 HTTPS 需要[隔离来宾](p4/README.md)。
 
-[v7 历史声明](local/record-v7.php)模拟当前支持集不再接纳 UDP、原授权配置仍可解析的情形。重读后核对旧标签，单独撤销 UDP，保留同端口 TCP，并拒绝重新创建 UDP。[模式校验](local/profile.php)分别检查静态 DNAT 异址和 Direct 同址同端口。Direct 和 Dynamic 仍不支持写入。
+[v7 历史声明](local/record-v7.php)模拟当前支持集不再接纳 UDP、原授权配置仍可解析的情形。重读后核对旧标签，单独撤销 UDP，保留同端口 TCP，并拒绝重新创建 UDP。[模式校验](local/profile.php)分别检查静态 DNAT 异址和 Direct 同址同端口。Dynamic 仍不支持写入。
+
+## M4A.3 本地范围
+
+本地脚本包含 51 次运行。[契约](local/ipv6-firewall.php)、[授权与持久化](local/firewall-policy.php)、[PF 规则与接口状态](local/firewall-pf.php)和[偏差、撤回与恢复](local/firewall-incident.php)覆盖六种单入口组合涉及的路径。候选盘和最终盘的设备步骤见[原生联测](../docs/m4a3-device.md)。另由 Controller 通过 [PHP 标准输入输出适配器](support/dual-wire.php)执行[模式切换回归](../docs/m4a3.md)。下节保留 M4A.2 的历史范围。
 
 ## M4A.2 本地范围
 

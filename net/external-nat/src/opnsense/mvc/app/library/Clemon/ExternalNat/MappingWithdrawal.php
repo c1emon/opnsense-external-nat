@@ -87,7 +87,7 @@ final class MappingWithdrawal
                 $row['withdraw'] = true;
             } elseif ($row['phase'] === 'Active' && $row['result'] === 'Succeeded'
                 && (($device !== null && $device !== $row['device'])
-                    || OperationFacts::available($facts, $row['entry']['externalAddress']) === false)) {
+                    || OperationFacts::entryAvailable($facts, $row['entry']) === false)) {
                 $row['phase'] = 'Paused';
                 $row['reason'] = $device !== $row['device'] ? 'BindingChanged'
                     : ($facts['link'] === 'Down' ? 'LinkDown' : 'NoAddress');

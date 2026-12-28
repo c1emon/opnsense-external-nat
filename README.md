@@ -1,6 +1,6 @@
 # External NAT for OPNsense
 
-**当前进度**　[0.8.1 设备复验](docs/m4a2-device.md)确认另一地址族事实未知时，共享 Anchor 保留现有规则，暂停项连续观察不换版。事实恢复后，原生 configd 路径先返回观察结果，再自动重绑。
+**当前进度**　[0.9.0 最终实验包](docs/m4a3-device.md)通过隔离来宾与正式 LB v0.4.0 联测。限定 OPNsense 26.7 CE amd64，按本地授权公布四项静态单入口 DNAT 和两项 [IPv6 Firewall 直连](docs/m4a3.md)。同版候选报告 `Unsupported`，profiles 为空。仅用于实验。
 
 **已验证的双栈基线**　P5 的 [0.8.1 最终实验包](docs/m4a2-device.md)在 OPNsense 26.7 CE amd64 隔离来宾报告 `Full`，按本地授权公布 IPv4、IPv6 各自的静态 TCP、UDP 单入口 DNAT。相同版本的候选包为 `Unsupported`，profiles 为空。见[地址资格与恢复](docs/design.md#p5-双栈静态入口)。
 

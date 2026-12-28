@@ -2,6 +2,10 @@
 
 **目标修订 v1-d2 · Controller `57be50b`**　同级仓库的 [Gateway API](../../external-nat-controller/docs/gateway-api.md) 和[共用 JSON 样例](../../external-nat-controller/contracts/gateway/v1/examples/README.md)是唯一协议来源。双方联验和发布记录同一提交。线上仍用 `apiVersion: "v1"`，修订号不参与版本协商或网关 revision。本文说明 OPNsense 绑定及分阶段支持范围。不接受旧草案请求。
 
+## P5 直连约定
+
+[M4A.3](m4a3.md) 继续使用 v1-d2。授权和能力按 family、mode、protocol、addressType 四项完整匹配。Firewall 使用 IPv6 / Firewall / TCP 或 UDP / Direct。仅有直连授权时，interfaces 不提供该族 WAN 地址。样例中的合格能力仅供模拟。[0.9.0 最终实验包](m4a3-device.md)在限定平台按授权公布四种静态 DNAT 和两种 Direct 组合，`multipleExternalEntries` 均为空。Full 不等于六项均获授权。
+
 ## P5 静态 IPv4 范围
 
 0.7.0 沿用 v1-d2 和 Controller `b1866cc` 的[同号示例](../../external-nat-controller/contracts/gateway/v1/examples/static-tcp-udp.json)。IPv4 Static DNAT 的 TCP 和 UDP 是两项独立组合，`multipleExternalEntries` 均为空。只从已启用且已通过设备验证的组合生成 profiles。[0.7.0 最终实验包](m4a1-device.md)按授权分别公布 TCP、UDP 或两者。无授权或未登记 Anchor 时列表为空。候选包保持 `Unsupported`，Controller 不得向候选包联写。

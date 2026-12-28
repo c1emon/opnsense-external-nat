@@ -2,7 +2,7 @@
 
 namespace Clemon\ExternalNat;
 
-/** Single static DNAT candidate. Comparison never establishes ownership on its own. */
+/** Single static or direct candidate. Comparison never establishes ownership on its own. */
 final class PfObservation
 {
     private const RDR = 'rdr-anchor "external-nat" all';
@@ -68,13 +68,14 @@ final class PfObservation
         string $target,
         int $targetPort,
         string $tag,
-        string $protocol = 'TCP'
+        string $protocol = 'TCP',
+        bool $direct = false
     ): array {
         $sets = self::sample($read);
         if ($sets === null) {
             return self::report('Unknown', [], false, false, 'Unknown');
         }
-        return self::compare($sets, $device, $address, $port, $target, $targetPort, $tag, $protocol);
+        return self::compare($sets, $device, $address, $port, $target, $targetPort, $tag, $protocol, $direct);
     }
 
     public static function compare(
@@ -85,7 +86,8 @@ final class PfObservation
         string $target,
         int $targetPort,
         string $tag,
-        string $protocol
+        string $protocol,
+        bool $direct = false
     ): array {
         $family = IpAddress::family($address);
         if ($family === null || IpAddress::family($target) !== $family) {
@@ -93,9 +95,13 @@ final class PfObservation
         }
         $address = IpAddress::canonical($address);
         $target = IpAddress::canonical($target);
+        if ($direct && ($family !== 'IPv6' || IpAddress::category($target) !== 'GlobalUnicast'
+            || $address !== $target || $port !== $targetPort || !preg_match('/^enat_fw_[a-f0-9]{16}$/D', $tag))) {
+            return self::report('Unknown', [], false, false, 'Unknown');
+        }
         $hooks = $sets['hooks'];
         $nat = $hooks ? array_diff($sets['nat'], [self::RDR]) : $sets['nat'];
-        $conflict = DnatConflict::inspect($nat, $device, $address, $port, $protocol);
+        $conflict = DnatConflict::inspect($nat, $device, $address, $port, $protocol, $direct);
         if (!$hooks && $conflict !== 'AdminConflict') {
             $conflict = 'Unknown';
         }
@@ -116,7 +122,8 @@ final class PfObservation
                 }
                 $rules[] = $rule;
                 $rdr = $kind === 'Rdr';
-                if ($rdr ? $rule['tag'] !== $tag : ($rule['tagged'] !== $tag || $rule['label'] !== $tag)) {
+                if ($rdr ? ($direct || $rule['tag'] !== $tag)
+                    : ($rule['tagged'] !== ($direct ? null : $tag) || $rule['label'] !== $tag)) {
                     $owned = false;
                 }
                 if (
@@ -134,7 +141,7 @@ final class PfObservation
         $result = match (true) {
             !$complete => 'Unknown',
             !$owned || $different => 'Different',
-            count($rules) !== 2 => 'Missing',
+            count($rules) !== ($direct ? 1 : 2) => 'Missing',
             default => 'Match',
         };
         return self::report($result, $rules, $complete, $owned, $conflict, $hooks);
@@ -200,9 +207,9 @@ final class PfObservation
         $pattern = $rdr
             ? 'rdr' . $common . ' tag (?<tag>[\w.-]+) -> (?<target>[0-9a-fA-F:.]+) port (?<targetPort>\d+)'
             : 'pass in(?<quick> quick)?' . $common
-                . '(?<flags> flags S/SA)? keep state label "(?<label>[\w.-]+)" tagged (?<tagged>[\w.-]+)';
+                . '(?<flags> flags S/SA)? keep state(?: label "(?<label>[\w.-]+)")?(?: tagged (?<tagged>[\w.-]+))?';
         if (!preg_match('~^' . $pattern . '$~D', $line, $m)
-            || (!$rdr && ($m['protocol'] === 'tcp') !== ($m['flags'] !== ''))) {
+            || (!$rdr && ($m['protocol'] === 'tcp') !== (($m['flags'] ?? '') !== ''))) {
             return null;
         }
         $family = $m['family'] === 'inet6' ? 'IPv6' : 'IPv4';

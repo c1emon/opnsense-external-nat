@@ -20,7 +20,7 @@ final class MappingView
             if ($result === 'Different' || ($result === 'Missing' && $report['runtime']['rules'])) {
                 $result = 'Mismatch';
             } elseif ($result === 'Match') {
-                $addressAvailable = OperationFacts::available($facts, $row['entry']['externalAddress']);
+                $addressAvailable = OperationFacts::entryAvailable($facts, $row['entry']);
                 if ($localTarget || $report['conflict'] === 'AdminConflict') {
                     $result = 'Mismatch';
                 } elseif ($addressAvailable === null || $local === null || $report['conflict'] === 'Unknown') {

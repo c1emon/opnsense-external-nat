@@ -173,7 +173,7 @@ final class MappingMaintenance
             if ($report['conflict'] === 'Unknown' || ($report['runtime']['rules']
                 && (!isset($pf['live'][$key]) || $row['phase'] !== 'Active' || $row['result'] !== 'Succeeded'
                     || $row['device'] !== $facts['device'] || $report['conflict'] !== 'Clear'
-                    || !OperationFacts::available($facts, $row['entry']['externalAddress'])
+                    || !OperationFacts::entryAvailable($facts, $row['entry'])
                     || in_array($row['entry']['targetAddress'], $local, true)
                     || StaticPolicy::denial((object)$row['entry'], $run->state)))) {
                 throw new \DomainException('Unresolved runtime');
