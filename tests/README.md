@@ -16,6 +16,10 @@ docker run --rm --pull=never --network none --read-only --tmpfs /tmp:rw,nosuid,n
 
 [v7 历史声明](local/record-v7.php)模拟当前支持集不再接纳 UDP、原授权配置仍可解析的情形。重读后核对旧标签，单独撤销 UDP，保留同端口 TCP，并拒绝重新创建 UDP。[模式校验](local/profile.php)分别检查静态 DNAT 异址和 Direct 同址同端口。Dynamic 仍不支持写入。
 
+## M4A.5f 跨仓回归
+
+在同级 Controller 仓按[联合复验步骤](../../external-nat-controller/docs/m4a5.md#5f-跨仓本地复验)运行。[标准输入输出桥接](support/dual-wire.php)仅接受测试预设的事件，将模拟时间、接口地址和额度变化交给插件处理。HTTP 客户端无法指定测试事件。每个测试使用独立禁网容器，结束时检查声明和模拟 PF 均已清空。
+
 ## M4A.5c 和 5d 本地范围
 
 5c 的 66 次运行覆盖[接口采样](local/dynamic-discovery.php)、[连续稳定与反证失效](local/dynamic-poll.php)和[完整授权](local/dynamic-policy.php)。5d 增至 70 次运行，使用[模拟构建](support/sharing.php)、临时 SQLite 和模拟 PF。候选构建仍拒绝 Dynamic 开放。

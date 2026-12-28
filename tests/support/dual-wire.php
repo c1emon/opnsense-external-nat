@@ -7,6 +7,7 @@ if (PHP_SAPI !== 'cli' || is_dir('/usr/local/opnsense') || getenv('ENAT_DISPOSAB
     exit(2);
 }
 $multiple = ($argv[1] ?? '') === 'multiple';
+$dynamic = in_array($argv[1] ?? '', ['dynamic4', 'dynamic6'], true);
 require __DIR__ . '/sharing.php';
 
 InterfaceFacts::$addresses = ['10.40.0.2'];
@@ -23,7 +24,25 @@ if (($argv[1] ?? '') === 'firewall') {
     $rules[] = ['name' => 'direct6', 'families' => ['IPv6'], 'modes' => ['Firewall'], 'addressTypes' => ['Direct'],
         'addressCategories' => ['GlobalUnicast'], 'externalCIDRs' => $vip, 'targetCIDRs' => $vip] + $ports + rule();
 }
-if ($multiple) {
+if ($dynamic) {
+    $six = $argv[1] === 'dynamic6';
+    InterfaceFacts::$addresses = $six ? [] : ['10.40.0.2'];
+    InterfaceFacts::$addresses6 = [];
+    $rule = ['addressTypes' => ['Dynamic'], 'protocols' => ['TCP']] + $ports + ($six
+        ? ['families' => ['IPv6'], 'addressCategories' => ['GlobalUnicast'],
+            'externalCIDRs' => ['2600:1234::/64'], 'targetCIDRs' => ['fd92::40/128']]
+        : ['targetCIDRs' => ['10.92.0.40/32']]) + rule();
+    $profiles = array_values(array_filter(VerifiedBuild::PROFILES, static fn($p) =>
+        $p['addressType'] === 'Dynamic' && $p['family'] === 'IPv6' && $p['protocol'] === 'TCP'));
+    verify(!$six || count($profiles) === 1);
+    configure($store, $service, ['maxMappings' => 1, 'maxEndpoints' => 1, 'rules' => [$rule],
+        'sharing' => $six ? $profiles : []]);
+    if (!$six) {
+        // IPv4 starts with trusted discovery before admission. IPv6 starts empty.
+        $service->inspectCycle();
+        InterfaceFacts::$monotonic += 60000;
+    }
+} elseif ($multiple) {
     InterfaceFacts::$addresses[] = '10.40.0.3';
     $rule = ['externalPorts' => ['56301-56302'], 'targetPorts' => ['56301'], 'targetCIDRs' => ['10.92.0.40/32']] + rule();
     configure($store, $service, ['maxMappings' => 3, 'maxEndpoints' => 2, 'rules' => [$rule],
@@ -46,7 +65,13 @@ function query(StateStore $store, string $action, string $raw): array
         return $header + ['permissions' => ['Read', 'Write']] + $capabilities;
     }
     if ($action === 'interfaces') {
-        $snapshot = InterfaceQuery::discover($store->mappings(), InterfaceFacts::current(...));
+        $snapshot = $store->locked(static function () use ($store) {
+            $state = $store->mappings();
+            $data = InterfaceQuery::discover($state, static fn() =>
+                $store->stability->observe($state, InterfaceFacts::current(...)));
+            $store->hint->sample($state['revision'], 'interfaces', InterfaceQuery::sample($data['interfaces']));
+            return $data;
+        });
         return ['apiVersion' => 'v1'] + InterfaceQuery::response(
             json_encode($snapshot, JSON_THROW_ON_ERROR), InterfaceQuery::queries($raw)
         );
@@ -63,10 +88,41 @@ function reply(array $body): void
     verify(fwrite(STDOUT, $line) === strlen($line) && fflush(STDOUT));
 }
 
+$lastEvent = null;
 while (($line = fgets(STDIN)) !== false) {
     [$action, $raw, $fixture] = json_decode($line, true, 4, JSON_THROW_ON_ERROR) + [2 => null];
     // Only the direct stdio regression supplies a third field. HTTP never controls the fixture.
-    if ($fixture !== null) {
+    if ($dynamic && $fixture !== null) {
+        // Each named worker event runs once, independently of management retries.
+        if ($fixture !== $lastEvent) {
+            $lastEvent = $fixture;
+            if ($six) {
+                $a = '2600:1234::2';
+                $b = '2600:1234::3';
+                [$elapsed, InterfaceFacts::$addresses6] = match ($fixture) {
+                    'first' => [1000, [$a]], 'stable' => [60000, [$a]],
+                    'second' => [1000, [$a, $b]], 'limited' => [60000, [$a, $b]],
+                    'expand' => [1000, [$a, $b]], 'exit' => [1000, [$b]],
+                    'return', 'narrow' => [1000, [$a, $b]], 'reopen' => [60000, [$a, $b]],
+                };
+                if ($fixture === 'expand') {
+                    configure($store, $service, ['maxEndpoints' => 2]);
+                } elseif ($fixture === 'narrow') {
+                    // Both addresses remain present, only B retains local eligibility.
+                    configure($store, $service, ['rules' => [['externalCIDRs' => ["$b/128"]] + $rule]]);
+                }
+            } else {
+                $a = '10.40.0.2';
+                [$elapsed, InterfaceFacts::$addresses] = match ($fixture) {
+                    'ambiguous' => [1000, [$a, '10.40.0.3']],
+                    'unique', 'return' => [1000, [$a]], 'early' => [59999, [$a]],
+                    'reopen' => [1, [$a]], 'exit' => [1000, []], 'late' => [60000, [$a]],
+                };
+            }
+            InterfaceFacts::$monotonic += $elapsed;
+            $service->inspectCycle();
+        }
+    } elseif ($fixture !== null) {
         verify(in_array($fixture, ['no4', 'unknown6', 'up', 'failAfterReply', 'direct6'], true));
         InterfaceFacts::$addresses = $fixture === 'no4' ? [] : ['10.40.0.2'];
         InterfaceFacts::$addresses6 = in_array($fixture, ['unknown6', 'direct6'], true) ? null : ['fd40::2'];
