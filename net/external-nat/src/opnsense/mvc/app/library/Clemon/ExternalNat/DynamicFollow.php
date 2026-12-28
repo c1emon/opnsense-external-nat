@@ -84,19 +84,30 @@ final class DynamicFollow
     public static function restrict(array &$state, ?array $facts, array $local, ?string $device, bool $sampled): void
     {
         $records = &$state['records'];
+        $children = [];
+        foreach ($records as $id => $row) {
+            if (isset($row['parent'])) {
+                $children[$row['parent']][] = $id;
+            }
+        }
         foreach ($records as $key => $owner) {
             if (!DynamicRows::parent($owner)) {
                 continue;
             }
             $entry = $owner['entry'];
             $selected = self::select($state, $owner, $facts, $local, $sampled);
-            $grants = DynamicPolicy::grants($state, $entry);
+            if (in_array($owner['phase'], ['Deleting', 'Stopped'], true)) {
+                $records[$key] = $owner;
+                continue;
+            }
+            // A known selection already applied the address policy. When the
+            // family is unreadable, a known revocation still requires withdrawal.
+            $grants = $selected === null && empty($state['policyUnreadable'])
+                ? DynamicPolicy::grants($state, $entry) : null;
             // A confirmed reboot or device reassignment invalidates the old
             // rules even when this family's address set is unreadable.
-            foreach (DynamicRows::children($records, $key) as $id => $child) {
-                if (in_array($owner['phase'], ['Deleting', 'Stopped'], true)) {
-                    continue;
-                }
+            foreach ($children[$key] ?? [] as $id) {
+                $child = $records[$id];
                 $ip = $child['entry']['externalAddress'];
                 $changed = ($device !== null && $device !== $child['device'])
                     || self::bindingChanged($child, $facts);
@@ -105,7 +116,7 @@ final class DynamicFollow
                     $owner['reason'] = 'BindingChanged';
                 }
                 if ($changed || ($selected !== null && !isset($selected[$ip]))
-                    || (empty($state['policyUnreadable']) && !DynamicPolicy::allows($grants, $entry, $ip))) {
+                    || ($grants !== null && !DynamicPolicy::allows($grants, $entry, $ip))) {
                     $records[$id]['withdraw'] = $records[$id]['exiting'] = true;
                 }
             }

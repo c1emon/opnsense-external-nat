@@ -103,10 +103,18 @@ final class StaticSharing
     /** Evaluate all owners together, including inactive or unresolved declarations. */
     public function blocked(array $records): array
     {
-        $logical = array_filter($records, static fn($row) => !isset($row['parent']));
-        $actual = array_filter($records, static fn($row) => !DynamicRows::parent($row)
-            && (!isset($row['parent']) || MappingAttempts::countsEndpoint($row['phase'], $row)));
-        // Static-only batches have identical reservation sets in both views.
+        // Static and Direct owners reserve the same keys in both views.
+        $logical = $actual = $records;
+        foreach ($records as $id => $row) {
+            if (isset($row['parent'])) {
+                unset($logical[$id]);
+                if (!MappingAttempts::countsEndpoint($row['phase'], $row)) {
+                    unset($actual[$id]);
+                }
+            } elseif (DynamicRows::parent($row)) {
+                unset($actual[$id]);
+            }
+        }
         $blocked = $this->conflicts($logical);
         return $logical === $actual ? $blocked : $blocked + $this->conflicts($actual);
     }

@@ -101,6 +101,12 @@ $poll(60000);
 verify(count(StaticAnchor::$live) === 2);
 // Even a new session cannot turn an unreadable address family into proven loss.
 $prior = $endpoints();
+// A missing family cannot hide an independent per-address policy revocation.
+$narrowed = $store->mappings();
+$narrowed['rules'][0]['externalCIDRs'] = ["$a/128"];
+DynamicFollow::restrict($narrowed, null, [], 'vtnet2', false);
+verify(!$narrowed['records']['@multi/' . $a]['withdraw']
+    && $narrowed['records']['@multi/' . $b]['exiting']);
 InterfaceFacts::$addresses6 = null;
 verify($service->execute('inspect', (object)[])['failure']);
 verify(count(StaticAnchor::$live) === 2);

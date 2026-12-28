@@ -58,7 +58,7 @@ final class RuntimeHint
 
     public function sample(string $revision, string $part, ?array $data, bool $outage = false): ?string
     {
-        $hint = $this->get();
+        $before = $hint = $this->get();
         $digest = $data === null ? null : hash('sha256', json_encode($data, JSON_THROW_ON_ERROR));
         if (($hint['revision'] ?? null) !== $revision || ($hint[$part] ?? null) !== $digest || !$digest) {
             $hint['token'] = null;
@@ -72,7 +72,7 @@ final class RuntimeHint
             $hint['revision'] = $revision;
             $hint['token'] ??= bin2hex(random_bytes(16));
         }
-        if ($hint !== $this->get()) {
+        if ($hint !== $before) {
             $this->set($hint);
         }
         return $hint['token'];

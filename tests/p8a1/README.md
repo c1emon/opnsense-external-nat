@@ -35,3 +35,9 @@ p8_sample run.sh trace 10 2 mixed | jq '.operations.inspect'
 [P8A.4](../../docs/p8a4.md) 单项修复对照可在上面函数的 docker run 参数中增加 `-e P8A1_REPAIR=1`，执行 `p8_sample run.sh trace 50 8 static | jq '.operations.repair'`。仅在巡检后、删除前移除最后一对模拟规则并计量 rebind。普通矩阵不设置该变量。
 
 [本地基线](../../docs/p8a1.md) · [隔离设备测量](device.md) · [调用链](../../docs/p8a1-paths.md)
+
+[P8A.5](../../docs/p8a5.md) 增加 RuntimeHint::get 和 RuntimeHint::set 探针。下列命令按操作查看提示读写及设备读取次数。可将相同的 probes.php 放入 11848af 的临时测试副本对照。计数指方法调用，不能代替系统调用或写盘次数。
+
+```sh
+p8_sample run.sh trace 10 2 dynamic | jq '.operations | {observe,inspect} | map_values(.stages | with_entries(select(.key | test("RuntimeHint::|StaticAnchor::read|InterfaceFacts::current|Reconciliation::rebind"))) | map_values(.calls))'
+```

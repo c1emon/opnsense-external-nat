@@ -15,7 +15,10 @@ final class Reconciliation
         }
         $risks = $run->risks();
         if (!$risks) {
-            $run->store->hint->set(['ready' => true] + $run->store->hint->get());
+            $hint = $run->store->hint->get();
+            if (($hint['ready'] ?? null) !== true) {
+                $run->store->hint->set(['ready' => true] + $hint);
+            }
         }
         return compact('risks');
     }

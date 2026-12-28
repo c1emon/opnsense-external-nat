@@ -72,6 +72,7 @@ const COMMON_PROBES = [
     'MappingRecovery' => ['handoff'],
     'IncidentRecorder' => ['inspectAndContain', 'verifyLoaded'],
     'RuntimeObservation' => ['report'],
+    'RuntimeHint' => ['get', 'set'],
     'OperationFacts' => ['sampleInterface', 'interfaceFacts'],
     'Reconciliation' => ['inspect', 'rebind'],
     'StaticAnchorRules' => ['reconcile'],
