@@ -8,7 +8,9 @@ function lab45ExpectedBuild(array $args): array
         [] => ['pluginVersion' => '0.6.6', 'compatibility' => 'Full'],
         ['--candidate=0.6.7'] => ['pluginVersion' => '0.6.7', 'compatibility' => 'Unsupported'],
         ['--full=0.6.7'] => ['pluginVersion' => '0.6.7', 'compatibility' => 'Full'],
-        default => throw new \InvalidArgumentException('Usage: php tests/p4/lab45.php [--candidate=0.6.7 | --full=0.6.7]'),
+        ['--candidate=0.7.0'] => ['pluginVersion' => '0.7.0', 'compatibility' => 'Unsupported'],
+        ['--full=0.7.0'] => ['pluginVersion' => '0.7.0', 'compatibility' => 'Full'],
+        default => throw new \InvalidArgumentException('Usage: php tests/p4/lab45.php [--candidate=0.6.7 | --full=0.6.7 | --candidate=0.7.0 | --full=0.7.0]'),
     };
 }
 

@@ -14,4 +14,4 @@ $makefile = file_get_contents(__DIR__ . '/../../net/external-nat/Makefile');
 verify(preg_match('/^PLUGIN_VERSION=\s*(\S+)$/m', $makefile, $match) === 1);
 verify($match[1] === '0.7.0');
 verify(Snapshot::capabilities(['pluginVersion' => $match[1], 'platformVersion' => '26.7',
-    'authorized' => true, 'protocols' => ['TCP', 'UDP'], 'registerAnchors' => true, 'verifiedBuild' => true])['compatibility'] === 'Unsupported');
+    'authorized' => true, 'protocols' => ['TCP', 'UDP'], 'registerAnchors' => true, 'verifiedBuild' => true])['compatibility'] === 'Full');

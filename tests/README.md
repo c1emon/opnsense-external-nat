@@ -16,7 +16,7 @@ docker run --rm --network none --read-only --tmpfs /tmp:rw,nosuid,nodev \
 
 ## M4A.1 本地范围
 
-[同号回归](local/udp-loop.php)使用共用 56301 样例验证 TCP 单独授权、双协议共存、同协议竞争、丢弃删除回包后重读 SQLite、反向撤销和验空。[策略测试](local/udp-policy.php)覆盖管理员规则与本地授权。[观察测试](local/udp-observation.php)覆盖异协议偏差、失效后的核清和旧事件兼容。模拟器假定 UDP 过滤规则不含 TCP flags。实际文本与新流收发仍须在隔离来宾验证。
+[同号回归](local/udp-loop.php)使用共用 56301 样例验证 TCP 单独授权、双协议共存、同协议竞争、丢弃删除回包后重读 SQLite、反向撤销和验空。[策略测试](local/udp-policy.php)覆盖管理员规则与本地授权。[观察测试](local/udp-observation.php)覆盖异协议偏差、失效后的核清和旧事件兼容。[M4A.1 来宾复验](../docs/m4a1-device.md)将实际 PF 文本、新流收发与本地模拟结果分开记录。
 
 ## 历史版本
 

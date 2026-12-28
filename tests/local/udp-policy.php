@@ -21,9 +21,16 @@ $cap = ['platformVersion' => '26.7', 'pluginVersion' => '0.7.0', 'registerAnchor
     'verifiedBuild' => true, 'authorized' => true];
 foreach ([['TCP'], ['UDP'], ['UDP', 'TCP']] as $protocols) {
     $result = Snapshot::capabilities($cap + ['protocols' => $protocols]);
-    verify($result['compatibility'] === 'Unsupported');
-    verify(array_column($result['profiles'], 'protocol') === (in_array('TCP', $protocols, true) ? ['TCP'] : []));
+    verify($result['compatibility'] === 'Full');
+    verify(array_column($result['profiles'], 'protocol') === array_values(array_intersect(['TCP', 'UDP'], $protocols)));
 }
+$cap['protocols'] = ['TCP', 'UDP'];
+foreach ([['verifiedBuild' => false], ['platformVersion' => '26.7.1'], ['pluginVersion' => '0.6.7'],
+    ['pluginVersion' => '0.7.1']] as $change) {
+    $result = Snapshot::capabilities($change + $cap);
+    verify($result['compatibility'] === 'Unsupported' && !$result['profiles']);
+}
+verify(!Snapshot::capabilities(['registerAnchors' => false] + $cap)['profiles']);
 
 // A TCP port grant and a UDP grant on another port must never combine.
 foreach ([[rule()], [rule(), ['externalPorts' => ['8445']] + $onlyUdp]] as $rules) {

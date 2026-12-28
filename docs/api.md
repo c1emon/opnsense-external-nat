@@ -2,9 +2,9 @@
 
 **目标修订 v1-d2 · Controller `57be50b`**　同级仓库的 [Gateway API](../../external-nat-controller/docs/gateway-api.md) 和[共用 JSON 样例](../../external-nat-controller/contracts/gateway/v1/examples/README.md)是唯一协议来源。双方联验和发布记录同一提交。线上仍用 `apiVersion: "v1"`，修订号不参与版本协商或网关 revision。本文说明 OPNsense 绑定及分阶段支持范围。不接受旧草案请求。
 
-## P5 候选范围
+## P5 静态 IPv4 范围
 
-0.7.0 候选沿用 v1-d2 和 Controller `b1866cc` 的[同号示例](../../external-nat-controller/contracts/gateway/v1/examples/static-tcp-udp.json)。IPv4 Static DNAT 的 TCP 和 UDP 是两项独立组合，`multipleExternalEntries` 均为空。只从已启用且已通过设备验证的组合生成 profiles。当前候选保持 `Unsupported`，尚未公布 UDP。Controller 不得向此候选联写。
+0.7.0 沿用 v1-d2 和 Controller `b1866cc` 的[同号示例](../../external-nat-controller/contracts/gateway/v1/examples/static-tcp-udp.json)。IPv4 Static DNAT 的 TCP 和 UDP 是两项独立组合，`multipleExternalEntries` 均为空。只从已启用且已通过设备验证的组合生成 profiles。[0.7.0 最终实验包](m4a1-device.md)按授权分别公布 TCP、UDP 或两者。无授权或未登记 Anchor 时列表为空。候选包保持 `Unsupported`，Controller 不得向候选包联写。
 
 每项申请在同一条授权中匹配协议和其余条件。两个协议共用端口时分别占用逻辑和实际额度。PF 回读按实测协议匹配 rdr、过滤规则和标签。单边协议偏差停止受影响声明，按实测协议记录风险。若关联标签下证实另一协议的完整开放，登记 IsolationViolation。历史事件缺少协议时，解除前保守核对两种协议的残留。
 
@@ -93,7 +93,7 @@ P3 仍报告 protection.complete=false。已证实的严重违规按共同契约
 
 ## P4 兼容资格
 
-[0.6.7 最终实验包](p4-validation.md#p46-隔离复验)的 Full 资格限定为核心产品 `opnsense` 26.7 和 `os-external-nat` 0.6.7，均为 amd64。同版本候选包保留 Unsupported。产品、版本或架构不匹配时为 Unsupported。版本来源无法核实时读取失败，客户端不得沿用旧资格。仅当已登记 Anchor 且有启用的本地授权规则时列出静态组合。Ready 要求启动核清就绪、当前版本的完整运行提示有效且无已知网关阻塞。未取得有效提示时先按 Unknown 处理，已知故障或禁开时 Degraded。变更后可通过 observe 或独立巡检重新核实。轻量 status 本身不采集 PF。
+[0.7.0 最终实验包](m4a1-device.md)的 Full 资格限定为核心产品 `opnsense` 26.7 和 `os-external-nat` 0.7.0，均为 amd64。产品、版本或架构不匹配时为 Unsupported，当前实现返回空 profiles。代码读取产品元数据，不能代替安装前的包摘要核对。版本来源无法核实时读取失败，客户端不得沿用旧资格。仅当已登记 Anchor 且有启用的本地授权规则时列出静态组合。Ready 要求启动核清就绪、当前版本的完整运行提示有效且无已知网关阻塞。未取得有效提示时先按 Unknown 处理，已知故障或禁开时 Degraded。变更后可通过 observe 或独立巡检重新核实。轻量 status 本身不采集 PF。
 
 Full 描述共同协议的可用范围，profiles 只列已实测且当前启用的精确组合。P4 仅考虑 IPv4、TCP、DNAT、Static、单入口。兼容结论按插件构建及已验证平台版本确定。运行时单项等待、紧急开关或事件由健康、保护和风险表达，不切换兼容等级。status 在已完成启动核清、保护可信且无网关级阻塞或已知共享故障时才报 Ready。确认故障或禁开报 Degraded，无法判断报 Unknown。P3 原生回退限制仍由设备强制，报告 Degraded，按实列未决风险，不伪造严重事件或开关。
 

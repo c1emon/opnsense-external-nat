@@ -1,8 +1,8 @@
 # External NAT for OPNsense
 
-**当前进度**　P5 的 0.7.0 候选已完成静态 IPv4 TCP/UDP 同址同号的[本地回归](tests/README.md)。保留 SQLite v7 和原 TCP 标签。当前构建报告 `Unsupported`，不公布 UDP 能力，尚未进行设备验证。
+**当前进度**　P5 的 [0.7.0 最终实验包](docs/m4a1-device.md)在 OPNsense 26.7 CE amd64 隔离来宾报告 `Full`，按本地授权公布静态 IPv4 单入口 DNAT 的 TCP、UDP 组合。保留 SQLite v7 和原 TCP 标签。[同端口回归](tests/README.md)覆盖两种协议独立授权、计数与撤销。
 
-**已验证构建**　[0.6.7 最终实验包](docs/p4-validation.md#p46-隔离复验)在 OPNsense 26.7 CE amd64 隔离来宾通过静态组合验证，报告 Gateway API v1-d2 的 `Full`。同版本候选包仍报告 `Unsupported`，请按验证记录中的包摘要区分。[M2 静态 IPv4 隔离联验](tests/m2/README.md)已通过。[M3 单网关恢复与同址交接](docs/m3-device.md)通过 IPv4 TCP 隔离联测。未做物理设备验收，不用于生产。
+**历史构建**　[0.6.7 最终实验包](docs/p4-validation.md#p46-隔离复验)在 OPNsense 26.7 CE amd64 隔离来宾通过静态组合验证，报告 Gateway API v1-d2 的 `Full`。同版本候选包仍报告 `Unsupported`，请按验证记录中的包摘要区分。[M2 静态 IPv4 隔离联验](tests/m2/README.md)已通过。[M3 单网关恢复与同址交接](docs/m3-device.md)通过 IPv4 TCP 隔离联测。未做物理设备验收，不用于生产。
 
 **使用边界**　Controller 仅使用 Read 和 Write。管理员通过本地命令或独立 Maintenance 权限执行紧急停用、解除、逐项孤儿清理及不可逆退役。解除网关限制不重开已停止映射。见[保护需求](docs/requirements.md#p4-本地安全保护)、[执行顺序](docs/design.md#p4-保护与恢复)、[接口和权限](docs/api.md#p4-受管操作)、[隔离复验](tests/p4/README.md)及[路线图](ROADMAP.md)。
 

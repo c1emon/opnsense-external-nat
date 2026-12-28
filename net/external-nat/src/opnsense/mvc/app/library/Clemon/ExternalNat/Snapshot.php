@@ -6,9 +6,9 @@ use OPNsense\Core\Backend;
 
 final class Snapshot
 {
-    // 0.7.0 is an unqualified candidate. A new build must earn Full independently.
-    private const FULL_VERSION = null;
-    private const VERIFIED_PROTOCOLS = ['TCP'];
+    // Requalify the platform, plugin and protocols together before widening this gate.
+    private const FULL_VERSION = '0.7.0';
+    private const VERIFIED_PROTOCOLS = ['TCP', 'UDP'];
 
     public static function local(StateStore $store, bool $console = false): array
     {
@@ -62,11 +62,12 @@ final class Snapshot
 
     public static function capabilities(array $data): array
     {
+        $full = ($data['verifiedBuild'] ?? false) === true && $data['platformVersion'] === '26.7'
+            && $data['pluginVersion'] === self::FULL_VERSION;
         return [
             'pluginVersion' => $data['pluginVersion'], 'platformVersion' => $data['platformVersion'],
-            'compatibility' => ($data['verifiedBuild'] ?? false) === true && $data['platformVersion'] === '26.7'
-                && self::FULL_VERSION !== null && $data['pluginVersion'] === self::FULL_VERSION ? 'Full' : 'Unsupported',
-            'profiles' => !$data['authorized'] || !$data['registerAnchors'] ? []
+            'compatibility' => $full ? 'Full' : 'Unsupported',
+            'profiles' => !$full || !$data['authorized'] || !$data['registerAnchors'] ? []
                 : StaticProfile::profiles($data['protocols'], self::VERIFIED_PROTOCOLS),
         ];
     }
