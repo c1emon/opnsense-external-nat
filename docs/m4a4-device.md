@@ -21,7 +21,7 @@ OPNsense 26.7 CE Nano amd64，KVM 一次性来宾。压缩镜像 SHA-256 为 `28
 
 沿用 [3g 介质和网卡](m4a3-device.md)及 [WAN 配置](../tests/m4a2/wan.php)。vtnet1 另加 10.40.0.3/32。两棵独立构建树各执行 make check、make package。首次安装候选并核对 pkg check -s、建库、挂载、空 Anchor。空库切换到实验包。按 [VNET 后端](../tests/m4a3/backend.sh) 的监听和收据约定启动，版本检查须对应 0.10.0。禁止在已有业务的网关上使用。
 
-设置 `ENAT_DISPOSABLE_LAB=1` 和指向样例目录的 `ENAT_EXAMPLES`，从构建树逐项执行 `php tests/m4a4/device.php <步骤>`。仅固定盘在本机调用安装后的 MappingService。每次执行后从来宾外核对专用 Anchor、WAN 回显和 VNET 实收，再进入下一步。[入口](../tests/m4a4/device.php)同时校验声明、回执、版本、用量和运行时。目标均为 10.92.0.40 的 56301。A、B 为 .2 上的 TCP 56301、56302，C、D 为 .3 同两端口，E 为 .2 的 TCP 56303，U 为 .2 的 UDP 56301。
+设置 `ENAT_DISPOSABLE_LAB=1` 和指向样例目录的 `ENAT_EXAMPLES`，从构建树逐项执行 `php tests/m4a4/device.php <步骤>`。仅固定盘在本机调用安装后的 MappingService 写映射。每次执行后从来宾外核对专用 Anchor、WAN 回显和 VNET 实收，再进入下一步。[入口](../tests/m4a4/device.php)同时校验声明、回执、版本、用量和运行时。目标均为 10.92.0.40 的 56301。A、B 为 .2 上的 TCP 56301、56302，C、D 为 .3 同两端口，E 为 .2 的 TCP 56303，U 为 .2 的 UDP 56301。
 
 | 顺序 | 观察结果 |
 | --- | --- |
@@ -33,3 +33,11 @@ OPNsense 26.7 CE Nano amd64，KVM 一次性来宾。压缩镜像 SHA-256 为 `28
 | recover、remove、clear | 换回相同摘要的实验包，切换前后仍为 revision 51、仅 U 在 PF。巡检后 A、B、U 版本和原成功时间均不变。三项删除回执均核清撤销。原生 PF 空，emptyVerified 为真，anchorRisk 为假，授权与额度清零。 |
 
 单次来宾内测量从 dispatch 开始。双地址、双端口到回执分别为 898、792 ms。五项混批 1249 ms。撤 C 到回执 128 ms，含后续重算 591 ms。仅用于复查本轮行为，未包含 HTTP 或 WAN 时延，不作为定额。
+
+## 4i 正式 LB
+
+固定盘清至 revision 55 后正常关机。全新盘复核并安装 4h 同一份实验包。挂载时 revision 1，执行 `php tests/m4a4/device.php lb` 后为 2。仅允许 IPv4 TCP Static DNAT Combined，外部两地址的 56301、56302 到 10.92.0.40 的 56301，额度 3/2。按 [M2](../tests/m2/README.md) 在来宾内签发专用 CA 和含 DNS SAN 的 WebGUI 证书。实际 API 身份仅 Read、Write。管理访问和 WAN 分离，控制面独占写入。
+
+[4i 联测](../../external-nat-controller/docs/m4a4-lab.md#4i-正式-lb)通过。两条开放、一条已接纳等待、一条拒绝。缩减后等待项取得端点，保留项版本与成功时间不变。Claim 失效后在 revision 18 核实全部旧声明撤净，换号后重建。再缩至单项，最终 revision 30、用量 0/0，原生 Anchor 空且无风险。
+
+撤销临时 API 用户并回读确认。清空授权和额度后为 revision 31，确认退役后为 32，retiring 为真。记录、事件、孤儿和专用规则均为零。两盘均正常关机并清理，未保留包体、凭据或磁盘。

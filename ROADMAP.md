@@ -118,7 +118,7 @@ M4A.2a 至 2e 已在本地核对[双栈静态入口](docs/design.md#p5-双栈静
 
 [M4A.4 静态多入口](docs/m4a4.md)沿用 v1-d2。Controller 展开范围和列表，核对 Service UID 与保留责任。插件 4d 实现本地共享配置、资格交集、使用中禁降和 SQLite v7、v8 到 v9 的事务升级。4e 对同一目标的整组入口仲裁，再分配逻辑和实际额度，按入口回读、恢复和撤销。0.10.0 候选版保持 `Unsupported` 和空 `profiles`。
 
-4g 对照 Controller 逐项状态和跨仓本地回归。4h 固定设备验证与 4i 正式 LB 联测均待授权，尚未执行。分别核实 Addresses、Ports 和 Combined，验证批内部分成功、单独撤销和最后一项清理。实验额度只用于触发边界，正式定额留 P8。
+4g 对照 Controller 逐项状态和跨仓本地回归。[4h 固定设备与 4i 正式 LB 联测](docs/m4a4-device.md)使用 0.10.0 实验包验证 IPv4 TCP 静态 DNAT 的 Addresses、Ports 和 Combined，覆盖批内部分成功、独立撤销和最后一项清理。实验额度只用于触发边界，正式定额留 P8。
 
 ## P6 动态地址自主跟随
 
