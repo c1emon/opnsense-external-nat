@@ -5,11 +5,12 @@ require __DIR__ . '/../support/lab45-build.php';
 
 function file_get_contents($path)
 {
-    return match ($path) {
-        '/usr/local/opnsense/version/core' => '{"product_id":"opnsense","product_arch":"amd64","product_version":"26.7"}',
-        '/usr/local/opnsense/version/external-nat' => '{"product_id":"os-external-nat","product_arch":"amd64","product_version":"0.6.7"}',
-        default => \file_get_contents($path),
-    };
+    global $products;
+    $key = basename($path);
+    if (dirname($path) === '/usr/local/opnsense/version' && isset($products[$key])) {
+        return json_encode($products[$key], JSON_THROW_ON_ERROR);
+    }
+    return \file_get_contents($path);
 }
 
 function syslog($level, $message): bool
@@ -21,6 +22,10 @@ function syslog($level, $message): bool
     return true;
 }
 
+$products = [
+    'core' => ['product_id' => 'opnsense', 'product_arch' => 'amd64', 'product_version' => '26.7'],
+    'external-nat' => ['product_id' => 'os-external-nat', 'product_arch' => 'amd64', 'product_version' => '0.6.7'],
+];
 $snapshot = Snapshot::local($store);
 // The current code cannot claim Full using historical product metadata.
 $candidate = Snapshot::capabilities($snapshot);
@@ -48,12 +53,21 @@ rejects(fn() => lab45ExpectedBuild(['--candidate=0.6.7', '--full=0.6.7']));
 foreach ([['platformVersion' => '26.7.1'], ['pluginVersion' => '0.6.6'], ['pluginVersion' => '0.6.8'], ['verifiedBuild' => false]] as $other) {
     verify(Snapshot::capabilities($other + $snapshot)['compatibility'] === 'Unsupported');
 }
-$preview = Snapshot::capabilities(['pluginVersion' => '0.9.0'] + $snapshot);
-verifyLab45Build($preview, lab45ExpectedBuild(['--full=0.9.0']));
-verify($preview['profiles'] === [
+$products['external-nat']['product_version'] = '0.9.0';
+$lab = Snapshot::capabilities(Snapshot::local($store));
+verifyLab45Build($lab, lab45ExpectedBuild(['--full=0.9.0']));
+verify($lab['profiles'] === [
     ['family' => 'IPv4', 'mode' => 'DNAT', 'protocol' => 'TCP', 'addressType' => 'Static', 'multipleExternalEntries' => []],
 ]);
-rejects(fn() => verifyLab45Build($preview, lab45ExpectedBuild(['--candidate=0.9.0'])));
+rejects(fn() => verifyLab45Build($lab, lab45ExpectedBuild(['--candidate=0.9.0'])));
+foreach (['core' => 'product_id', 'external-nat' => 'product_arch'] as $product => $field) {
+    $original = $products[$product][$field];
+    $products[$product][$field] = 'unexpected';
+    $wrongBuild = Snapshot::capabilities(Snapshot::local($store));
+    verify($wrongBuild['compatibility'] === 'Unsupported' && $wrongBuild['profiles'] === []);
+    $products[$product][$field] = $original;
+}
+$products['external-nat']['product_version'] = '0.6.7';
 verifyLab45Build(['pluginVersion' => '0.9.0'] + $candidate, lab45ExpectedBuild(['--candidate=0.9.0']));
 $current = ['pluginVersion' => '0.8.1'] + $qualified;
 $currentCandidate = ['pluginVersion' => '0.8.1'] + $candidate;
