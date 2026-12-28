@@ -238,7 +238,8 @@ final class StateStore
                     && MappingRecord::version($item['mappingVersion'] ?? null) && MappingRecord::version($item['endpointVersion'] ?? null)
                     && is_string($expected['device'] ?? null)
                     && IncidentEvidence::validEndpoint($expected['address'] ?? null, $expected['port'] ?? null)
-                    && IncidentEvidence::validEndpoint($expected['target'] ?? null, $expected['targetPort'] ?? null);
+                    && IncidentEvidence::validEndpoint($expected['target'] ?? null, $expected['targetPort'] ?? null)
+                    && IpAddress::family($expected['address']) === IpAddress::family($expected['target']);
                 if ((!$orphan && !$associated) || ($orphan && (!isset($actual['tag']) || ($item['pass']['tagged'] ?? null) !== $actual['tag']
                         || !array_key_exists('mappingId', $item)
                         || $item['mappingId'] !== null || ($item['mappingVersion'] ?? $item['endpointVersion'] ?? null) !== null))
@@ -248,9 +249,10 @@ final class StateStore
                     || (isset($item['pass']) && ($item['pass']['protocol'] ?? null) !== ($actual['protocol'] ?? null))
                     || !in_array($actual['kind'] ?? null, ['Rdr', 'Filter'], true)
                     || !IncidentEvidence::validEndpoint($actual['destination'] ?? null, $actual['destinationPort'] ?? null)
-                    || ($actual['kind'] === 'Rdr' && !IncidentEvidence::validEndpoint(
+                    || (isset($actual['family']) && $actual['family'] !== IpAddress::family($actual['destination']))
+                    || ($actual['kind'] === 'Rdr' && (!IncidentEvidence::validEndpoint(
                         $actual['translation']['address'] ?? null, $actual['translation']['port'] ?? null
-                    ))) {
+                    ) || IpAddress::family($actual['destination']) !== IpAddress::family($actual['translation']['address'])))) {
                     throw new RuntimeException('Invalid incident evidence');
                 }
                 if (!$orphan) {

@@ -1,7 +1,7 @@
 <?php
 namespace Clemon\ExternalNat;
 
-/** One exact IPv4 endpoint per declaration. All keys include the StateStore '@' prefix. */
+/** One exact static endpoint per declaration. All keys include the StateStore '@' prefix. */
 final class StaticAllocation
 {
     public static function usage(array $records): array

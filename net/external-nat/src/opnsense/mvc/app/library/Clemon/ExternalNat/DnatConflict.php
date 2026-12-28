@@ -2,12 +2,12 @@
 
 namespace Clemon\ExternalNat;
 
-/** Earlier translations for a single IPv4 endpoint with unrestricted sources. */
+/** Earlier translations for a single static endpoint with unrestricted sources. */
 final class DnatConflict
 {
     public static function forEntry(array $lines, string $device, array $entry): string
     {
-        if (!StaticProfile::supports($entry)) {
+        if (!StaticProfile::supports($entry) || IpAddress::family($entry['externalAddress']) !== $entry['family']) {
             return 'Unknown';
         }
         return self::inspect($lines, $device, $entry['externalAddress'], $entry['externalPort'], $entry['protocol']);
@@ -15,16 +15,20 @@ final class DnatConflict
 
     public static function inspect(array $lines, string $device, string $address, int $port, string $protocol): string
     {
-        if (!in_array($protocol, StaticProfile::PROTOCOLS, true)) {
+        $requested = IpAddress::family($address);
+        if ($requested === null || !in_array($protocol, StaticProfile::PROTOCOLS, true)) {
             return 'Unknown';
         }
+        $address = IpAddress::canonical($address);
+        $pfFamily = $requested === 'IPv6' ? 'inet6' : 'inet';
         $expected = strtolower($protocol);
         $result = 'Clear';
         foreach ($lines as $line) {
             if (preg_match('/^(?:no )?(?:nat|nat-anchor) /', $line)) {
                 continue;
             }
-            if (preg_match('/^(?:no )?binat(?: on [a-zA-Z0-9_.-]+)? inet6 /', $line)) {
+            if (preg_match('/^(?:no )?binat(?: on [a-zA-Z0-9_.-]+)? (inet6?) /', $line, $binat)
+                && $binat[1] !== $pfFamily) {
                 continue;
             }
             if (!preg_match(
@@ -40,7 +44,8 @@ final class DnatConflict
             [, $no, $kind, $on, $family, $proto, $rest] = $m;
             if (
                 // FreeBSD if_addgroup rejects names ending in an ASCII digit.
-                ($on !== '' && $on !== $device && preg_match('/[0-9]$/D', $on)) || $family === 'inet6'
+                ($on !== '' && $on !== $device && preg_match('/[0-9]$/D', $on))
+                || ($family !== '' && $family !== $pfFamily)
                 || in_array($proto, ['carp', 'icmp', 'ipv6-icmp'], true)
                 || (in_array($proto, ['tcp', 'udp'], true) && $proto !== $expected)
             ) {
@@ -48,7 +53,7 @@ final class DnatConflict
             }
             if (
                 $kind !== 'rdr' || !in_array($proto, ['', $expected], true)
-                || !preg_match('/^from (\S+) to (\S+)(?: port = (\d+))?(.*)$/D', $rest, $fields)
+                || !preg_match('/^from (\S+) to (\S+)(?: port = (\d+)(?= |$))?(.*)$/D', $rest, $fields)
             ) {
                 $result = 'Unknown';
                 continue;
@@ -57,13 +62,16 @@ final class DnatConflict
             if ($number !== '' && (int)$number !== $port) {
                 continue;
             }
-            if ($dst !== 'any' && filter_var($dst, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4) && $dst !== $address) {
+            $destination = IpAddress::canonical($dst);
+            if ($destination !== null && $destination !== $address
+                && ($family === '' || IpAddress::family($destination) === $requested)) {
                 continue;
             }
             if (
-                ($on !== '' && $on !== $device) || $no !== '' || !in_array($dst, ['any', $address], true)
-                || ($src !== 'any' && !filter_var($src, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4))
-                || !preg_match('/^ -> [0-9.]+(?: port \d+)?$/D', $suffix)
+                ($on !== '' && $on !== $device) || $no !== '' || ($dst !== 'any' && $destination !== $address)
+                || ($src !== 'any' && IpAddress::family($src) !== $requested)
+                || !preg_match('/^ -> (\S+)(?: port \d+)?$/D', $suffix, $translation)
+                || IpAddress::family($translation[1]) !== $requested
             ) {
                 $result = 'Unknown';
                 continue;

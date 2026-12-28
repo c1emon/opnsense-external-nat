@@ -22,7 +22,13 @@ trait StaticAnchorRules
         foreach ($records as $row) {
             $item = $row['entry'];
             $tag = self::tag($row);
-            $match = "on {$row['device']} inet proto " . strtolower($item['protocol']) . " from any to ";
+            if (StaticPolicy::invalid((object)$item) !== null
+                || IpAddress::canonical($item['externalAddress']) !== $item['externalAddress']
+                || IpAddress::canonical($item['targetAddress']) !== $item['targetAddress']) {
+                throw new RuntimeException('Invalid anchor address');
+            }
+            $family = $item['family'] === 'IPv6' ? 'inet6' : 'inet';
+            $match = "on {$row['device']} $family proto " . strtolower($item['protocol']) . " from any to ";
             $vip = "{$item['targetAddress']} port {$item['targetPort']}";
             $nat .= "rdr {$match}{$item['externalAddress']} port {$item['externalPort']} tag $tag -> $vip\n";
             $filter .= "pass in quick {$match}$vip tagged $tag keep state label \"$tag\"\n";

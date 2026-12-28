@@ -43,5 +43,30 @@ $parsed = MappingRequest::parse('check', json_encode(['candidates' => [$entry], 
 verify($parsed->candidates[0]->externalAddress === 'fd40::2' && $parsed->candidates[0]->targetAddress === 'fd92::40');
 InterfaceFacts::$addresses6 = ['fd40::2'];
 $op = (object)['intent' => 'Create', 'mapping' => $entry];
-verify(applyBatch($store, $service, [$op])['results'][0]['reason'] === 'UnsupportedProfile');
+$check = static function () use ($op, $store, $service) {
+    $request = MappingRequest::parse('check', json_encode(['candidates' => [$op->mapping],
+        'expectedRevision' => $store->snapshot()['revision']]));
+    return $service->execute('check', $request)['results'][0]['decision'];
+};
+verify($check() === 'Allow');
+$entry->protocol = 'TCP';
+verify($check() === 'Deny');
+$entry->protocol = 'UDP';
+$entry->targetAddress = 'fd93::40';
+verify($check() === 'Deny');
+$entry->targetAddress = 'FD92::0040';
+RuntimeReader::$local[] = 'fd92::40';
+verify($check() === 'Deny');
+verify(applyBatch($store, $service, [$op])['results'][0]['reason'] === 'LocalDenied');
 verify(!StaticAnchor::$live && !$store->mappings()['records']);
+array_pop(RuntimeReader::$local);
+verify(applyBatch($store, $service, [$op])['results'][0]['outcome'] === 'Accepted');
+$entry->targetAddress = 'fd92::40';
+$entry->externalAddress = 'fd40::2';
+verify(applyBatch($store, $service, [$op])['results'][0]['outcome'] === 'Unchanged');
+$entry->mappingId = 'other';
+$entry->externalAddress = 'FD40:0::2';
+verify(applyBatch($store, $service, [$op])['results'][0]['reason'] === 'EntryConflict');
+RuntimeReader::$local[] = 'fd92::40';
+$service->execute('observe', (object)[]);
+verify(!StaticAnchor::$live && array_values($store->mappings()['records'])[0]['phase'] === 'Stopped');

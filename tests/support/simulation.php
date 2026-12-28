@@ -81,7 +81,8 @@ class StaticAnchor
         $tag = self::tag($row);
         $protocol = strtolower($item['protocol']);
         $flags = $protocol === 'tcp' ? ' flags S/SA' : '';
-        $match = "on {$row['device']} inet proto $protocol from any to";
+        $family = $item['family'] === 'IPv6' ? 'inet6' : 'inet';
+        $match = "on {$row['device']} $family proto $protocol from any to";
         $rdr = "rdr $match {$item['externalAddress']} port = {$item['externalPort']} tag $tag"
             . " -> {$item['targetAddress']} port {$item['targetPort']}";
         $pass = "pass in quick $match {$item['targetAddress']} port = {$item['targetPort']}"

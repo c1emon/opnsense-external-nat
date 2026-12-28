@@ -5,7 +5,7 @@ namespace Clemon\ExternalNat;
 /** Single-entry static DNAT. Never combine unrelated grants across families. */
 final class StaticProfile
 {
-    public const CAPABILITY = ['family' => 'IPv4', 'mode' => 'DNAT', 'addressType' => 'Static'];
+    public const CAPABILITY = ['mode' => 'DNAT', 'addressType' => 'Static'];
     public const FAMILIES = ['IPv4', 'IPv6'];
     public const COMBINATIONS = ['IPv4/TCP', 'IPv4/UDP', 'IPv6/TCP', 'IPv6/UDP'];
     public const PROTOCOLS = ['TCP', 'UDP'];
@@ -21,7 +21,8 @@ final class StaticProfile
                 return false;
             }
         }
-        return in_array($entry['protocol'] ?? null, self::PROTOCOLS, true);
+        return in_array($entry['family'] ?? null, self::FAMILIES, true)
+            && in_array($entry['protocol'] ?? null, self::PROTOCOLS, true);
     }
 
     public static function enabled(array $rule): bool
