@@ -23,7 +23,7 @@
 1. 保存 Pending，重新检查漂移和授权，对现有 live 集合加本次端点，交给 [StaticAnchor] 渲染整个子锚。依次执行 `pfctl -a external-nat -nf -` 和 `-f -`，子进程继承两把锁。加载后 `verifyLoaded + assertOpen`。
 2. 保存 Succeeded、confirming=true，执行 `confirm`。清除 confirming 并持久化，再次 `confirm`。这条路径内有 **3 次保存、3 次加载后 PF 验证**，尚未计入前置采样和后续重算。若验证失败，按执行和提交阶段停止扩展、重读或撤回，必要时记录停止标记。Accepted 可伴随 VerifyFailed。
 
-每次 `saveMappings` 以 SQLite `BEGIN IMMEDIATE` 重验版本和原记录，推进 revision，折叠 Dynamic 行，由 [MappingStorage] 清空并重写 declarations 和 attempts，COMMIT 后重新读取并核对。`saveDeclaration` 遇提交结果不明会独立重读。撤销登记无法确认时仍尝试在原锁内收缩，不能据计划宣告成功。
+每次 `saveMappings` 以 SQLite `BEGIN IMMEDIATE` 重验版本和原记录，推进 revision，折叠 Dynamic 行，由 [MappingStorage] 写入 declarations 和 attempts（基线清空重写，[P8A.2](p8a2.md) 起按变化写入），COMMIT 后重新读取并核对。`saveDeclaration` 遇提交结果不明会独立重读。撤销登记无法确认时仍尝试在原锁内收缩，不能据计划宣告成功。
 
 **Dynamic 分歧**。Dynamic Create / Restore 在批前调用 [OperationFacts] 的 `sampleInterface`。准入时 [DynamicFollow] 的 `select` 评估地址，保存父声明即可返回 Accepted。实际子端点在后续 `rebind` 中依稳定性、绑定和容量竞争，`attempt → MappingOpening::open`。已观察到的地址丢失可触发限制和撤回，旧采样不能授权新开通。应分别计量声明回包与子端点确认。
 

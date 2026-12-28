@@ -25,7 +25,7 @@ $store->locked(static function () use ($state, $path, $records, $empty, $a, $b):
     $db->exec('PRAGMA foreign_keys = ON');
     foreach ([['@multi' => $empty], $records([$a, $b]), $records([$b]), $records([$b, $a])] as $expected) {
         $db->exec('BEGIN IMMEDIATE');
-        MappingStorage::replace($db, $state, $expected);
+        MappingStorage::writeChanges($db, $state, MappingStorage::read($db, $state), $expected);
         $db->exec('COMMIT');
         $reader = new \SQLite3($path, SQLITE3_OPEN_READONLY);
         $actual = MappingStorage::read($reader, $state);
@@ -35,6 +35,28 @@ $store->locked(static function () use ($state, $path, $records, $empty, $a, $b):
             'mappings' => 1, 'endpoints' => (int)in_array($a, $expected['@multi']['attempts'], true),
         ]);
     }
+    $change = static function (array $expected, int $writes) use ($db, $state): void {
+        $db->exec('BEGIN IMMEDIATE');
+        $before = $db->querySingle('SELECT total_changes()');
+        MappingStorage::writeChanges($db, $state, MappingStorage::read($db, $state), $expected);
+        verify($db->querySingle('SELECT total_changes()') - $before === $writes);
+        verify($db->querySingle('PRAGMA foreign_key_check') === null);
+        verify(MappingStorage::read($db, $state) === $expected);
+        $db->exec('COMMIT');
+    };
+    $retry = $b;
+    $retry['retry']['due']++;
+    $change($records([$retry, $a]), 1);
+    $change($records([$a, $retry]), 2);
+    $c = ['address' => '2606:4700::3'] + $a;
+    $change($records([$a, $c, $retry]), 4);
+    $change($records([$a, $retry]), 2);
+    $next = $records([$b, $a]);
+    $next['@multi']['mappingVersion'] = '2';
+    $change($next, 5);
+    $change($records([$b, $a]), 5);
+    verify(MappingRecord::payload(' { "entry" : {"id":"a"} }') === ['entry' => ['id' => 'a']]);
+    rejects(fn() => MappingRecord::payload('{"entry":{"id":"a","\\u0069d":"b"}}'));
     foreach ([
         [$a, $a], [['address' => 'fd92::1'] + $a], [['address' => '10.40.0.2'] + $a],
         [['address' => '2606:4700:0::1'] + $a], [['endpointVersion' => '0'] + $a],

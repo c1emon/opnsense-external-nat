@@ -374,18 +374,18 @@ final class StateStore
         try {
             $db->exec('BEGIN');
             $state = $this->readGateway($db, $cleanup);
-            return $state + ['records' => self::readRecords($db, $state)];
+            return $state + ['records' => DynamicRows::expand(self::readDeclarations($db, $state))];
         } finally {
             $db->close();
         }
     }
 
-    private static function readRecords(SQLite3 $db, array $state): array
+    private static function readDeclarations(SQLite3 $db, array $state): array
     {
         if ($db->querySingle('PRAGMA foreign_key_check') !== null) {
             throw new RuntimeException('Unbound attempt');
         }
-        return DynamicRows::expand(MappingStorage::read($db, $state));
+        return MappingStorage::read($db, $state);
     }
 
     /** Called under the operation lock. Keep PF outside this transaction. */
@@ -404,7 +404,7 @@ final class StateStore
                 throw new RuntimeException('Stale state');
             }
             // Never overwrite invalid ownership, even with an intact caller snapshot.
-            self::readRecords($db, $current);
+            $previous = self::readDeclarations($db, $current);
             $state['revision'] = (string)((int)$state['revision'] + 1);
             StaticPolicy::config(self::configuration($state));
             $stmt = $db->prepare('UPDATE gateway SET revision=revision+1, interface=?, max_mappings=?, max_endpoints=?, register_anchors=?');
@@ -440,7 +440,7 @@ final class StateStore
             $stmt->execute()->finalize();
             DynamicRows::sync($state['records']);
             $declarations = DynamicRows::collapse($state['records'], $state);
-            MappingStorage::replace($db, $state, $declarations);
+            MappingStorage::writeChanges($db, $state, $previous, $declarations);
             $db->exec('COMMIT');
         } finally {
             $db->close();

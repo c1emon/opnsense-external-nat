@@ -12,7 +12,11 @@ final class MappingRecord
     /** Reject duplicate JSON keys before converting stored objects into associative rows. */
     public static function payload(string $json): array
     {
-        $row = (array)MappingRequest::decode($json);
+        // A duplicate object member cannot survive a byte-identical JSON round trip.
+        // Other encodings still need the full duplicate-key check.
+        $decoded = json_decode($json, false, 10, JSON_THROW_ON_ERROR);
+        $row = (array)(is_object($decoded) && json_encode($decoded) === $json
+            ? $decoded : MappingRequest::decode($json));
         if (isset($row['deviations']) && !is_array($row['deviations'])) {
             throw new RuntimeException('Invalid stored deviation list');
         }

@@ -58,7 +58,7 @@ function once(string $source, string $point, string $replacement): string
 
 const COMMON_PROBES = [
     'StateStore' => ['operationState', 'mappings', 'saveMappings', 'firewallLocked'],
-    'MappingStorage' => ['read', 'replace'],
+    'MappingStorage' => ['read', 'writeChanges'],
     'MappingService' => ['dispatch'],
     'Snapshot' => ['local'],
     'InterfaceQuery' => ['snapshot'],
@@ -83,7 +83,7 @@ function probeSource(string $class, string $source, array $methods): string
     if ($class === 'StateStore') {
         $point = 'return $operation($lock);';
         $source = once($source, $point, "Profile::enter('lock.callback'); try { $point } finally { Profile::leave(); }");
-        $replace = 'MappingStorage::replace($db, $state, $declarations);';
+        $replace = 'MappingStorage::writeChanges($db, $state, $previous, $declarations);';
         $commit = '$db->exec(\'COMMIT\');';
         $source = once($source, "$replace\n            $commit",
             "$replace Profile::enter('sqlite.commit'); try { $commit } finally { Profile::leave(); }");

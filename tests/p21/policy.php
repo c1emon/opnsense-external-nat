@@ -96,7 +96,7 @@ $config['rules'] = [];
 check($service->configure($config, true)['affected'] === ['m-a'] && $store->mappings() === $state);
 // Abort the declaration write after settings and rules have been written.
 $db = new \SQLite3($dir . '/state.sqlite');
-$db->exec("CREATE TRIGGER abort_stop BEFORE INSERT ON declarations
+$db->exec("CREATE TRIGGER abort_stop BEFORE UPDATE ON declarations
     BEGIN SELECT RAISE(ABORT, 'injected stop failure'); END");
 try {
     $service->configure($config, false);
