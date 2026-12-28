@@ -38,6 +38,19 @@ foreach ([['ipv6Enabled' => null], ['ipv6Enabled' => 0], ['ipv6Enabled' => '0'],
 }
 $missing = $sample;
 unset($missing['ipv6Enabled']);
+$direct = ['mode' => 'Firewall'];
+$disabled = ['ipv6Enabled' => false] + $sample;
+foreach ([$probe($missing), $probe($sample, $missing), $probe($disabled, $sample), $probe($sample, $disabled),
+    $probe(['ipv6Enabled' => 1] + $sample)] as $unknown) {
+    verify($unknown['ipv6Enabled'] === null && OperationFacts::entryAvailable($unknown, $direct) === null);
+    verify($unknown['addresses'] === ['IPv4' => ['10.40.0.2'], 'IPv6' => null]);
+}
+foreach ([true, false] as $enabled) {
+    $routed = $probe(['ipv6Enabled' => $enabled, 'IPv6' => []] + $sample, null, ['IPv6' => '']);
+    verify($routed['addresses']['IPv6'] === null && OperationFacts::entryAvailable($routed, $direct) === $enabled);
+}
+verify(OperationFacts::entryAvailable(['link' => 'Up'], $direct) === null);
+verify(OperationFacts::entryAvailable(['link' => 'Down', 'ipv6Enabled' => null], $direct) === false);
 verify($probe($missing, $sample)['addresses'] === ['IPv4' => ['10.40.0.2'], 'IPv6' => null]);
 verify($probe($missing)['addresses'] === ['IPv4' => ['10.40.0.2'], 'IPv6' => null]);
 verify(OperationFacts::available($probe($sample, $before), 'fd40::2') === null);

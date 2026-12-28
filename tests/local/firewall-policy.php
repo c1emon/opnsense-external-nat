@@ -54,7 +54,7 @@ RuntimeReader::$local[] = $vip;
 verify($service->execute('check', $check)['results'][0]['reason'] === 'LocalDenied');
 verify(applyBatch($store, $service, [$tcp])['results'][0]['reason'] === 'LocalDenied');
 array_pop(RuntimeReader::$local);
-$facts = ['link' => 'Up', 'device' => 'vtnet2', 'nat' => [], 'local' => [], 'addresses' => ['IPv6' => null]];
+$facts = ['link' => 'Up', 'device' => 'vtnet2', 'ipv6Enabled' => true, 'nat' => [], 'local' => [], 'addresses' => ['IPv6' => null]];
 $entry = (array)$tcp->mapping;
 foreach (['Up' => null, 'Down' => 'LinkDown', 'Unknown' => 'EvidenceIncomplete'] as $link => $reason) {
     verify(StaticAllocation::eligibility($store->mappings(), $entry, ['link' => $link] + $facts) === $reason);

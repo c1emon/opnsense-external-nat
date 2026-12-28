@@ -98,3 +98,38 @@ verify(StaticAnchor::$live['@m-a'] === $saved['@m-a'] && StaticAnchor::$live['@d
 StaticAnchor::$nat = [];
 verify(!applyBatch($store, $service, [], ['direct-tcp', 'm-a', 'direct-udp'])['risks']);
 verify(!$store->mappings()['records'] && !StaticAnchor::$live);
+
+// IPv6 readiness is independent of both the WAN address list and the IPv4 pair.
+foreach ([null, false] as $enabled) {
+    InterfaceFacts::$ipv6Enabled = $enabled;
+    $result = applyBatch($store, $service, [$tcp])['results'][0];
+    verify($result['outcome'] === 'Rejected' && $result['reason'] === ($enabled === null ? 'EvidenceIncomplete' : 'NoAddress'));
+    verify(!$store->mappings()['records'] && !StaticAnchor::$live);
+}
+InterfaceFacts::$ipv6Enabled = true;
+verify(applyBatch($store, $service, [$tcp])['results'][0]['outcome'] === 'Accepted');
+$before = $store->mappings();
+$live = StaticAnchor::$live;
+$writes = StaticAnchor::$writes;
+InterfaceFacts::$ipv6Enabled = null;
+$view = $service->execute('observe', (object)[]);
+verify(!$view['coverage']['runtime'] && $view['mappings'][0]['endpoints'][0]['runtime']['result'] === 'Unknown');
+verify(applyBatch($store, $service, [$dnat])['results'][0]['reason'] === 'EvidenceIncomplete');
+verify(StaticAnchor::$writes === $writes && StaticAnchor::$live === $live && $store->mappings() === $before);
+InterfaceFacts::$ipv6Enabled = true;
+verify(applyBatch($store, $service, [$dnat])['results'][0]['outcome'] === 'Accepted');
+$pair = StaticAnchor::$live['@m-a'];
+InterfaceFacts::$ipv6Enabled = false;
+$view = $service->execute('observe', (object)[]);
+verify($view['mappings'][0]['phase'] === 'Paused' && $view['mappings'][1]['endpoints'][0]['runtime']['result'] === 'Match');
+verify(StaticAnchor::$live === ['@m-a' => $pair]);
+InterfaceFacts::$ipv6Enabled = null;
+$service->execute('rebind', (object)[]);
+verify(StaticAnchor::$live === ['@m-a' => $pair] && $store->mappings()['records']['@direct-tcp']['phase'] === 'Paused');
+InterfaceFacts::$ipv6Enabled = true;
+$service->execute('rebind', (object)[]);
+$resumed = $store->mappings()['records']['@direct-tcp'];
+verify($resumed['mappingVersion'] === $before['records']['@direct-tcp']['mappingVersion']);
+verify(StaticAnchor::$live['@direct-tcp']['endpointVersion'] > $live['@direct-tcp']['endpointVersion']);
+verify(StaticAnchor::$live['@m-a'] === $pair && InterfaceFacts::$addresses6 === null);
+verify(!applyBatch($store, $service, [], ['direct-tcp', 'm-a'])['risks'] && !StaticAnchor::$live);

@@ -31,7 +31,7 @@ final class OperationFacts
     {
         if ($entry['mode'] === 'Firewall') {
             return match ($facts['link'] ?? null) {
-                'Up' => true,
+                'Up' => is_bool($facts['ipv6Enabled'] ?? null) ? $facts['ipv6Enabled'] : null,
                 'Down' => false,
                 default => null,
             };
