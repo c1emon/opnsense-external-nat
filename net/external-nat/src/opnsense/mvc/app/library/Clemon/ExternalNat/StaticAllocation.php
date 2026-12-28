@@ -105,8 +105,8 @@ final class StaticAllocation
         }
         $prior ??= $state['records'];
         if ($new) {
-            $logical = array_filter($prior, static fn($row) => !isset($row['parent']));
-            $denied += $sharing->arbitrate($logical, array_diff_key($new, $denied), $uncertain);
+            // Exclude concrete Dynamic collisions before competing for logical targets.
+            $occupied = [];
             foreach ($prior as $row) {
                 if (isset($row['parent']) && MappingAttempts::countsEndpoint($row['phase'], $row)) {
                     $occupied[MappingIdentity::reservations($row['entry'])[0]] = true;
@@ -117,6 +117,8 @@ final class StaticAllocation
                     $denied[$id] ??= 'EntryConflict';
                 }
             }
+            $logical = array_filter($prior, static fn($row) => !isset($row['parent']));
+            $denied += $sharing->arbitrate($logical, array_diff_key($new, $denied), $uncertain);
         }
         // Remote admissions still respect the prior owners. An existing
         // waiter competes on the state after verified withdrawals.
