@@ -1,6 +1,6 @@
 # External NAT 插件开发路线图
 
-**2026-12-28 · [P5 双栈与多入口](#p5-双栈与多入口)进行中。** 静态 IPv4 单入口 TCP 和 UDP 的 [0.7.0 最终实验包](docs/m4a1-device.md)已通过隔离来宾资格复核。 [0.6.7 最终实验包](docs/p4-validation.md#p46-隔离复验)在 OPNsense 26.7 CE amd64 隔离来宾通过静态单入口 Full 资格验证。历史 [M1 静态契约一致性](docs/m1-validation.md)使用 0.4.5 分测，不外推到新包。[M2 静态 IPv4 隔离联验](tests/m2/README.md)已通过，[M3 设备预验证与联测](docs/m3-device.md)已覆盖单网关管理失联期间的控制器重启和 IPv4 TCP 同址交接，未扩展 Full 资格范围。
+**2026-12-28 · [P5、P6 单网关隔离验收](docs/m4a-acceptance.md)限定通过。** 静态 IPv4 单入口 TCP 和 UDP 的 [0.7.0 最终实验包](docs/m4a1-device.md)已通过隔离来宾资格复核。 [0.6.7 最终实验包](docs/p4-validation.md#p46-隔离复验)在 OPNsense 26.7 CE amd64 隔离来宾通过静态单入口 Full 资格验证。历史 [M1 静态契约一致性](docs/m1-validation.md)使用 0.4.5 分测，不外推到新包。[M2 静态 IPv4 隔离联验](tests/m2/README.md)已通过，[M3 设备预验证与联测](docs/m3-device.md)已覆盖单网关管理失联期间的控制器重启和 IPv4 TCP 同址交接，未扩展 Full 资格范围。
 
 ## 开发与验收分工
 
@@ -17,8 +17,8 @@
 | P3 自主运行与异常恢复 | [P3.1–P3.5 已完成隔离复验](docs/p3-validation.md) | 断联时可维护已授权静态映射，未核清只核实或撤销 |
 | P4 本地安全保护 | [P4.1–P4.5 已完成隔离复验](docs/p4-validation.md) | 停止与独立事件、维护及显式恢复按限制执行，完成静态 Full 资格验证 |
 | [P4.6 核心结构整理](docs/p46-refactor.md) | 五阶段本地验证及复审通过 | 分离判定、执行和存储，静态单入口本地回归及整体复审 |
-| P5 双栈与多入口 | [0.9.0 单入口联测](docs/m4a3-device.md) · [0.10.0 多入口候选](docs/m4a4.md) | 验证各静态能力组合的共存、切换和独立撤销 |
-| P6 动态地址自主跟随 | [5g 固定后端](docs/m4a5-r5.md)和 [5h 正式 LB](docs/m4a5-h.md) 通过，默认资格仍关闭 | 断联时可在原授权内首次开放、换址、撤销和处理地址重现 |
+| P5 双栈与多入口 | [单入口](docs/m4a3-device.md)及[多入口](docs/m4a4-device.md)在 [M4A 范围](docs/m4a-acceptance.md)限定通过 | 验证各静态能力组合的共存、切换和独立撤销 |
+| P6 动态地址自主跟随 | [5g 固定后端](docs/m4a5-r5.md)和 [5h 正式 LB](docs/m4a5-h.md) 通过，[M4A 验收](docs/m4a-acceptance.md)后默认资格仍关闭 | 断联时可在原授权内首次开放、换址、撤销和处理地址重现 |
 | P7 管理界面 | 待开始 | 管理员可配置策略、查看运行状态并维护设备，受管账户不能越权 |
 | P8 性能与正式交付 | 待开始 | 有容量实测、独立安装包、兼容范围和可执行的升级退役流程 |
 
@@ -124,7 +124,7 @@ M4A.2a 至 2e 已在本地核对[双栈静态入口](docs/design.md#p5-双栈静
 
 按 [M4A.5 设计与分期验收](docs/m4a5.md)推进。5b 至 5f 已完成 SQLite v10 逐址存储、发现与稳定、逐址自主执行和 Controller 对接的本地验证。IPv4 按每条映射独立判唯一，IPv6 可逐址增减。[5g 初测](docs/m4a5-device.md)后改为按地址恢复。[第二轮](docs/m4a5-retest.md)执行了 14 组测试，未通过。按现行判据，PPPoE 快速换址撤旧前到达原固定后端的两条旧 IPv4 新流不再单独阻断。同址重拨时曾丢失父级调用点，需人工恢复。[5g-R1～R4](docs/m4a5-r1-r4.md) 完成本地修复与回归，[R5](docs/m4a5-r5.md) 定向复测通过，5g 达到隔离固定后端阶段要求。[5h 正式 LB](docs/m4a5-h.md) 十组隔离联测通过。默认资格关闭。
 
-[M4A.6a～6c 本地回归](docs/m4a6.md)修正混合入口仲裁，覆盖重载、单项撤权和锁忙响应。[6d 固定后端](docs/m4a6-device.md)与 [6e 正式 LB](docs/m4a6-lb.md) 已完成隔离复验。默认资格保持关闭，M4A 整体验收待开展。
+[M4A.6a～6c 本地回归](docs/m4a6.md)修正混合入口仲裁，覆盖重载、单项撤权和锁忙响应。[6d 固定后端](docs/m4a6-device.md)与 [6e 正式 LB](docs/m4a6-lb.md) 已完成隔离复验。默认资格保持关闭，[M4A 整体验收](docs/m4a-acceptance.md)限定通过。
 
 ## P7 管理界面
 

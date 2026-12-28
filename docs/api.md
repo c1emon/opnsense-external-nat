@@ -1,6 +1,6 @@
 # OPNsense 的 Gateway API v1 接入
 
-**目标修订 v1-d2**　同级仓库的 [Gateway API](../../external-nat-controller/docs/gateway-api.md) 和[共用 JSON 样例](../../external-nat-controller/contracts/gateway/v1/examples/README.md)是唯一协议来源。P2 基线为 Controller `57be50b`。后续联验和发布时双方记录同一契约提交。线上仍用 `apiVersion: "v1"`，修订号不参与版本协商或网关 revision。本文说明 OPNsense 绑定及分阶段支持范围。不接受旧草案请求。
+**目标修订 v1-d2**　同级仓库的 [Gateway API](../../external-nat-controller/docs/gateway-api.md) 和[共用 JSON 样例](../../external-nat-controller/contracts/gateway/v1/examples/README.md)是唯一协议来源。P2 基线为 Controller `57be50b`。[M4A 验收](m4a-acceptance.md)采用 Controller `b2fe227` 的契约与样例。后续联验和发布时双方记录同一契约提交。线上仍用 `apiVersion: "v1"`，修订号不参与版本协商或网关 revision。本文说明 OPNsense 绑定及分阶段支持范围。不接受旧草案请求。
 
 ## P6 动态入口
 
