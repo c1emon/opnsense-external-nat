@@ -67,11 +67,16 @@ InterfaceFacts::$addresses6 = ['fd40::2'];
 $ready = $store->mappings();
 ksort($ready['records']);
 $pf = StaticAnchor::read($ready['records']);
-$projection = MappingView::project($ready, $pf, InterfaceFacts::current('wan'), RuntimeReader::localAddresses(), [], false);
+$projection = MappingView::project($ready, $pf, InterfaceFacts::current('wan'), RuntimeReader::localAddresses(), [], false, time());
 verify($projection['mappings'][0]['endpoints'][0]['runtime']['result'] === 'Match');
 foreach (array_slice($projection['mappings'], 2) as $waiting) {
     verify($waiting['phase'] === 'Paused' && !$waiting['reasons'] && !isset($waiting['waiting']));
 }
+$delayed = $ready;
+$delayed['records']['@m6-tcp']['retry'] = ['due' => 120, 'failures' => 1];
+$facts = InterfaceFacts::current('wan') + ['local' => RuntimeReader::localAddresses(), 'nat' => $pf['nat']];
+verify(!isset(StaticAllocation::plan($delayed, $facts, $pf, 119)['open']['@m6-tcp']));
+verify(isset(StaticAllocation::plan($delayed, $facts, $pf, 120)['open']['@m6-tcp']));
 $again()->execute('rebind', (object)[]);
 $resumed = $live(4);
 verify(array_intersect_key($resumed, $v4) === $v4);
@@ -92,6 +97,11 @@ for ($i = 0; $i < 2; ++$i) {
     $cycle = $again();
     $pending = $cycle->execute('observe', (object)[]);
     verify(!$pending['coverage']['runtime'] && $cycle->needsRebind());
+    foreach ($pending['mappings'] as $m) {
+        if ($m['mapping']['family'] === 'IPv4') {
+            verify($m['phase'] === 'Paused' && $m['reasons'] === ['EvidenceIncomplete'] && !isset($m['waiting']));
+        }
+    }
     $cycle->execute('rebind', (object)[]);
     verify($store->mappings() === $paused4 && StaticAnchor::$writes === $writes);
 }
@@ -125,3 +135,71 @@ InterfaceFacts::$addresses6 = ['fd40::2'];
 verify($live(2) === $v6);
 applyBatch($store, $again(), [], $steps[13]->request->body->delete);
 verify(!$live(0));
+
+// Leave one stopped IPv4 declaration and one active IPv6 peer.
+[$tcp4, $udp4, $tcp6] = $ops;
+applyBatch($store, $again(), [$tcp4]);
+$again()->maintenance('disable', '{}');
+$again()->maintenance('enable', json_encode(['expectedRevision' => $store->snapshot()['revision']]));
+$restore = (object)['intent' => 'Restore', 'mapping' => $tcp4->mapping];
+applyBatch($store, $again(), [$tcp6]);
+$before = $store->mappings();
+$writes = StaticAnchor::$writes;
+verify($before['records']['@m4-tcp']['phase'] === 'Stopped' && count(StaticAnchor::$live) === 1);
+InterfaceFacts::$addresses6 = null;
+foreach ([$udp4, $restore] as $op) {
+    $item = applyBatch($store, $again(), [$op])['results'][0];
+    verify($item['outcome'] === 'Rejected' && $item['reason'] === 'EvidenceIncomplete' && !$item['effects']);
+    verify($item['mappingVersion'] === ($before['records']['@' . $op->mapping->mappingId]['mappingVersion'] ?? null));
+    verify($store->mappings() === $before && StaticAnchor::$writes === $writes);
+}
+
+// A peer may become unverifiable between batch allocation and the per-item recheck.
+InterfaceFacts::$addresses6 = ['fd40::2'];
+$reads = 0;
+StaticAnchor::$onRead = function () use (&$reads) {
+    if (++$reads === 3) {
+        InterfaceFacts::$addresses6 = null;
+        StaticAnchor::$onRead = null;
+    }
+};
+$item = applyBatch($store, $again(), [$restore])['results'][0];
+verify($reads === 3 && $item['reason'] === 'EvidenceIncomplete' && !$item['effects']);
+verify($store->mappings() === $before && StaticAnchor::$writes === $writes);
+
+// Capacity alone can still defer both requests without a PF reload.
+configure($store, $again(), ['maxEndpoints' => 1]);
+$reply = applyBatch($store, $again(), [$udp4, $restore]);
+foreach ($reply['results'] as $item) {
+    verify($item['outcome'] === 'Accepted' && $item['reason'] === 'CapacityExceeded');
+    verify($item['effects'] === ['MappingSaved', 'RevisionAdvanced']);
+}
+foreach ($observe()['mappings'] as $m) {
+    if ($m['mapping']['family'] === 'IPv4') {
+        verify(!$m['endpoints'] && $m['waiting'][0]['reason'] === 'CapacityExceeded');
+    }
+}
+verify(StaticAnchor::$writes === $writes);
+configure($store, $again(), ['maxEndpoints' => 4]);
+// Even a paused declaration without a first attempt must not advance on shared uncertainty.
+InterfaceFacts::$addresses = [];
+$observe();
+$deferred = $store->mappings();
+verify($deferred['records']['@m4-tcp']['phase'] === 'Paused' && $deferred['records']['@m4-tcp']['reason'] === 'NoAddress');
+InterfaceFacts::$addresses = $addresses;
+foreach (['mappings', 'observe'] as $action) {
+    foreach ($again()->execute($action, (object)[])['mappings'] as $m) {
+        if ($m['mapping']['family'] === 'IPv4') {
+            verify(!$m['endpoints'] && $m['reasons'] === ['EvidenceIncomplete'] && !isset($m['waiting']));
+        }
+    }
+    verify($store->mappings() === $deferred && StaticAnchor::$writes === $writes);
+}
+$again()->execute('rebind', (object)[]);
+verify($store->mappings() === $deferred && StaticAnchor::$writes === $writes);
+InterfaceFacts::$addresses6 = ['fd40::2'];
+foreach ($observe()['mappings'] as $m) {
+    verify(!$m['reasons'] && !isset($m['waiting']));
+}
+$again()->execute('rebind', (object)[]);
+$live(3);

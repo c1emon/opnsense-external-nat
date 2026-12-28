@@ -6,11 +6,11 @@ namespace Clemon\ExternalNat;
 final class MappingView
 {
     public static function project(
-        array $state, ?array $pf, ?array $facts, ?array $local, array $pending, bool $disabling
+        array $state, ?array $pf, ?array $facts, ?array $local, array $pending, bool $disabling, int $now
     ): array {
         $blocked = false;
         $evidence = $facts && $local !== null && isset($pf['nat']) ? $facts + ['local' => $local, 'nat' => $pf['nat']] : null;
-        $available = $evidence ? StaticAllocation::plan($state, [], $state['records'], $evidence)['open'] : [];
+        $plan = StaticAllocation::plan($state, $evidence, $pf, $now);
         $runtimeKnown = !$pending && !$disabling;
         $mappings = [];
         foreach ($state['records'] as $key => $row) {
@@ -42,19 +42,18 @@ final class MappingView
                 $row['deviations'] = $pending[$key]['deviations'];
             }
             $waiting = [];
-            if (StaticAllocation::waiting($row)) {
-                $reason = $localTarget ? 'LocalDenied' : StaticAllocation::eligibility($state, $row['entry'], $evidence);
+            if (isset($plan['open'][$key])) {
+                $reasons = [];
+            } elseif (isset($plan['wait'][$key])) {
+                $reason = $localTarget ? 'LocalDenied' : $plan['wait'][$key];
                 if ($reason === 'EvidenceIncomplete') {
                     $runtimeKnown = false;
                 } elseif ($reason === 'LocalDenied') {
                     $blocked = true;
                 }
-                $reasons = $reason ? [$reason] : $reasons;
-                if (isset($available[$key])) {
-                    $reasons = [];
-                } elseif ($row['endpointVersion'] === null && in_array($reason, [null, 'AdminConflict'], true)) {
-                    $reasons = [$reason ?? 'CapacityExceeded'];
-                    $waiting['waiting'] = [['address' => $row['entry']['externalAddress'], 'reason' => $reasons[0]]];
+                $reasons = [$reason];
+                if ($row['endpointVersion'] === null && in_array($reason, ['CapacityExceeded', 'AdminConflict'], true)) {
+                    $waiting['waiting'] = [['address' => $row['entry']['externalAddress'], 'reason' => $reason]];
                 }
             }
             $mappings[] = $waiting + [

@@ -100,20 +100,8 @@ final class MappingOpening
         if ($run->outage || MappingRecovery::refreshProtection($run) || StateStore::markers($run->lock)) {
             throw new RuntimeException('Recovery blocked');
         }
-        $device = OperationFacts::device($run, $records);
-        if ($device === null) {
-            throw new RuntimeException('Interface unavailable');
-        }
-        $local = OperationFacts::localAddresses($run);
-        foreach ($records as $key => $row) {
-            $item = $row['entry'];
-            if (($run->state['records'][$key] ?? null) !== $row
-                || !in_array($row['result'], ['Pending', 'Succeeded'], true)
-                || in_array($item['targetAddress'], $local, true)
-                || StaticPolicy::denial((object)$item, $run->state) || $row['phase'] !== 'Active' || $row['withdraw']
-                || DnatConflict::forEntry($pf['nat'], $device, $item) !== 'Clear') {
-                throw new RuntimeException('Cannot confirm authorization');
-            }
+        if (!StaticAllocation::reloadable($run->state, $records, OperationFacts::opening($run, $pf))) {
+            throw new RuntimeException('Cannot confirm authorization');
         }
     }
 

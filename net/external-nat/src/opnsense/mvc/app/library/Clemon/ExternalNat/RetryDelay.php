@@ -15,9 +15,9 @@ final class RetryDelay
         $row['retry'] = ['failures' => $failures, 'due' => time() + self::seconds($failures)];
     }
 
-    public static function due(array $row): bool
+    public static function due(array $row, ?int $now = null): bool
     {
-        return !isset($row['retry']) || $row['retry']['due'] <= time();
+        return !isset($row['retry']) || $row['retry']['due'] <= ($now ?? time());
     }
 
     public static function identity(array $row): string

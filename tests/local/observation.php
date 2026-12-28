@@ -10,7 +10,7 @@ $live = StaticAnchor::read($state['records']);
 $before = StaticAnchor::$writes;
 $facts = InterfaceFacts::current('wan');
 $local = RuntimeReader::localAddresses();
-$project = fn($pf, $binding) => MappingView::project($state, $pf, $binding, $local, [], false);
+$project = fn($pf, $binding) => MappingView::project($state, $pf, $binding, $local, [], false, time());
 $result = fn($view) => $view['mappings'][0]['endpoints'][0]['runtime']['result'];
 $view = $project($live, $facts);
 verify($result($view) === 'Match' && !$view['blocked'] && $view['runtimeKnown']);

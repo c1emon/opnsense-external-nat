@@ -201,21 +201,6 @@ final class MappingOperation
         }
     }
 
-    public function plan(array $new, array $prior, array $restore = []): array
-    {
-        try {
-            $facts = OperationFacts::interfaceFacts($this);
-            $facts['local'] = OperationFacts::localAddresses($this);
-            $facts['nat'] = IncidentRecorder::inspectAndContain($this)['nat'];
-        } catch (Throwable $error) {
-            if (!$new && !$restore) {
-                throw $error;
-            }
-            $facts = null;
-        }
-        return StaticAllocation::plan($this->state, $new, $prior, $facts, $this->early, $restore);
-    }
-
     /** At most one additional shrink for drift discovered during a verification read. */
     public function containDrift(bool $save, ?string $unexecuted): void
     {

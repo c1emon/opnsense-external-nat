@@ -26,22 +26,19 @@ final class OperationFacts
         return $addresses === null ? null : in_array($address, $addresses, true);
     }
 
-    /** A reload must retain every live binding. A waiting candidate may bind to the current device. */
-    public static function device(MappingOperation $run, array $live, ?string $candidate = null): ?string
+    /** Collect one fresh interface and local-address sample alongside an explicit PF inspection. */
+    public static function allocation(MappingOperation $run, array $pf): array
     {
-        $facts = self::interfaceFacts($run);
+        return self::interfaceFacts($run) + ['local' => self::localAddresses($run), 'nat' => $pf['nat']];
+    }
+
+    public static function opening(MappingOperation $run, array $pf): array
+    {
+        $facts = self::allocation($run, $pf);
         if (!$run->state['registerAnchors'] || $run->store->snapshot()['revision'] !== $run->state['revision']) {
             throw new RuntimeException('Interface unavailable');
         }
-        foreach ($live as $row) {
-            if ($row['device'] !== $facts['device'] || !self::available($facts, $row['entry']['externalAddress'])) {
-                return null;
-            }
-        }
-        if ($candidate !== null && !self::available($facts, $candidate)) {
-            return null;
-        }
-        return $facts['device'];
+        return $facts;
     }
 
     public static function interfaceFacts(MappingOperation $run): array

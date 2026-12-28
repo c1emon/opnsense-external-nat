@@ -149,14 +149,17 @@ final class MappingWithdrawal
                 $row['reason'] = 'LocalDenied';
             } elseif ($current && empty($run->state['policyUnreadable'])) {
                 $reason = StaticAllocation::eligibility($run->state, $row['entry'], $current);
+                // A recovered candidate still needs the shared reload check. Leave its last
+                // journal entry intact until a new attempt or a confirmed restriction.
+                if ($reason === null && !$full) {
+                    continue;
+                }
                 if (in_array($reason, ['NoAddress', 'LinkDown'], true)) {
                     $row['phase'] = 'Paused';
                 } elseif ($row['endpointVersion'] === null) {
                     $row['phase'] = 'Active';
                 }
-                if ($row['endpointVersion'] === null || $reason !== null || $full) {
-                    $row['reason'] = $reason ?? 'CapacityExceeded';
-                }
+                $row['reason'] = $reason ?? 'CapacityExceeded';
             }
             $run->state['records'][$key] = $row;
         }
