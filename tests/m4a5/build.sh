@@ -25,13 +25,21 @@ for root in . lab; do
     sha256 "$root/$pkg"
 done
 a=/usr/local/opnsense/scripts/external-nat/admin.php
+inspect_empty() {
+    php /usr/local/opnsense/scripts/external-nat/inspect.php
+    # Coalesced prompts can return early. Keep the worker idle during the single check.
+    /usr/local/bin/flock -s -w 15 /var/run/external-nat.worker php "$a" inspect-anchors || {
+        rc=$?
+        echo "Worker lock or anchor inspection failed (exit $rc)" >&2
+        return "$rc"
+    }
+}
 pkg add "$pkg"
 pkg check -s os-external-nat
 php "$a" initialize-new
 php "$a" enable-anchors 0
 configctl filter reload
-php /usr/local/opnsense/scripts/external-nat/inspect.php
-php "$a" inspect-anchors
+inspect_empty
 installed=/usr/local/opnsense/mvc/app/library/Clemon/ExternalNat/VerifiedBuild.php
 cmp "$gate" "$installed"
 pkg add -f "lab/$pkg"
@@ -40,5 +48,4 @@ pkg check -s os-external-nat
 cmp "lab/$gate" "$installed"
 configctl cron restart
 crontab -l | grep -F '/usr/local/sbin/configctl -d external-nat inspect'
-php /usr/local/opnsense/scripts/external-nat/inspect.php
-php "$a" inspect-anchors
+inspect_empty

@@ -15,7 +15,7 @@ d status
 d pf
 ```
 
-[构建脚本](build.sh)仅在 lab/ 副本替换 [VerifiedBuild.php](VerifiedBuild.php)，分别记录两个 0.10.0 包的 SHA-256，安装默认候选并验空后切换实验包。归档证据应区分两个包。重启后先核对版本、地址、路由，恢复环境变量和工作目录。确认原 jail 及收据文件已随临时环境释放后才能重建后端。PPPoE 来宾改用 [PPPoE 后端](pppoe/backend.sh)。
+[构建脚本](build.sh)仅在 lab/ 副本替换 [VerifiedBuild.php](VerifiedBuild.php)，分别记录两个 0.10.0 包的 SHA-256，安装默认候选并验空后切换实验包。归档证据应区分两个包。[R5](../../docs/m4a5-r5.md) 后，构建脚本在两次安装后分别等待巡检 worker 共享锁，最多 15 秒，持锁验空一次。超时或验空失败即停止。重启后先核对版本、地址、路由，恢复环境变量和工作目录。确认原 jail 及收据文件已随临时环境释放后才能重建后端。PPPoE 来宾改用 [PPPoE 后端](pppoe/backend.sh)。
 
 | CLI 编号 | 入口 | 目标 |
 | --- | --- | --- |
