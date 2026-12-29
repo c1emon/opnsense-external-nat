@@ -28,8 +28,8 @@
                 <div id="en-selected" aria-live="polite"></div>
             </div>
         </div>
-        <div class="panel panel-danger">
-            <div class="panel-heading"><strong>Retirement</strong></div>
+        <div class="panel panel-default">
+            <div class="panel-heading"><strong>Retirement · Permanent action</strong></div>
             <div class="panel-body">
                 <p>Persistently block new openings and withdraw all entries. Continue monitoring, cleanup and handover. Starting retirement does not authorize uninstall.</p>
                 <p><label><input type="checkbox" id="en-retire-consent" disabled> I confirm permanent retirement of this gateway and withdrawal of all entries.</label></p>

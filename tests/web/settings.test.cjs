@@ -16,6 +16,18 @@ const policy = {
 const impact = {affected: ['test-id'], stopped: ['test-id'], withdrawals: ['test-id'], rebindRequired: null};
 const snapshot = configuration => ({configuration, registerAnchors: true, usedMappings: 1, usedEndpoints: 2});
 
+test('native text controls and grid columns fit the settings panels', async t => {
+    const page = await open(t, 'settings', () => snapshot(policy));
+    await page.waitForSelector('#en-rule-1');
+    assert.equal(await page.locator('#en-settings input:not([type])').count(), 0);
+    await page.addStyleTag({content:'.row {margin-inline:-19px}'});
+    for (const width of [1200, 360]) {
+        await page.setViewportSize({width, height:800});
+        assert(await page.locator('#en-settings .panel, #en-rules .well').evaluateAll(
+            panels => panels.every(panel => panel.scrollWidth <= panel.clientWidth)));
+    }
+});
+
 test('policy editor preserves grants and explicit sharing, invalidates review and reports committed risks', async t => {
     let current = policy;
     const posts = [];

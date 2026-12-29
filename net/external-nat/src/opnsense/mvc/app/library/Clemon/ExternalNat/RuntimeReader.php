@@ -34,6 +34,11 @@ final class RuntimeReader
     public static function nameAvailable(): bool
     {
         $anchors = self::read(['/sbin/pfctl', '-s', 'Anchors'], true);
+        return self::nameUnused($anchors);
+    }
+
+    private static function nameUnused(string $anchors): bool
+    {
         return preg_match('~^\h*/?external-nat(?:/|\s|$)~m', $anchors) === 0;
     }
 
@@ -52,7 +57,7 @@ final class RuntimeReader
         ];
     }
 
-    public static function pf(): array
+    private static function requireEnabled(): void
     {
         $pf = ['/sbin/pfctl'];
         $status = self::read([...$pf, '-si']);
@@ -62,6 +67,40 @@ final class RuntimeReader
         if (!str_starts_with($status, 'Status: Enabled ')) {
             throw new RuntimeException('PF unavailable');
         }
+    }
+
+    /** Management only. Never substitute an absent name for a child rule read on the data path. */
+    public static function mountAbsent(): bool
+    {
+        $read = static function (): array {
+            self::requireEnabled();
+            $main = self::collect([
+                'nat' => ['/sbin/pfctl', '-Psn'],
+                'filter' => ['/sbin/pfctl', '-Psr'],
+                'names' => ['/sbin/pfctl', '-s', 'Anchors'],
+            ]);
+            foreach ($main as $key => $raw) {
+                $main[$key] = PfObservation::lines($raw) ?? throw new RuntimeException('Incomplete mount probe');
+            }
+            return $main;
+        };
+        $first = $read();
+        $last = $read();
+        if (!PfObservation::bothHooksAbsent(['stable' => $first === $last] + $last)) {
+            return false;
+        }
+        foreach ($last['names'] as $name) {
+            if (trim($name) === '' || !self::nameUnused($name)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    public static function pf(): array
+    {
+        self::requireEnabled();
+        $pf = ['/sbin/pfctl'];
         $anchor = ['/sbin/pfctl', '-a', 'external-nat'];
         // Only the five independent reads within this pass may overlap.
         // PfObservation starts its second pass after all of these have exited.

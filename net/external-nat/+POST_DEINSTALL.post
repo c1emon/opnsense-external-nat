@@ -1,0 +1,4 @@
+# Refresh the native autocron entries after the plugin files change.
+if [ -f /conf/config.xml ] && [ -x /usr/local/sbin/pluginctl ]; then
+    /usr/local/sbin/pluginctl -s cron restart
+fi

@@ -92,8 +92,10 @@ test('maintenance invalidates the separate integration check and blocks overlapp
         if (path === 'management/status') return status;
         if (path === 'maintenance/verify') return {revision:'7',registerAnchors:true,anchors:'Mismatch',protected:false};
         if (path === 'maintenance/retry') return new Promise(resolve => started(resolve));
-    }, {fragments:['maintenance','setup'],scripts:['maintenance','setup']});
+    }, {fragments:['setup','maintenance'],scripts:['maintenance','setup']});
     page.on('dialog', dialog => dialog.accept());
+    await page.waitForSelector('#en-new', {state:'hidden'});
+    assert.match(await page.innerText('#en-maint .panel-default:has(#en-retire) .panel-heading'), /Permanent action/);
     await page.click('#en-check');
     await page.waitForSelector('#en-apply:enabled');
     await page.click('#en-retry');
@@ -113,7 +115,7 @@ for (const late of [false, true]) {
             if (path === 'management/status') return status;
             if (path === 'maintenance/enable') return enable.promise;
             if (path === 'maintenance/disable') return {...response, revision:'9'};
-        }, {fragments:['maintenance','setup'], scripts:['maintenance','setup'], emergency:true, summary:true});
+        }, {fragments:['setup','maintenance'], scripts:['maintenance','setup'], emergency:true, summary:true});
         page.on('dialog', dialog => dialog.accept());
         await page.click('#en-enable');
         await page.waitForSelector('#en-maint fieldset:disabled');

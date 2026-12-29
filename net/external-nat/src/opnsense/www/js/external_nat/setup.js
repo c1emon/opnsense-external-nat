@@ -15,8 +15,8 @@ $(function () {
         $('#en-check,#en-fresh').prop('disabled', true);
         ENat.syncControls();
         notice(result, 'info', 'Checking deployment…');
+        let message = '';
         try {
-            let message = '';
             if (action) {
                 const reply = await api('maintenance/' + action, body);
                 if (action === 'reload') {
@@ -25,7 +25,22 @@ $(function () {
                     message = action === 'initialize' ? 'Storage initialized. ' : 'Registration saved. ';
                 }
             }
-            const info = await api('maintenance/verify', {});
+            if (ticket !== generation) return;
+            let info;
+            // The native reload can wake the inspector before releasing the filter lock.
+            // Retry only verification after a busy response. Never resubmit the reload.
+            const delays = action === 'reload' ? [750, 1500] : [];
+            while (ticket === generation) {
+                try {
+                    info = await api('maintenance/verify', {});
+                    break;
+                } catch (error) {
+                    if (ticket !== generation) return;
+                    if (error.status !== 503 || !delays.length) throw error;
+                    notice(result, 'info', message + 'Waiting to verify firewall integration…');
+                    await new Promise(resolve => setTimeout(resolve, delays.shift()));
+                }
+            }
             if (ticket !== generation) return;
             if (!/^(0|[1-9]\d*)$/.test(info.revision) || typeof info.revision !== 'string'
                 || typeof info.registerAnchors !== 'boolean') throw Error('Incomplete verification');
@@ -51,7 +66,7 @@ $(function () {
                 const reason = err.message === 'AlreadyMounted' ? 'Already mounted.' : 'Mount state unknown.';
                 notice(result, 'warning', reason + ' No global reload requested. Verify integration again.');
             } else {
-                notice(result, 'danger', err.message + '. Outcome unconfirmed. Verify again before repeating any action. Do not recreate missing storage.');
+                notice(result, 'danger', message + err.message + '. Outcome unconfirmed. Verify again before repeating any action. Do not recreate missing storage.');
             }
         } finally {
             $('#en-check,#en-fresh').prop('disabled', false);

@@ -146,6 +146,10 @@ final class ManagementService
         try {
             if (!$state['registerAnchors']) {
                 $nameAvailable = RuntimeReader::nameAvailable();
+            } elseif (!$state['records'] && !$state['orphans'] && !$this->protectedGateway($state, $lock)
+                && RuntimeReader::nameAvailable()) {
+                // Before the first mount FreeBSD rejects reads scoped to the absent child.
+                $anchors = RuntimeReader::mountAbsent() ? 'Mismatch' : 'Unknown';
             } else {
                 $run = new MappingOperation($this->store, $lock, [], $filter);
                 $run->state = $state;

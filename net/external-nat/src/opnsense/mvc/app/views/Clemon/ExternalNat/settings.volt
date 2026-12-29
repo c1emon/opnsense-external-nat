@@ -10,10 +10,10 @@
             <div class="panel panel-default">
                 <div class="panel-heading"><strong>Ingress &amp; capacity</strong></div>
                 <div class="panel-body">
-                    <div class="row">
+                    <div class="clearfix">
                         <div class="col-sm-4 form-group">
                             <label for="en-interface">Logical interface</label>
-                            <input id="en-interface" name="interface" class="form-control" pattern="[a-zA-Z][a-zA-Z0-9_]*" required>
+                            <input type="text" id="en-interface" name="interface" class="form-control" pattern="[a-zA-Z][a-zA-Z0-9_]*" required>
                             <small>Locked while declarations exist.</small>
                         </div>
                         <div class="col-sm-4 form-group">
@@ -56,7 +56,7 @@
             </div>
             <div class="panel panel-default">
                 <div class="panel-heading"><strong>Timing</strong></div>
-                <div class="panel-body row">
+                <div class="panel-body clearfix">
                     <div class="col-sm-6">
                         <label for="en-wait">Dynamic stability wait (seconds)</label>
                         <input id="en-wait" name="stabilitySeconds" type="number" min="1" max="86400" step="1" class="form-control" required>

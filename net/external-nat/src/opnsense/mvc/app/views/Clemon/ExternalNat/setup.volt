@@ -1,6 +1,14 @@
 <section id="en-setup">
     <h3>Firewall integration</h3>
     <div id="en-setup-result" role="status"></div>
+    <details id="en-new" class="panel panel-default">
+        <summary class="panel-heading"><strong>New installation only</strong> — Initialize storage here. Never recreate missing storage on an existing gateway.</summary>
+        <div class="panel-body">
+            <p>Initialize only on a new gateway. Missing storage can mean data loss. If previously deployed, isolate the gateway and investigate the independent SQLite backup before proceeding.</p>
+            <label><input type="checkbox" id="en-fresh"> I confirm this is a new deployment with no previous mapping obligations.</label>
+            <p><button type="button" id="en-init" class="btn btn-default" disabled>Initialize storage</button></p>
+        </div>
+    </details>
     <div class="panel panel-default">
         <div class="panel-heading"><strong>Deployment checks</strong></div>
         <div class="panel-body">
@@ -17,12 +25,4 @@
             <button type="button" class="btn btn-primary" id="en-apply" disabled>Reload firewall…</button>
         </div>
     </div>
-    <details id="en-new" class="panel panel-default">
-        <summary class="panel-heading">New installation only</summary>
-        <div class="panel-body">
-            <p>Initialize only on a new gateway. Missing storage can mean data loss. If previously deployed, isolate the gateway and investigate the independent SQLite backup before proceeding.</p>
-            <label><input type="checkbox" id="en-fresh"> I confirm this is a new deployment with no previous mapping obligations.</label>
-            <p><button type="button" id="en-init" class="btn btn-default" disabled>Initialize storage</button></p>
-        </div>
-    </details>
 </section>

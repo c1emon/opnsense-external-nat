@@ -70,7 +70,7 @@ $(function () {
                 edited();
             }).appendTo(box);
         $('<label class="checkbox-inline">').append(checkbox('Enabled', rule.enabled, on => rule.enabled = on), ' Enabled').appendTo(box);
-        const name = $('<input class="form-control" required>').val(rule.name)
+        const name = $('<input type="text" class="form-control" required>').val(rule.name)
             .on('input', function () { rule.name = this.value; edited(); });
         $('<div class="form-group">').append($('<label>Rule name</label>').attr('for', 'en-rule-' + index),
             name.attr('id', 'en-rule-' + index)).appendTo(box);
@@ -85,11 +85,11 @@ $(function () {
                 line.append(' ', $('<label class="checkbox-inline">').append(control, value));
             }
         }
-        const row = $('<div class="row">').appendTo(box);
+        const row = $('<div class="clearfix">').appendTo(box);
         for (const key of ['externalCIDRs', 'targetCIDRs', 'externalPorts', 'targetPorts']) {
             const id = 'en-' + key + '-' + index;
             const label = (key.startsWith('external') ? 'External' : 'Target') + (key.endsWith('Ports') ? ' ports' : ' CIDRs');
-            const input = $('<input class="form-control">').attr('id', id).prop('required', key === 'externalPorts')
+            const input = $('<input type="text" class="form-control">').attr('id', id).prop('required', key === 'externalPorts')
                 .val((rule[key] || []).join(', ')).on('input', function () {
                     if (this.value.trim()) rule[key] = this.value.split(',').map(value => value.trim());
                     else delete rule[key];
