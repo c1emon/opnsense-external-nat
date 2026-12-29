@@ -1,10 +1,13 @@
-<section class="page-content-main" id="enat" data-save="{% if canSave %}1{% else %}0{% endif %}">
+<section class="page-content-main" id="enat" data-settings="{% if canSettings %}1{% else %}0{% endif %}" data-maintain="{% if canMaintain %}1{% else %}0{% endif %}" data-save="{% if canSave %}1{% else %}0{% endif %}">
     <div class="clearfix">
         {% if canDisable %}
         <button type="button" class="btn btn-danger pull-right" id="en-stop">{{ lang._('Emergency disable') }}</button>
         {% endif %}
         <h2>{{ lang._('External NAT') }}</h2>
     </div>
+    {% if section != 'status' %}
+        <p id="en-gateway-summary" class="text-muted" role="status"></p>
+    {% endif %}
     <div id="en-stop-result" role="alert"></div>
     <ul class="nav nav-tabs">
         <li {% if section == 'status' %}class="active"{% endif %}><a href="/ui/external_nat">{{ lang._('Status') }}</a></li>
@@ -27,7 +30,7 @@
         {{ partial('Clemon/ExternalNat/setup') }}
         <script src="{{ cache_safe('/ui/js/external_nat/setup.js') }}"></script>
     {% else %}
-        <h3>{{ lang._('Gateway') }}</h3>
-        <p>{{ lang._('Use Maintenance to check the firewall integration and Settings to manage local authorization.') }}</p>
+        {{ partial('Clemon/ExternalNat/status') }}
+        <script src="{{ cache_safe('/ui/js/external_nat/status.js') }}"></script>
     {% endif %}
 </section>

@@ -11,10 +11,25 @@ final class Snapshot
         [$state, $pending, $hint, $disabling] = $store->locked(static fn($lock) => [
             $store->operationState(), StateStore::markers($lock), $store->hint->get(), $store->disabling(),
         ]);
-        $combinations = StaticProfile::combinations($state['rules']);
         $build = DeviceCapabilities::build();
         $sharingKnown = !DeviceCapabilities::sharing($state, $build)->blocked($state['records']);
-        $data = [
+        $data = self::summary($state, $pending, $disabling, $build) + [
+            'runtimeKnown' => $sharingKnown && isset($hint['pf'], $hint['binding'], $hint['local'], $hint['device'], $hint['runtime']),
+            'changeToken' => $sharingKnown && !$pending && !$disabling && empty($state['policyUnreadable'])
+                && ($hint['revision'] ?? null) === $state['revision'] ? ($hint['token'] ?? null) : null,
+            'inspection' => array_intersect_key($hint, array_flip(['ready', 'checkedAt', 'failure', 'pfUnavailable'])),
+        ];
+        if ($console) {
+            $data['retries'] = array_values(array_map(static fn($row) => ['mappingId' => $row['entry']['mappingId']] + $row['retry'],
+                array_filter($state['records'], static fn($row) => isset($row['retry']))));
+        }
+        return $data;
+    }
+
+    public static function summary(array $state, array $pending, bool $disabling, array $build): array
+    {
+        $combinations = StaticProfile::combinations($state['rules']);
+        return [
             'revision' => $state['revision'], 'maxMappings' => $state['maxMappings'],
             'maxEndpoints' => $state['maxEndpoints'], 'registerAnchors' => $state['registerAnchors'],
             'interface' => $state['interface'], 'authorized' => $combinations !== [], 'combinations' => $combinations,
@@ -22,22 +37,13 @@ final class Snapshot
             'stabilitySeconds' => $state['stabilitySeconds'], 'inspectionMinutes' => $state['inspectionMinutes'],
             'usage' => StaticAllocation::usage($state['records']),
             'incidents' => StateStore::publicIncidents($state['incidents'] + ($pending['incidents'] ?? [])),
-            'runtimeKnown' => $sharingKnown && isset($hint['pf'], $hint['binding'], $hint['local'], $hint['device'], $hint['runtime']),
             'pending' => (bool)$state['orphans'] || (bool)array_filter($state['records'],
                 static fn($row) => $row['withdraw'] || $row['confirming'] || $row['result'] === 'Pending'),
             'policyUnreadable' => !empty($state['policyUnreadable']),
             'saveFailed' => (bool)$pending, 'disabling' => $disabling,
             'emergencyDisabled' => $state['emergencyDisabled'], 'retiring' => $state['retiring'],
-            'changeToken' => $sharingKnown && !$pending && !$disabling && empty($state['policyUnreadable'])
-                && ($hint['revision'] ?? null) === $state['revision'] ? ($hint['token'] ?? null) : null,
-            'inspection' => array_intersect_key($hint, array_flip(['ready', 'checkedAt', 'failure', 'pfUnavailable'])),
             'rollbackId' => $pending['rollback']['rollbackId'] ?? $state['rollbackId'],
-        ];
-        if ($console) {
-            $data['retries'] = array_values(array_map(static fn($row) => ['mappingId' => $row['entry']['mappingId']] + $row['retry'],
-                array_filter($state['records'], static fn($row) => isset($row['retry']))));
-        }
-        return $data + $build;
+        ] + $build;
     }
 
     public static function limits(array $data): array
@@ -62,20 +68,25 @@ final class Snapshot
     {
         $complete = isset($data['emergencyDisabled'], $data['retiring'])
             && empty($data['saveFailed']) && empty($data['disabling']);
-        $degraded = !empty($data['policyUnreadable']) || !empty($data['saveFailed']) || !empty($data['incidents'])
-            || !empty($data['rollbackId']) || !empty($data['disabling']) || !empty($data['retiring'])
-            || !empty($data['emergencyDisabled']) || !empty($data['pending']) || !empty($data['inspection']['failure'])
-            || !empty($data['inspection']['pfUnavailable']);
         $ready = !empty($data['changeToken']) && $complete && !empty($data['inspection']['ready']) && !empty($data['runtimeKnown'])
             && !empty($data['registerAnchors']);
         return [
             'changeToken' => $data['changeToken'] ?? null,
-            'health' => $degraded ? 'Degraded' : ($ready ? 'Ready' : 'Unknown'),
+            'health' => self::health($data, $ready),
             'usage' => $data['usage'],
             'protection' => ['complete' => $complete,
                 'emergencyDisabled' => $data['emergencyDisabled'] ?? null, 'retiring' => $data['retiring'] ?? null,
                 'incidents' => $data['incidents'] ?? []],
         ];
+    }
+
+    public static function health(array $data, bool $ready): string
+    {
+        $degraded = !empty($data['policyUnreadable']) || !empty($data['saveFailed']) || !empty($data['incidents'])
+            || !empty($data['rollbackId']) || !empty($data['disabling']) || !empty($data['retiring'])
+            || !empty($data['emergencyDisabled']) || !empty($data['pending']) || !empty($data['inspection']['failure'])
+            || !empty($data['inspection']['pfUnavailable']);
+        return $degraded ? 'Degraded' : ($ready ? 'Ready' : 'Unknown');
     }
 
     public static function fetch(): ?array

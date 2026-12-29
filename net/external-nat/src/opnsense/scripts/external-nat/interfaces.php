@@ -10,6 +10,7 @@ if (PHP_SAPI !== 'cli' || $argc !== 1) {
 require_once '/usr/local/opnsense/mvc/app/library/Clemon/ExternalNat/autoload.php';
 
 try {
+    (new \Clemon\ExternalNat\GatewayAccess())->record();
     $data = InterfaceQuery::snapshot(new StateStore());
     echo json_encode($data, JSON_THROW_ON_ERROR), PHP_EOL;
 } catch (Throwable $error) {

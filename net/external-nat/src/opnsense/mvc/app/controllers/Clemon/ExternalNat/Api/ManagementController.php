@@ -11,6 +11,11 @@ class ManagementController extends ApiControllerBase
     use CanonicalRoute;
     use ManagementAction;
 
+    public function statusAction(): array
+    {
+        return $this->manage('management/status', 'status', get: true, readOnly: true);
+    }
+
     public function mappingsAction(): array
     {
         return $this->manage('management/mappings', 'mappings', readOnly: true);

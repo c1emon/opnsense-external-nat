@@ -40,6 +40,9 @@ try {
     if ($manage) {
         $send(ManagementRequest::execute($store, $action, $raw));
     } else {
+        if (!in_array($action, MappingRequest::MAINTENANCE, true)) {
+            (new \Clemon\ExternalNat\GatewayAccess())->record();
+        }
         (new MappingService($store))->dispatch($action, $raw, $send);
     }
 } catch (Throwable $error) {

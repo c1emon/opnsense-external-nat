@@ -106,3 +106,8 @@ foreach (ManagementRequest::ACTIONS as $action) {
     verify(substr_count($configd, "[$action]\n") === 1);
     verify(str_contains($configd, "mapping.php $action\nparameters:%s\ntype:script\n"));
 }
+
+$status = new Api\ManagementController($basePath . 'management/status', '');
+verify($status->statusAction()['test'] === 'status');
+ACL::$paths = array_keys($paths, 'page-external-nat-read');
+verify($status->statusAction()['error']['code'] === 'LocalDenied');

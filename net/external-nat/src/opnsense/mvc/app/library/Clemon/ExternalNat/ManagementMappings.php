@@ -36,28 +36,9 @@ final class ManagementMappings
             }
             return [$state, StateStore::markers($lock), $store->disabling(), ManagementEvidence::read($store, $state)];
         });
-        $fresh = $sample['fresh'] && !$markers && !$disabling && empty($state['policyUnreadable'])
-            && self::consistent($state['records'], $sample['mappings']);
-        $header = ['revision' => $state['revision'], 'checkedAt' => $sample['checkedAt'], 'fresh' => $fresh,
-            'source' => $sample['source'], 'sampleId' => $sample['sampleId'] ?? null];
-        $restrictions = array_keys(array_filter([
-            'EmergencyDisabled' => $disabling || $state['emergencyDisabled'], 'Retiring' => $state['retiring'],
-            'RollbackProtected' => $state['rollbackId'] !== null || isset($markers['rollback']),
-            'Incident' => $state['incidents'] || isset($markers['incidents']),
-            'RecoveryBlocked' => $markers, 'PolicyUnreadable' => !empty($state['policyUnreadable']),
-        ]));
-        $attempts = $rows = [];
-        foreach ($state['records'] as $key => $record) {
-            if (!DynamicRows::parent($record)) {
-                $attempts[$record['parent'] ?? $key][$key] = $record;
-            }
-        }
-        foreach ($state['records'] as $key => $record) {
-            if (isset($record['parent']) || ($action === 'detail' && $query['mappingId'] !== $record['entry']['mappingId'])) {
-                continue;
-            }
-            $view = $fresh ? ($sample['mappings'][$key] ?? null) : null;
-            $row = self::row($record, $attempts[$key] ?? [], $view, $restrictions, $markers);
+        [$header, $projection] = self::project($state, $markers, $disabling, $sample, $query['mappingId'] ?? null);
+        $rows = [];
+        foreach ($projection as $row) {
             if ($action === 'detail') {
                 return $header + compact('row');
             }
@@ -135,6 +116,39 @@ final class ManagementMappings
         return stripos(implode("\n", $terms), trim($query['search'])) !== false;
     }
 
+    /** Stream the same logical rows for Status and Mappings without retaining endpoint details. */
+    public static function project(array $state, array $markers, bool $disabling, array $sample, ?string $mappingId = null): array
+    {
+        $fresh = $sample['fresh'] && !$markers && !$disabling && empty($state['policyUnreadable'])
+            && self::consistent($state['records'], $sample['mappings']);
+        $header = ['revision' => $state['revision'], 'checkedAt' => $sample['checkedAt'], 'fresh' => $fresh,
+            'source' => $sample['source'], 'sampleId' => $sample['sampleId'] ?? null];
+        $restrictions = array_keys(array_filter([
+            'EmergencyDisabled' => $disabling || $state['emergencyDisabled'], 'Retiring' => $state['retiring'],
+            'RollbackProtected' => $state['rollbackId'] !== null || isset($markers['rollback']),
+            'Incident' => $state['incidents'] || isset($markers['incidents']),
+            'RecoveryBlocked' => $markers, 'PolicyUnreadable' => !empty($state['policyUnreadable']),
+        ]));
+        return [$header, self::rows($state, $markers, $fresh ? $sample['mappings'] : [], $restrictions, $mappingId)];
+    }
+
+    private static function rows(array $state, array $markers, array $views, array $restrictions, ?string $mappingId): \Generator
+    {
+        $attempts = [];
+        foreach ($state['records'] as $key => $record) {
+            if (!DynamicRows::parent($record)) {
+                $attempts[$record['parent'] ?? $key][$key] = $record;
+            }
+        }
+        foreach ($state['records'] as $key => $record) {
+            if (isset($record['parent']) || ($mappingId !== null && $mappingId !== $record['entry']['mappingId'])) {
+                continue;
+            }
+            $view = $views[$key] ?? null;
+            yield self::row($record, $attempts[$key] ?? [], $view, $restrictions, $markers);
+        }
+    }
+
     private static function validReasons(mixed $reasons): bool
     {
         if (!is_array($reasons) || !array_is_list($reasons)) {
@@ -148,7 +162,7 @@ final class ManagementMappings
         return true;
     }
 
-    private static function timestamp(mixed $value): bool
+    public static function timestamp(mixed $value): bool
     {
         return is_string($value) && preg_match('/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\+00:00$/D', $value)
             && gmdate('c', (int)strtotime($value)) === $value;

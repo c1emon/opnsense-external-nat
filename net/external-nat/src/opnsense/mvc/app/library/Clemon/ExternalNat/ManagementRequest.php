@@ -5,7 +5,7 @@ namespace Clemon\ExternalNat;
 final class ManagementRequest
 {
     public const ACTIONS = ['settings', 'preflight', 'commit', 'initialize', 'register', 'reload', 'verifyanchors',
-        'mappings', 'detail', 'verifyruntime'];
+        'mappings', 'detail', 'verifyruntime', 'status'];
     public const LIMIT = 262144;
 
     public static function execute(StateStore $store, string $action, string $raw): array
@@ -13,6 +13,9 @@ final class ManagementRequest
         try {
             if (!in_array($action, self::ACTIONS, true) || strlen($raw) > self::LIMIT) {
                 throw new \InvalidArgumentException();
+            }
+            if ($action === 'status' && $raw === '') {
+                return ManagementStatus::read($store) + ['lastAccess' => (new GatewayAccess())->last()];
             }
             if ($action === 'mappings' || $action === 'detail') {
                 return ManagementMappings::query($store, $action, $raw);

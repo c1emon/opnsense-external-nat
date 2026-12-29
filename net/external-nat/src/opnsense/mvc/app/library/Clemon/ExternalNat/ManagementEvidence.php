@@ -10,6 +10,14 @@ final class ManagementEvidence
     private const UNKNOWN = ['checkedAt' => null, 'revision' => null, 'source' => null,
         'complete' => false, 'fresh' => false, 'mappings' => []];
 
+    public static function timely(int $checkedAt, int $tick, int $inspectionMinutes): bool
+    {
+        $age = time() - $checkedAt;
+        $elapsed = intdiv(hrtime(true), 1000000000) - $tick;
+        return $age >= 0 && $elapsed >= 0 && abs($age - $elapsed) <= 2
+            && max($age, $elapsed) <= ($inspectionMinutes + 1) * 60;
+    }
+
     /** Called with the operation lock held. The hint token is invalidated by boot and failed observations. */
     public static function read(StateStore $store, array $state): array
     {
@@ -28,10 +36,7 @@ final class ManagementEvidence
                 || !in_array($data['source'] ?? null, ['observe', 'inspection', 'snapshot', 'manual'], true)) {
                 return self::UNKNOWN;
             }
-            $age = time() - $data['checkedAt'];
-            $elapsed = intdiv(hrtime(true), 1000000000) - $data['tick'];
-            $fresh = $age >= 0 && $elapsed >= 0 && abs($age - $elapsed) <= 2
-                && max($age, $elapsed) <= ($state['inspectionMinutes'] + 1) * 60
+            $fresh = self::timely($data['checkedAt'], $data['tick'], $state['inspectionMinutes'])
                 && $store->hint->token($state['revision']) === $data['token'] && !$store->disabling();
             return ['sampleId' => $data['sampleId'], 'checkedAt' => $data['checkedAt'], 'source' => $data['source'], 'revision' => $data['revision'],
                 'complete' => $fresh, 'fresh' => $fresh, 'mappings' => $fresh ? $data['mappings'] : []];

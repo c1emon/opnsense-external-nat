@@ -4,7 +4,8 @@
         #en-list .en-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 14px 0 }
         #en-list .en-bar h3, #en-list .en-bar span:first-child { margin: 0 auto 0 0 }
         #en-list .en-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(145px, 100%), 1fr)); gap: 10px }
-        #en-list .en-summary { display: grid; grid-template-columns: 2fr 2fr 1fr 1fr; gap: 12px; align-items: start }
+        #en-list .en-summary { padding: 15px; display: grid; grid-template-columns: 2fr 2fr 1fr 1fr; gap: 12px; align-items: start }
+        #en-list .en-grid select { font-weight: normal }
         #en-list .en-summary button { text-align: left; white-space: normal; padding: 0; overflow-wrap: anywhere }
         #en-list .en-summary small, #en-list .en-grid strong { display: block }
         #en-list .panel, #en-list .well { margin-bottom: 8px }

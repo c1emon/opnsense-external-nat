@@ -62,7 +62,12 @@ final class Reconciliation
             if ($failure) {
                 $hint['token'] = null;
             }
-            $run->store->hint->set(['checkedAt' => gmdate('c'), 'failure' => $failure] + $hint);
+            $checkedAt = gmdate('c');
+            if (!$failure) {
+                $hint['lastSuccess'] = $checkedAt;
+                $hint['lastSuccessTick'] = intdiv(hrtime(true), 1000000000);
+            }
+            $run->store->hint->set(['checkedAt' => $checkedAt, 'failure' => $failure] + $hint);
         }
         // Outage recovery above can give a failed attempt an early retry.
         if (!$failure && $view['steady'] && !$run->early && empty($hint['failure'])) {

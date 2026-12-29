@@ -75,6 +75,15 @@ $(function () {
     }
 
     let query = {page: 1, size: 25}, revision, expanded, generation = 0, verifyRequested = false;
+    // Only accept the enumerated filters used by links from Status.
+    const params = new URLSearchParams(location.search);
+    for (const name of ['risk', 'phase']) {
+        const control = filters.find('select[name=' + name + ']')[0];
+        const value = params.get(name);
+        if (value && [...control.options].some(option => option.value === value)) {
+            control.value = query[name] = value;
+        }
+    }
     let displayed;
     function pagination() {
         $('#en-prev').prop('disabled', !displayed || displayed.page <= 1);
@@ -90,7 +99,7 @@ $(function () {
             const open = m.mappingId === selected?.row.mapping.mappingId;
             const button = $('<button type="button" class="btn btn-link">').data('id', m.mappingId)
                 .attr('aria-expanded', String(open)).text((open ? '− ' : '+ ') + m.mappingId);
-            const summary = $('<div class="panel-body en-summary">').append(
+            const summary = $('<div class="en-summary">').append(
                 $('<div>').append(button, $('<small>').text('Owner · ' + (m.metadata?.owner || 'Unknown'))),
                 $('<div>').text([m.interface, m.family, m.protocol, m.externalPort].join(' · '))
                     .append($('<small>').text(m.addressType + ' · ' + m.mode))
@@ -106,7 +115,7 @@ $(function () {
         $('#en-rows').empty().append(rows);
         if (focus) rows.find('button').filter((_, el) => $(el).data('id') === focus)[0]?.focus({preventScroll: true});
         displayed = {page: data.page, size: data.size, total: data.total};
-        $('#en-count').text(data.total + ' declarations · Page ' + data.page + ' of ' + Math.max(1, Math.ceil(data.total / data.size)));
+        $('#en-count').text(data.total + (data.total === 1 ? ' declaration · Page ' : ' declarations · Page ') + data.page + ' of ' + Math.max(1, Math.ceil(data.total / data.size)));
         $('#en-asof').text('Revision ' + data.revision + ' · Retrieved ' + new Date().toLocaleString()
             + ' · PF sample ' + time(data.checkedAt) + ' · Source ' + (data.source || 'unknown') + (data.fresh && data.checkedAt ? '' : ' (historical or unknown)'));
         if (revision !== undefined && revision !== data.revision) {

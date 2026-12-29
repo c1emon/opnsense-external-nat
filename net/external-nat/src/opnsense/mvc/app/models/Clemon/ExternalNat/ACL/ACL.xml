@@ -21,6 +21,7 @@
         <patterns>
             <pattern>ui/external_nat</pattern>
             <pattern>ui/external_nat/index/mappings</pattern>
+            <pattern>api/external_nat/management/status</pattern>
             <pattern>api/external_nat/management/mappings</pattern>
             <pattern>api/external_nat/management/detail</pattern>
             <pattern>api/external_nat/management/verify</pattern>

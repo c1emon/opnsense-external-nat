@@ -30,7 +30,7 @@ async function open(t, name, dispatch, options = {}) {
             await route.fulfill({status:e.status || 500, json:{error:{code:e.message}}});
         }
     });
-    await page.goto('http://local.test/');
+    await page.goto('http://local.test/' + (options.query || ''));
     await page.addStyleTag({content:read(require.resolve('bootstrap/dist/css/bootstrap.css'))});
     await page.addScriptTag({path:require.resolve('jquery')});
     await page.addScriptTag({path:require.resolve('bootstrap/dist/js/bootstrap.js')});

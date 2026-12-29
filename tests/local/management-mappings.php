@@ -39,6 +39,9 @@ $writes = StaticAnchor::$writes;
 $reads = 0;
 StaticAnchor::$onRead = static function () use (&$reads) { ++$reads; };
 $all = $list();
+$status = ManagementStatus::read($store);
+verify($status['usage'] === ['mappings' => 2, 'endpoints' => 3] && $status['maxMappings'] === 4
+    && $status['maxEndpoints'] === 3 && $status['runtime']['Match'] === 3);
 verify($all['total'] === 2 && $all['fresh'] && is_int($all['checkedAt']));
 verify($all['rows'][0]['mapping']['mappingId'] === 'm-a');
 $page = $list(['page' => 2, 'size' => 1, 'sort' => 'interface', 'order' => 'desc']);

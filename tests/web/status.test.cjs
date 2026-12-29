@@ -1,0 +1,111 @@
+const {test} = require('node:test');
+const assert = require('node:assert/strict');
+const {open} = require('./fixture.cjs');
+
+const sample = {
+    revision: '12', interface: 'wan', registerAnchors: true, authorized: true,
+    health:'Degraded', combinations:['IPv6/DNAT/TCP/Dynamic'], deviceCombinations:['IPv6/DNAT/TCP/Dynamic'],
+    pluginVersion: '0.9', platformVersion: '26.1', compatibility: 'Full',
+    profiles: [{family:'IPv6', mode:'DNAT', protocol:'TCP', addressType:'Dynamic', multipleExternalEntries:['Shared']}],
+    usage: {mappings:1, endpoints:3}, maxMappings:10, maxEndpoints:24,
+    inspectionMinutes: 30, inspection: {checkedAt:'2026-01-02T01:00:00Z', lastSuccess:'2026-01-01T00:30:00Z',
+        failure:'EvidenceIncomplete', pfUnavailable:true},
+    risks:{Withdraw:0, Unknown:0, Restricted:0, Waiting:0, Deviation:0}, orphanCount:0,
+    incidents:[], fresh:true, mounted:true, checkedAt:1770000000, source:'Inspection',
+    runtime:{Match:2, Missing:1, Mismatch:0}, lastAccess:null, nextRetry:null
+};
+const read = (page, label) => page.getByText(label, {exact:true}).locator('+ dd').innerText();
+
+test('priority, unassociated events, safe text, restricted links and narrow screens', async t => {
+    const page = await open(t,'status',(path,body) => {
+        assert.equal(path,'management/status');
+        assert.equal(body,undefined);
+        return {...sample, incidents:[{eventId:'a'.repeat(32), reason:'PortViolation', mappingIds:[], at:null}],
+            policyUnreadable:true, saveFailed:true, rollbackId:'b'.repeat(32), emergencyDisabled:true,
+            pending:true, retiring:true, orphanCount:3, risks:{...sample.risks, Withdraw:1},
+            compatibility:'Unsupported', authorized:false, profiles:[], interface:'<img src=x>',
+            deviceCombinations:[], combinations:[], maxMappings:0, maxEndpoints:2};
+    });
+    await page.setViewportSize({width:320,height:800});
+    await page.getByText('Policy unreadable').waitFor();
+    const text = await page.locator('.list-group').innerText();
+    let previous = -1;
+    for (const label of ['Policy unreadable','Save failed','Rollback protection','PortViolation','a'.repeat(32),
+        'Time: Unknown · Mapping IDs: Unknown','Emergency disabled','Retiring','Pending changes',
+        'Unassociated entries','Withdraw · mappings: 1','Unsupported','No local authorization',
+        'Mapping limit is zero','Endpoint usage exceeds limit']) {
+        const index = text.indexOf(label);
+        assert.ok(index > previous,label);
+        previous = index;
+    }
+    assert.equal(await page.locator('img').count(),0);
+    assert.equal(await page.locator('a[href$="maintenance"],a[href$="settings"]').count(),0);
+    assert.ok(await page.locator('a[href="/ui/external_nat/index/mappings?risk=Withdraw"]').count());
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),320);
+    await page.evaluate(() => $('main').attr({id:'enat','data-maintain':1,'data-settings':1}).length);
+    await page.click('#en-refresh');
+    await page.locator('a[href$="maintenance"]').first().waitFor();
+    await page.locator('a[href$="settings"]').first().waitFor();
+});
+
+test('saved observations, API access, inspections and page refresh are independent', async t => {
+    let calls = 0;
+    const page = await open(t,'status',() => {
+        if (++calls === 1) return sample;
+        if (calls === 2) throw Object.assign(Error('Busy'),{status:503});
+        return {...sample, fresh:false, usage:null, mounted:null, runtime:null, lastAccess:1770000000};
+    });
+    await page.getByText('Mounted',{exact:true}).waitFor();
+    assert.equal(await read(page,'Mappings used / limit'),'1 / 10');
+    assert.equal(await read(page,'Health'),'Degraded');
+    assert.equal(await read(page,'Device combinations'),'IPv6/DNAT/TCP/Dynamic');
+    assert.equal(await read(page,'Locally authorized combinations'),'IPv6/DNAT/TCP/Dynamic');
+    assert.equal(await read(page,'Endpoints used / limit'),'3 / 24');
+    assert.equal(await read(page,'Advertised profiles'),'IPv6/DNAT/TCP/Dynamic (multiple entries: Shared)');
+    assert.equal(await read(page,'Matching endpoints'),'2');
+    assert.equal(await read(page,'Gateway API access'),'Unknown · Caller unknown');
+    assert.equal(await read(page,'Inspection failure'),'EvidenceIncomplete');
+    const last = await read(page,'Last successful inspection');
+    assert.notEqual(last,'Unknown');
+    assert.notEqual(last,await read(page,'Last inspection attempt'));
+    await page.uncheck('#en-auto');
+    await page.clock.install();
+    await page.clock.fastForward(31000);
+    assert.equal(calls,1);
+    await page.click('#en-refresh');
+    await page.getByText(/Refresh failed: Busy.*Historical data/).waitFor();
+    assert.equal(await read(page,'Last successful inspection'),last);
+    assert.equal(await read(page,'Matching endpoints'),'2');
+    await page.check('#en-auto');
+    await page.getByText('Freshness',{exact:true}).locator('+ dd').filter({hasText:'Historical'}).waitFor();
+    assert.equal(await page.locator('#en-error').innerText(),'');
+    assert.equal(await read(page,'Observed attachment'),'Unknown');
+    assert.equal(await read(page,'Matching endpoints'),'Unknown');
+    assert.equal(await read(page,'Endpoints used / limit'),'Unknown / 24');
+    assert.equal(await read(page,'Gateway API access'),await read(page,'Sample time') + ' · Caller unknown');
+    await page.clock.fastForward(14000);
+    assert.equal(calls,3);
+    const response = page.waitForResponse('**/management/status');
+    await page.clock.fastForward(1100);
+    await response;
+    assert.equal(calls,4);
+});
+
+test('initial read failure leaves occupancy unknown and offers setup only to maintainers', async t => {
+    const page = await open(t,'status',() => { throw Object.assign(Error('Unavailable'),{status:503}); });
+    await page.getByText('Status unknown').waitFor();
+    assert.equal(await page.locator('#en-status-data').innerText(),'');
+    assert.equal(await page.locator('#en-error a').count(),0);
+    await page.evaluate(() => $('main').attr({id:'enat','data-maintain':1}).length);
+    await page.click('#en-refresh');
+    await page.locator('#en-error a[href$="maintenance"]').waitFor();
+});
+
+test('a fresh manual PF observation cannot certify background inspection freshness', async t => {
+    const page = await open(t,'status',() => ({...sample, health:'Unknown', source:'Manual',
+        inspection:{...sample.inspection, failure:null, fresh:false, pfUnavailable:null}}));
+    await page.getByText('Inspection overdue or unconfirmed',{exact:true}).waitFor();
+    assert.equal(await read(page,'Inspection freshness'),'Historical');
+    assert.equal(await read(page,'Freshness'),'Current at page refresh');
+    assert.equal(await read(page,'PF unavailable'),'Unknown');
+});

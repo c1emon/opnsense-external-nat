@@ -129,3 +129,22 @@ test('same revision cannot mix distinct observation batches', async t => {
     await page.waitForSelector('#en-list-error .alert-danger:text("Detail changed")');
     assert.equal(await page.locator('.en-detail').count(), 0);
 });
+
+test('Status links preselect only supported mapping filters', async t => {
+    const calls = [];
+    const page = await open(t,'mappings',(path,body) => {
+        calls.push(body);
+        return response([]);
+    },{query:'?risk=Withdraw&phase=bad&sort=other'});
+    await page.waitForSelector('#en-count:text("0 declarations")');
+    assert.deepEqual(calls,[{page:1,size:25,risk:'Withdraw'}]);
+    assert.equal(await page.inputValue('select[name=risk]'),'Withdraw');
+});
+
+test('desktop declaration summary occupies one row', async t => {
+    const page = await open(t,'mappings',() => response([row]));
+    await page.waitForSelector('.en-summary');
+    const offsets = await page.locator('.en-summary > div').evaluateAll(nodes => nodes.map(el => el.offsetTop));
+    assert.equal(offsets.length,4);
+    assert.equal(new Set(offsets).size,1);
+});

@@ -1,0 +1,90 @@
+<?php
+namespace Clemon\ExternalNat;
+
+require __DIR__ . '/../support/sharing.php';
+
+$status = static fn() => ManagementStatus::read($store);
+$store->hint->reset();
+$empty = $status();
+verify(!$empty['fresh'] && $empty['mounted'] === null && $empty['runtime'] === null
+    && $empty['inspection']['lastSuccess'] === null && $empty['inspection']['checkedAt'] === null);
+verify($empty['inspection']['pfUnavailable'] === null && !$empty['inspection']['fresh'] && $empty['health'] === 'Unknown');
+SimulatedBuild::$plugin = 'candidate';
+$candidate = $status();
+verify($candidate['pluginVersion'] === 'candidate' && $candidate['compatibility'] === 'Unsupported'
+    && !$candidate['profiles'] && $candidate['authorized']);
+verify($candidate['combinations'] && !$candidate['deviceCombinations'] && $candidate['health'] !== 'Ready');
+SimulatedBuild::$readable = false;
+rejects($status);
+SimulatedBuild::$readable = true;
+SimulatedBuild::$plugin = VerifiedBuild::FULL_VERSION;
+configure($store, $service, ['rules' => []]);
+$denied = $status();
+verify($denied['compatibility'] === 'Full' && !$denied['authorized'] && !$denied['profiles']);
+configure($store, $service, ['rules' => [rule()], 'inspectionMinutes' => 5]);
+$service->execute('inspect', (object)[]);
+$op = example('create-delete')[1]->request->body->upsert[0];
+applyBatch($store, $service, [$op]);
+$service->execute('inspect', (object)[]);
+$before = $store->mappings();
+$hint = $store->hint->get();
+$writes = StaticAnchor::$writes;
+$reads = 0;
+StaticAnchor::$onRead = static function () use (&$reads) { ++$reads; };
+$ok = $status();
+verify($ok['fresh'] && $ok['mounted'] && $ok['profiles'] && $ok['runtime']['Match'] === 1);
+verify($ok['inspection']['lastSuccess'] !== null && $ok['inspection']['lastSuccess'] === $ok['inspection']['checkedAt']);
+verify(!array_intersect(['token', 'changeToken', 'sharing', 'records', 'rules'], array_keys($ok)));
+verify($ok['inspection']['fresh'] && $ok['health'] === 'Ready' && $ok['inspection']['pfUnavailable'] === false);
+foreach ([180 => true, 370 => false, -60 => false] as $age => $fresh) {
+    $then = gmdate('c', time() - $age);
+    $store->locked(fn() => [$store->hint->set(['checkedAt' => $then, 'lastSuccess' => $then,
+        'lastSuccessTick' => $hint['lastSuccessTick'] - $age] + $hint)]);
+    $report = $status();
+    verify($report['fresh'] && $report['inspection']['fresh'] === $fresh && ($report['health'] === 'Ready') === $fresh);
+}
+$store->locked(fn() => [$store->hint->set($hint)]);
+$file = $store->evidenceFile;
+$data = json_decode(file_get_contents($file), true);
+foreach ([180 => true, 370 => false] as $age => $fresh) {
+    file_put_contents($file, json_encode(['tick' => $data['tick'] - $age, 'checkedAt' => time() - $age] + $data));
+    $aged = $status();
+    verify(($aged['health'] === 'Ready') === $fresh);
+    verify($aged['fresh'] === $fresh && $aged['mounted'] === ($fresh ?: null)
+        && $aged['risks']['Unknown'] === (int)!$fresh && ($aged['runtime'] !== null) === $fresh);
+}
+file_put_contents($file, json_encode(['mappings' => []] + $data));
+verify(!$status()['fresh']);
+file_put_contents($file, json_encode($data));
+verify(!$reads && $writes === StaticAnchor::$writes && $before === $store->mappings() && $hint === $store->hint->get());
+StaticAnchor::$onRead = null;
+StaticAnchor::$readable = false;
+rejects(fn() => $service->execute('inspect', (object)[]));
+$failed = $status();
+verify(!$failed['inspection']['fresh'] && $failed['health'] === 'Degraded');
+verify(!$failed['fresh'] && $failed['mounted'] === null && $failed['inspection']['failure'] === 'EvidenceIncomplete'
+    && $failed['inspection']['lastSuccess'] === $ok['inspection']['lastSuccess']);
+StaticAnchor::$readable = true;
+applyBatch($store, $service, [], ['m-a']);
+StaticAnchor::$failLoads = 1;
+applyBatch($store, $service, [$op]);
+verify($status()['nextRetry'] === $store->mappings()['records']['@m-a']['retry']['due']);
+
+// A standalone unowned rule remains actionable without any declaration.
+applyBatch($store, $service, [], ['m-a']);
+[$tcp] = example('ipv6-firewall')[3]->request->body->upsert;
+$vip = $tcp->mapping->targetAddress;
+$direct = ['name' => 'vip', 'enabled' => true, 'families' => ['IPv6'], 'modes' => ['Firewall'],
+    'protocols' => ['TCP'], 'addressTypes' => ['Direct'], 'targetCIDRs' => ["$vip/128"],
+    'externalPorts' => ['443'], 'targetPorts' => ['443']];
+configure($store, $service, ['rules' => [$direct]]);
+applyBatch($store, $service, [$tcp]);
+$pass = StaticAnchor::$live['@direct-tcp'];
+applyBatch($store, $service, [], ['direct-tcp']);
+StaticAnchor::$live['unknown'] = $pass;
+StaticAnchor::$failLoads = 4;
+$service->execute('observe', (object)[]);
+$alone = $status();
+verify($alone['health'] === 'Degraded' && !$alone['usage']['mappings'] && $alone['orphanCount'] === 1
+    && count($alone['incidents']) === 1 && $alone['incidents'][0]['mappingIds'] === []
+    && $alone['incidents'][0]['reason'] === 'PortViolation' && $alone['incidents'][0]['at'] === null);

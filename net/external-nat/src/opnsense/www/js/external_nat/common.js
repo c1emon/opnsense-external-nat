@@ -79,3 +79,29 @@ $(function () {
         }
     });
 });
+
+// A dated summary for secondary pages. Let their initial read finish first.
+$(function () {
+    const summary = $('#en-gateway-summary');
+    if (!summary.length) return;
+    async function readHeader() {
+        try {
+            const state = await ENat.api('management/status');
+            const constraints = [
+                state.disabling && 'Disable pending', state.emergencyDisabled && 'Disabled',
+                state.retiring && 'Retiring', state.rollbackId && 'Rollback protection',
+                state.incidents?.length && 'Incident', state.saveFailed && 'Save failed',
+                state.policyUnreadable && 'Policy unreadable'
+            ].filter(Boolean);
+            summary.text(['External NAT ' + (state.pluginVersion || 'Unknown'), 'OPNsense ' + (state.platformVersion || 'Unknown'),
+                state.compatibility || 'Unknown',
+                state.health || 'Health unknown', ...constraints, 'Read ' + new Date().toLocaleTimeString()].join(' · '));
+        } catch {
+            summary.text('Gateway summary unavailable. Check Status before making changes.');
+        }
+    }
+    setTimeout(() => {
+        if ($.active) $(document).one('ajaxStop', readHeader);
+        else readHeader();
+    }, 0);
+});
