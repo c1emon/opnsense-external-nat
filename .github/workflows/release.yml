@@ -1,0 +1,87 @@
+name: Plugin release draft
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Stable plugin version (X.Y.Z, no v)
+        required: true
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: plugin-release
+  cancel-in-progress: false
+env:
+  VERSION: ${{ inputs.version }}
+jobs:
+  regression:
+    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: c1emon/external-nat-controller
+          ref: 1eea71cbad3b68a78a43eb40e44ea7ca528e15fd
+          token: ${{ secrets.CONTROLLER_FIXTURES_TOKEN }}
+          persist-credentials: false
+          path: controller
+          sparse-checkout: contracts/gateway/v1/examples
+      - name: Run offline regression and validate release source
+        run: |
+          set -eu
+          docker pull php:8.3-cli-alpine
+          docker run --rm --pull=never --network none --read-only --tmpfs /tmp:rw,nosuid,nodev \
+            --cap-drop ALL --security-opt no-new-privileges \
+            -v "$PWD/net:/work/net:ro" -v "$PWD/tests:/work/tests:ro" -v "$PWD/scripts:/work/scripts:ro" \
+            -v "$PWD/controller/contracts/gateway/v1/examples:/examples:ro" \
+            -e ENAT_EXAMPLES=/examples -e VERSION -w /work php:8.3-cli-alpine \
+            sh -ec 'sh tests/run-local.sh && sh scripts/release.sh check "$VERSION"'
+
+  package:
+    needs: regression
+    runs-on: [self-hosted, freebsd, x64, opnsense-plugins]
+    environment: plugin-draft
+    permissions:
+      contents: write
+    defaults:
+      run:
+        shell: sh
+    steps:
+      - name: Fetch the exact tested revision into a fresh directory
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          root=$(mktemp -d "$RUNNER_TEMP/plugin.XXXXXXXX")
+          cd "$root"
+          mkdir source
+          # shellcheck disable=SC2016
+          zsh -lic 'gh api "repos/$GITHUB_REPOSITORY/tarball/$GITHUB_SHA"' > source.tar.gz
+          tar -xzf source.tar.gz -C source --strip-components 1
+          echo "BUILD_ROOT=$root/source" >> "$GITHUB_ENV"
+      - name: Build and verify package
+        run: |
+          set -eu
+          cd "$BUILD_ROOT"
+          sh scripts/release.sh build "$VERSION"
+      - name: Create draft only
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -eu
+          cd "$BUILD_ROOT/dist"
+          tag="v$VERSION"
+          # shellcheck disable=SC2016
+          zsh -lic 'gh api "repos/$GH_REPO/git/matching-refs/tags/v$VERSION"' > ../refs.json
+          jq -e --arg ref "refs/tags/$tag" 'all(.[]; .ref != $ref)' ../refs.json >/dev/null
+          # shellcheck disable=SC2016
+          zsh -lic 'gh api --paginate --slurp "repos/$GH_REPO/releases?per_page=100"' > ../releases.json
+          jq -e --arg tag "$tag" 'all(.[][]; .tag_name != $tag)' ../releases.json >/dev/null
+          printf 'Plugin %s at %s, Gateway API v1-d2.\n\nPending M5A and manual approval. Record paired Controller, tested environments, upgrade and rollback instructions before publication.\n' \
+            "$VERSION" "$GITHUB_SHA" > ../notes.md
+          # shellcheck disable=SC2016
+          zsh -lic 'gh release create "v$VERSION" --draft --target "$GITHUB_SHA" --title "os-external-nat $VERSION" --notes-file ../notes.md "os-external-nat-$VERSION.pkg" SHA256SUMS'
