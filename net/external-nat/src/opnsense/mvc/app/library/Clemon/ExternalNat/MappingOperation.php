@@ -132,11 +132,25 @@ final class MappingOperation
     /** Let one eligible attempt progress even when preparation alone consumed the budget. */
     public function deferExpansion(): bool
     {
-        return $this->deferred = $this->attempted && hrtime(true) >= $this->expansionDeadline;
+        if (!$this->attempted || hrtime(true) < $this->expansionDeadline) {
+            return false;
+        }
+        // A fresh worker must recheck eligibility. Carry only unused retry identities.
+        if ($this->early) {
+            $hint = $this->store->hint->get();
+            foreach ($this->early as $key => $row) {
+                if (($this->state['records'][$key] ?? null) === $row && !RetryDelay::due($row)) {
+                    $hint['outage'][$key] = RetryDelay::identity($row);
+                }
+            }
+            $this->store->hint->set($hint);
+        }
+        return $this->deferred = true;
     }
 
-    public function beginExpansion(): void
+    public function beginExpansion(string $key): void
     {
+        unset($this->early[$key]);
         $this->attempted = true;
     }
 

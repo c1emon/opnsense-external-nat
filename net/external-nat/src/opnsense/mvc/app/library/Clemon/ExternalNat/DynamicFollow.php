@@ -173,7 +173,7 @@ final class DynamicFollow
     }
 
     /** Return eligible concrete entries and the evidence for owners that cannot compete. */
-    public static function candidates(array $state, ?array $facts, array $blocked, int $now): array
+    public static function candidates(array $state, ?array $facts, array $blocked, int $now, array $early = []): array
     {
         $entries = $waiting = $reasons = $unknown = [];
         $records = $state['records'];
@@ -196,7 +196,7 @@ final class DynamicFollow
                 $key = DynamicRows::key($actual);
                 $existing = $records[$key] ?? null;
                 if ($status !== 'Available' || ($existing && ($existing['result'] !== 'Failed' || $existing['withdraw']
-                    || !RetryDelay::due($existing, $now)))) {
+                    || (($early[$key] ?? null) !== $existing && !RetryDelay::due($existing, $now))))) {
                     continue;
                 }
                 $conflict = DnatConflict::inspect($facts['nat'], $facts['device'], $ip, $entry['externalPort'], $entry['protocol']);

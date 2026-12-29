@@ -183,7 +183,7 @@ final class StaticAllocation
                 $denied[$id] = $reason;
             }
         }
-        $dynamic = DynamicFollow::candidates($projected, $facts, $blocked, $now);
+        $dynamic = DynamicFollow::candidates($projected, $facts, $blocked, $now, $early);
         $allocation = EndpointAllocation::plan($projected['records'], $sharing, $eligible,
             $dynamic['entries'], $state['maxEndpoints'] - $usage['endpoints']);
         $open = $allocation['open'];

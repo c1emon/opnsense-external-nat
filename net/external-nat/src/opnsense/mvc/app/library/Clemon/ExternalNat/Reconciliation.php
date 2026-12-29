@@ -137,7 +137,7 @@ final class Reconciliation
             if ($run->deferExpansion()) {
                 break;
             }
-            $run->beginExpansion();
+            $run->beginExpansion($key);
             if (!MappingOpening::open($run, $key, $row) && ($run->halt || $run->blocked)) {
                 break;
             }

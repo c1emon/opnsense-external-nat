@@ -53,6 +53,26 @@ foreach (['load', 'preparation'] as $delay) {
     }
 }
 
+// Cross the deadline during the second repair's final authorization, after its PF read.
+$live = StaticAnchor::$live;
+$writes = StaticAnchor::$writes;
+StaticAnchor::$live = [];
+StaticAnchor::$afterLoad = static function () use ($advance): void {
+    RuntimeReader::$onLocalRead = static function () use ($advance): void {
+        // The first local read verifies the first load. The next authorizes the second.
+        static $reads = 0;
+        if (++$reads === 2) {
+            RuntimeReader::$onLocalRead = null;
+            $advance();
+        }
+    };
+};
+$service->execute('rebind', (object)[]);
+verify(RuntimeReader::$onLocalRead === null);
+verify(StaticAnchor::$writes === $writes + 1, 'late repair started');
+$service->inspectCycle();
+verify(StaticAnchor::$writes === $writes + 2 && StaticAnchor::$live == $live);
+
 // The remote batch must finish under one expectedRevision even if its first load is slow.
 applyBatch($store, $service, [], array_map(static fn($op) => $op->mapping->mappingId, $ops));
 StaticAnchor::$afterLoad = $advance;

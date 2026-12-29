@@ -196,7 +196,10 @@ final class MappingOpening
             }
             $wanted = $pf['live'] + [$key => $row];
             self::assertOpen($run, $wanted, $pf);
-            $run->beginExpansion();
+            if ($run->deferExpansion()) {
+                return;
+            }
+            $run->beginExpansion($key);
             $run->store->hint->sample($run->state['revision'], 'runtime', null);
             $executed = false;
             try {
