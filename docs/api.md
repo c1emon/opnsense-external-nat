@@ -10,31 +10,31 @@
 
 ## P6 动态入口
 
-[M4A.5](m4a5.md) 沿用 v1-d2。Dynamic 仅适用于 DNAT。check、apply 和 observe 中的逻辑声明均省略 externalAddress。接纳回执证明声明已保存，实际地址、版本、提交和运行结果由 observe 逐址返回。无地址、歧义或仅等待稳定时不生成占位入口。接口查询和业务结果分开披露。该阶段的历史候选包未启用 Dynamic。
+[M4A.5](m4a-acceptance.md) 沿用 v1-d2。Dynamic 仅适用于 DNAT。check、apply 和 observe 中的逻辑声明均省略 externalAddress。接纳回执证明声明已保存，实际地址、版本、提交和运行结果由 observe 逐址返回。无地址、歧义或仅等待稳定时不生成占位入口。接口查询和业务结果分开披露。该阶段的历史候选包未启用 Dynamic。
 
 对照 [dynamic-follow](../../external-nat-controller/contracts/gateway/v1/examples/dynamic-follow.json) 的两次同址观察。快速重拨后原入口仍匹配，保留 endpointVersion 和 appliedAt。确认退出并撤净后，同址重建换实际版本，成功时记录新时间。两种情况均保留 mappingVersion 和 baseRevision。等待与退出见[共同契约](../../external-nat-controller/docs/gateway-api.md#observe)。
 
 ## P5 直连约定
 
-[M4A.3](m4a3.md) 继续使用 v1-d2。授权和能力按 family、mode、protocol、addressType 四项完整匹配。Firewall 使用 IPv6 / Firewall / TCP 或 UDP / Direct。仅有直连授权时，interfaces 不提供该族 WAN 地址。样例中的合格能力仅供模拟。[0.9.0 最终实验包](m4a3-device.md)在限定平台按授权公布四种静态 DNAT 和两种 Direct 组合，`multipleExternalEntries` 均为空。Full 不等于六项均获授权。
+[M4A.3](m4a-acceptance.md) 继续使用 v1-d2。授权和能力按 family、mode、protocol、addressType 四项完整匹配。Firewall 使用 IPv6 / Firewall / TCP 或 UDP / Direct。仅有直连授权时，interfaces 不提供该族 WAN 地址。样例中的合格能力仅供模拟。[0.9.0 最终实验包](m4a-acceptance.md)在限定平台按授权公布四种静态 DNAT 和两种 Direct 组合，`multipleExternalEntries` 均为空。Full 不等于六项均获授权。
 
 ## P5 静态 IPv4 范围
 
-0.7.0 沿用 v1-d2 和 Controller `b1866cc` 的[同号示例](../../external-nat-controller/contracts/gateway/v1/examples/static-tcp-udp.json)。IPv4 Static DNAT 的 TCP 和 UDP 是两项独立组合，`multipleExternalEntries` 均为空。只从已启用且已通过设备验证的组合生成 profiles。[0.7.0 最终实验包](m4a1-device.md)按授权分别公布 TCP、UDP 或两者。无授权或未登记 Anchor 时列表为空。候选包保持 `Unsupported`，Controller 不得向候选包联写。
+0.7.0 沿用 v1-d2 和 Controller `b1866cc` 的[同号示例](../../external-nat-controller/contracts/gateway/v1/examples/static-tcp-udp.json)。IPv4 Static DNAT 的 TCP 和 UDP 是两项独立组合，`multipleExternalEntries` 均为空。只从已启用且已通过设备验证的组合生成 profiles。[0.7.0 最终实验包](m4a-acceptance.md)按授权分别公布 TCP、UDP 或两者。无授权或未登记 Anchor 时列表为空。候选包保持 `Unsupported`，Controller 不得向候选包联写。
 
 每项申请在同一条授权中匹配协议和其余条件。两个协议共用端口时分别占用逻辑和实际额度。PF 回读按实测协议匹配 rdr、过滤规则和标签。单边协议偏差停止受影响声明，按实测协议记录风险。若关联标签下证实另一协议的完整开放，登记 IsolationViolation。历史事件缺少协议时，解除前保守核对两种协议的残留。
 
 ## P5 双栈约定
 
-沿用 v1-d2 的[双栈样例](../../external-nat-controller/contracts/gateway/v1/examples/static-dual-stack.json)与[验收条件](../../external-nat-controller/docs/m4a2.md)。同一逻辑 WAN 可分别授权 IPv4 和 IPv6。按每条规则允许的完整族、模式、协议和来源组合公布已验证能力。跨规则仅合并完整组合，禁止把不同规则的协议和族重新配对。
+沿用 v1-d2 的[双栈样例](../../external-nat-controller/contracts/gateway/v1/examples/static-dual-stack.json)与[验收条件](../../external-nat-controller/docs/m4a-acceptance.md#m4a2)。同一逻辑 WAN 可分别授权 IPv4 和 IPv6。按每条规则允许的完整族、模式、协议和来源组合公布已验证能力。跨规则仅合并完整组合，禁止把不同规则的协议和族重新配对。
 
-`interfaces` 按接口与族精确筛选。查询包含未授权或不存在的组合时整批拒绝。采集不可信的获准组合返回 Unknown，其他可确定的组合照常返回。采样时间和剩余寿命的自然递减不触发令牌变化，资格变化必须可见。外部 ULA 的限制见[地址资格](requirements.md)。样例中的 Full 仅表示模拟设备条件。[0.8.1 最终实验包](m4a2-device.md)仅在核心产品 `opnsense` 26.7 和插件 `os-external-nat` 0.8.1 均为 amd64 时报告 Full。候选包、其他产品或版本及架构不符时为 Unsupported，profiles 为空。最终包仅公布已授权且已登记 Anchor 的单入口静态同族 DNAT 组合，`multipleExternalEntries` 为空。
+`interfaces` 按接口与族精确筛选。查询包含未授权或不存在的组合时整批拒绝。采集不可信的获准组合返回 Unknown，其他可确定的组合照常返回。采样时间和剩余寿命的自然递减不触发令牌变化，资格变化必须可见。外部 ULA 的限制见[地址资格](requirements.md)。样例中的 Full 仅表示模拟设备条件。[0.8.1 最终实验包](m4a-acceptance.md)仅在核心产品 `opnsense` 26.7 和插件 `os-external-nat` 0.8.1 均为 amd64 时报告 Full。候选包、其他产品或版本及架构不符时为 Unsupported，profiles 为空。最终包仅公布已授权且已登记 Anchor 的单入口静态同族 DNAT 组合，`multipleExternalEntries` 为空。
 
 ## 传输与权限
 
 仅用 OPNsense 原生 HTTPS API、原生 API 用户的 key/secret Basic 认证和 ACL。客户端校验服务端身份，不在重定向时转发凭据。请求和成功响应使用 UTF-8 JSON，GET 无请求体，POST 顶层为对象。路径固定，禁止用户指定命令、PF 文本、设备文件或脚本参数。
 
-**26.7 接入提示。** 对无请求体的 GET 省略 `Content-Type`，可发送 `Accept: application/json`。实测空 GET 携带 `Content-Type: application/json` 会被原生框架按 JSON 语法错误拒绝。带请求体的 GET 还可能在控制器之前收到 HTML 错误或请求流重置。仅对有 JSON 请求体的 POST 设置 JSON 内容类型。见[空 GET 请求头对照](m12-validation.md#复审补验-014)和[非空 GET 前端与动作复验](m12-validation.md#第三轮-013-审查修正复验)。
+**26.7 接入提示。** 对无请求体的 GET 省略 `Content-Type`，可发送 `Accept: application/json`。实测空 GET 携带 `Content-Type: application/json` 会被原生框架按 JSON 语法错误拒绝。带请求体的 GET 还可能在控制器之前收到 HTML 错误或请求流重置。仅对有 JSON 请求体的 POST 设置 JSON 内容类型。见[空 GET 请求头对照](m1-validation.md#m12-存储与权限)和[非空 GET 前端与动作复验](m1-validation.md#m12-存储与权限)。
 
 | 方法和路径 | ACL | 作用 |
 | --- | --- | --- |
@@ -100,7 +100,7 @@ P3 仍报告 protection.complete=false。已证实的严重违规按共同契约
 
 ## P4 管理员维护
 
-设备管理接口独立于 Gateway API v1，路径和权限见 [P7 接口表](p7-1.md#接口方向与代码边界)。管理请求体上限 256 KiB，原有映射与维护通道保留各自限制。以下维护动作使用 HTTPS POST，前缀 `/api/external_nat/maintenance/`。disable 归 Emergency Disable，其余下表动作归 Management Maintenance，两者互不隐含，Controller 均不获授。后端检查原生只读限制和实际路径权限。输入为 JSON，不接受命令片段。
+设备管理接口独立于 Gateway API v1，路径和权限见 [P7 接口表](p7.md#接口方向与代码边界)。管理请求体上限 256 KiB，原有映射与维护通道保留各自限制。以下维护动作使用 HTTPS POST，前缀 `/api/external_nat/maintenance/`。disable 归 Emergency Disable，其余下表动作归 Management Maintenance，两者互不隐含，Controller 均不获授。后端检查原生只读限制和实际路径权限。输入为 JSON，不接受命令片段。
 
 | 路径末段 | admin.php 子命令 | 必填 JSON 与含义 |
 | --- | --- | --- |
@@ -118,11 +118,11 @@ P3 仍报告 protection.complete=false。已证实的严重违规按共同契约
 
 ## P4 兼容资格
 
-[0.7.0 最终实验包](m4a1-device.md)的 Full 资格限定为核心产品 `opnsense` 26.7 和 `os-external-nat` 0.7.0，均为 amd64。产品、版本或架构不匹配时为 Unsupported，当前实现返回空 profiles。代码读取产品元数据，不能代替安装前的包摘要核对。版本来源无法核实时读取失败，客户端不得沿用旧资格。仅当已登记 Anchor 且有启用的本地授权规则时列出静态组合。Ready 要求启动核清就绪、当前版本的完整运行提示有效且无已知网关阻塞。未取得有效提示时先按 Unknown 处理，已知故障或禁开时 Degraded。变更后可通过 observe 或独立巡检重新核实。轻量 status 本身不采集 PF。
+[0.7.0 最终实验包](m4a-acceptance.md)的 Full 资格限定为核心产品 `opnsense` 26.7 和 `os-external-nat` 0.7.0，均为 amd64。产品、版本或架构不匹配时为 Unsupported，当前实现返回空 profiles。代码读取产品元数据，不能代替安装前的包摘要核对。版本来源无法核实时读取失败，客户端不得沿用旧资格。仅当已登记 Anchor 且有启用的本地授权规则时列出静态组合。Ready 要求启动核清就绪、当前版本的完整运行提示有效且无已知网关阻塞。未取得有效提示时先按 Unknown 处理，已知故障或禁开时 Degraded。变更后可通过 observe 或独立巡检重新核实。轻量 status 本身不采集 PF。
 
 Full 描述共同协议的可用范围，profiles 只列已实测且当前启用的精确组合。P4 仅考虑 IPv4、TCP、DNAT、Static、单入口。上述实验包按构建和精确平台版本判定。首版按[兼容策略](c7-compatibility.md)独立展示测试覆盖，未测平台版本本身不影响协议兼容结论。运行时单项等待、紧急开关或事件由健康、保护和风险表达，不切换兼容等级。status 在已完成启动核清、保护可信且无网关级阻塞或已知共享故障时才报 Ready。确认故障或禁开报 Degraded，无法判断报 Unknown。P3 原生回退限制仍由设备强制，报告 Degraded，按实列未决风险，不伪造严重事件或开关。
 
-在隔离来宾逐项核实七条 v1 路由、真实 Read/Write 权限（含部分路径授权及原生只读覆盖）、启用组合、额度、健康、变化提示、完整保护、错误与版本关联，覆盖[分阶段验收](../ROADMAP.md#p4-本地安全保护)的恢复和异常反例。以同版共用样例核对，验证候选构建再复查最终 capabilities。未经验证或有阻塞则继续 Unsupported，不能仅凭新增路由、设置 complete 或 P4 结束授予 Full。不新增临时兼容等级。正式联写前仍须按 [M2](../../external-nat-controller/ROADMAP.md#联合验收节点)复核，P4 不代表联写、真实设备或发布资格。
+在隔离来宾逐项核实七条 v1 路由、真实 Read/Write 权限（含部分路径授权及原生只读覆盖）、启用组合、额度、健康、变化提示、完整保护、错误与版本关联，覆盖[分阶段验收](p4-validation.md)的恢复和异常反例。以同版共用样例核对，验证候选构建再复查最终 capabilities。未经验证或有阻塞则继续 Unsupported，不能仅凭新增路由、设置 complete 或 P4 结束授予 Full。不新增临时兼容等级。正式联写前仍须按 [M2](../../external-nat-controller/ROADMAP.md#联合验收节点)复核，P4 不代表联写、真实设备或发布资格。
 
 ## 联调范围
 

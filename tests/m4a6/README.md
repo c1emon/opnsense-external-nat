@@ -45,7 +45,7 @@ d() { php tests/m4a6/device.php "$@"; }
 
 ## 6e 正式 LB
 
-每轮新盘从本页开头构建。只允许 Controller 写入映射。每轮使用 `php tests/m4a6/lb.php setup 场景名`，随后按 [5h](../../docs/m4a5-h.md) 的流程重载 WebGUI，验证证书与权限。沿用 /root/m4a5-lb 内的临时材料，禁止打印或归档 API 凭据。vtnet2 回程由 setup 设置。验空后执行 `php tests/m4a6/lb.php clear 场景名`，销毁一次性来宾。
+每轮新盘从本页开头构建。只允许 Controller 写入映射。每轮使用 `php tests/m4a6/lb.php setup 场景名`，随后按 [5h](../m4a5/README.md#5h-正式-lb) 的流程重载 WebGUI，验证证书与权限。沿用 /root/m4a5-lb 内的临时材料，禁止打印或归档 API 凭据。vtnet2 回程由 setup 设置。验空后执行 `php tests/m4a6/lb.php clear 场景名`，销毁一次性来宾。
 
 | 场景名 | WAN 与能力 |
 | --- | --- |

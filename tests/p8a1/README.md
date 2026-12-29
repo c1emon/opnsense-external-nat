@@ -23,7 +23,7 @@ p8_sample run.sh trace 0 8 dynamic | jq '.operations.create'
 p8_sample run.sh trace 10 2 mixed | jq '.operations.inspect'
 ```
 
-完整矩阵的场景、存量和批量必须与 [summary.jq](summary.jq) 的 expected 一致。调整矩阵时同步更新两处。单组采样直接查看 JSON，额外修复场景单独统计。累计对照见 [P8A.6](../../docs/p8a6.md)。
+完整矩阵的场景、存量和批量必须与 [summary.jq](summary.jq) 的 expected 一致。调整矩阵时同步更新两处。单组采样直接查看 JSON，额外修复场景单独统计。累计对照见 [P8A.6](../../docs/p8a.md)。
 
 ## 口径
 
@@ -34,11 +34,11 @@ p8_sample run.sh trace 10 2 mixed | jq '.operations.inspect'
 - stages 的 calls、totalNs、selfNs、maxNs 分别为次数、含子调用总时长、扣除已测子调用的总时长和单次最长时长。父子 totalNs 有重叠，selfNs 仍含未单列工作和计时开销。lock.callback 只计成功取得插件锁至回调结束的部分，不含开关锁。sqlite.commit 只计 saveMappings 的 COMMIT 调用。模拟加载与采样计数不等于原生命令次数。
 - [矩阵](matrix.sh)每组连续运行三次 plain 和一次 trace。[汇总](summary.jq)各操作及 createReply 取前三次中位数，单位毫秒。末六列取 trace 的创建阶段次数，合并回调前后，依次为 SQLite 提交、映射集读取、接口 current、模拟 PF 读取、模拟 PF 加载、rebind。elapsedNs 不含 HTTP、configd、真实 PF 或磁盘同步时延，不作设备容量结论。
 
-[P8A.4](../../docs/p8a4.md) 单项修复对照可在上面函数的 docker run 参数中增加 `-e P8A1_REPAIR=1`，执行 `p8_sample run.sh trace 50 8 static | jq '.operations.repair'`。仅在巡检后、删除前移除最后一对模拟规则并计量 rebind。普通矩阵不设置该变量。
+[P8A.4](../../docs/p8a.md) 单项修复对照可在上面函数的 docker run 参数中增加 `-e P8A1_REPAIR=1`，执行 `p8_sample run.sh trace 50 8 static | jq '.operations.repair'`。仅在巡检后、删除前移除最后一对模拟规则并计量 rebind。普通矩阵不设置该变量。
 
-[本地基线](../../docs/p8a1.md) · [隔离设备测量](device.md) · [调用链](../../docs/p8a1-paths.md)
+[隔离设备测量](device.md) · [请求、锁与回包](../../docs/p8a.md#请求锁与回包)
 
-[P8A.5](../../docs/p8a5.md) 增加 RuntimeHint::get 和 RuntimeHint::set 探针。下列命令按操作查看提示读写及设备读取次数。可将相同的 probes.php 放入 11848af 的临时测试副本对照。计数指方法调用，不能代替系统调用或写盘次数。
+[P8A.5](../../docs/p8a.md) 增加 RuntimeHint::get 和 RuntimeHint::set 探针。下列命令按操作查看提示读写及设备读取次数。可将相同的 probes.php 放入 11848af 的临时测试副本对照。计数指方法调用，不能代替系统调用或写盘次数。
 
 ```sh
 p8_sample run.sh trace 10 2 dynamic | jq '.operations | {observe,inspect} | map_values(.stages | with_entries(select(.key | test("RuntimeHint::|StaticAnchor::read|InterfaceFacts::current|Reconciliation::rebind"))) | map_values(.calls))'

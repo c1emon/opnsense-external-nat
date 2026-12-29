@@ -32,23 +32,10 @@ php tests/p4/unit46.php --partial
 
 按 P4.3 的 HTTPS 准备增加 discover（仅 capabilities）和 partial（完整 Read，加仅 apply）。只在来宾的独立测试 ACL 中增加上述两个路径授权，不能修改随包的 ACL。使用原生 ACL 核对这两个账户和 limited 的实际授权，确认 partial 能访问 apply 且无 resume 权限。
 
-复验历史包时将对应提交的整套 `tests` 目录带入隔离来宾。0.6.6 使用 `9eadd6f` 中的 `tests/p2/common.php`，0.6.7 使用同版 `tests/support`。按预先选定的构建执行对应命令。脚本在首次配置前及后续每次获取 capabilities 时核对以下三项。
+复验历史包时将对应提交的整套 `tests` 目录带入隔离来宾。0.6.6 使用 `9eadd6f` 中的 `tests/p2/common.php`，0.6.7 使用同版 `tests/support`。[M4A](../../docs/m4a-acceptance.md) 的 0.7.0–0.9.0 各用全新来宾。运行前须无本地授权，首次配置前和每次读取 capabilities 时核实平台为 26.7、插件版本及兼容等级。
 
-| 来宾命令 | 平台版本 | 插件版本 | 兼容等级 |
-| --- | --- | --- | --- |
-| `php tests/p4/lab45.php` | 26.7 | 0.6.6 | Full |
-| `php tests/p4/lab45.php --candidate=0.6.7` | 26.7 | 0.6.7 | Unsupported |
-| `php tests/p4/lab45.php --full=0.6.7` | 26.7 | 0.6.7 | Full |
-| `php tests/p4/lab45.php --candidate=0.7.0` | 26.7 | 0.7.0 | Unsupported |
-| `php tests/p4/lab45.php --full=0.7.0` | 26.7 | 0.7.0 | Full |
-| `php tests/p4/lab45.php --candidate=0.8.0` | 26.7 | 0.8.0 | Unsupported |
-| `php tests/p4/lab45.php --full=0.8.0` | 26.7 | 0.8.0 | Full |
-| `php tests/p4/lab45.php --candidate=0.8.1` | 26.7 | 0.8.1 | Unsupported |
-| `php tests/p4/lab45.php --full=0.8.1` | 26.7 | 0.8.1 | Full |
-| `php tests/p4/lab45.php --candidate=0.9.0` | 26.7 | 0.9.0 | Unsupported |
-| `php tests/p4/lab45.php --full=0.9.0` | 26.7 | 0.9.0 | Full |
-
-[0.7.0](../../docs/m4a1-device.md)、[0.8.0、0.8.1](../../docs/m4a2-device.md) 和 [0.9.0](../../docs/m4a3-device.md) 的设备复验分别使用全新来宾，lab45 开始时须无本地授权。
+- 0.6.6 执行 `php tests/p4/lab45.php`，预期 Full。
+- 0.6.7、0.7.0、0.8.0、0.8.1、0.9.0 按构建选择 `php tests/p4/lab45.php --candidate=版本号`（Unsupported）或 `php tests/p4/lab45.php --full=版本号`（Full）。
 
 其他参数、版本或等级组合会导致复验失败。参数仅指定预期结果。复验 0.6.7 时，用 `c28c154` 构建候选包并验证 Unsupported。候选包通过下述三组回归后，用包含资格变更的源码重新构建，在另一台全新来宾验证 Full。`c28c154` 的测试只接受候选包参数，最终包使用 `fe822ec` 的测试目录执行 `--full=0.6.7`。
 

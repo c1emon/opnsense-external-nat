@@ -25,10 +25,10 @@
 
 另起隔离轮次，沿用同一固定后端和地址对。先确认 .2、::2 已开放。切换上游发放 .3、::3，允许立即重拨，不等旧 Anchor 清空。预先开始入口观测，分族记录新链路就绪、旧址路由可用、旧址新流到包、旧规则撤销、端点及收据的先后。旧址 /32 和 /128 均须经新 ppp0 送达。原脚本的分步换址只能验证各检查点，若探测启动晚于撤销，首包窗口仍未覆盖。
 
-按[实际换址判据](../../../docs/m4a5.md#实际换址的撤销时序)记录事件、巡检与撤销时序。确认旧址新流到达网关。正常检测和执行期间若有收据，逐条核对原授权和固定目标，误投即失败。确认撤净后再发全新标记，旧址须无回显、无收据。新址须满 60 秒并重核后才可开放。整组换回 .2、::2 也重等。若内核短暂保留原址，单列地址属性、IPv6CP 和 IA_NA 时序，不能替代失址后验证。最后撤销、验空和清理。
+按[实际换址判据](../../../docs/m4a-acceptance.md#实际换址的撤销时序)记录事件、巡检与撤销时序。确认旧址新流到达网关。正常检测和执行期间若有收据，逐条核对原授权和固定目标，误投即失败。确认撤净后再发全新标记，旧址须无回显、无收据。新址须满 60 秒并重核后才可开放。整组换回 .2、::2 也重等。若内核短暂保留原址，单列地址属性、IPv6CP 和 IA_NA 时序，不能替代失址后验证。最后撤销、验空和清理。
 
 ## G12 事件与巡检取证
 
-- 串口记录 mpd 版本和 `ifconfig -L pppoe0`。用 `/usr/local/libexec/external-nat-ifprobe pppoe0` 核对 boot、索引、iface/ppp/tee/pppoe/tcpmss 节点及 pppIPv6。再用 `php tests/m4a5/device.php facts` 核对[分族绑定与地址](../../../docs/m4a5.md#pppoe-会话与分族就绪)。区分 Down、Unknown 和可信空集。逐族对照稳定文件的 since、now、absent 和 deadlines。按单调时间核算，不能用拨号时刻推算，不能用断线时长补足等待。采样间隔超过 90 秒须重等。
+- 串口记录 mpd 版本和 `ifconfig -L pppoe0`。用 `/usr/local/libexec/external-nat-ifprobe pppoe0` 核对 boot、索引、iface/ppp/tee/pppoe/tcpmss 节点及 pppIPv6。再用 `php tests/m4a5/device.php facts` 核对[分族绑定与地址](../../../docs/m4a-acceptance.md#pppoe-会话与分族就绪)。区分 Down、Unknown 和可信空集。逐族对照稳定文件的 since、now、absent 和 deadlines。按单调时间核算，不能用拨号时刻推算，不能用断线时长补足等待。采样间隔超过 90 秒须重等。
 - 在自主阶段先取原生 PF 和 device.php pf 快照，再查 interfaces/observe。对照 newwanip、过滤器重载、configd 的 Inspect External NAT static mappings 时间及每分钟 cron，分别记录通知与巡检。独立核对主 NAT 和过滤规则的父级调用点及子锚，调用点丢失后需人工恢复仍判失败。期间不调用 inspect、apply 或手动重载。无法区分触发来源时仅报告自主收敛，手动触发单列。
 - 每个可路由检查点用 /srv/lab/m4a5-wan/observe 从 10.40.0.1、3ffe:6e61:7404::1 对相应目的地址的 56301 逐族测 TCP、UDP，使用未复用的源端口。核对 ppp0 路由、网关入口到包、专用 Anchor 的 rdr/pass 对及 /tmp/m4a3.receipts。特别核实旧址探测包到达新链路。只有超时不足以证明撤销。
