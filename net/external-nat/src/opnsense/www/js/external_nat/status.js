@@ -9,7 +9,7 @@ $(function () {
     }
 
     function panel(title, rows) {
-        const body = $('<dl class="panel-body">');
+        const body = $('<dl>');
         for (const [name, data, wide] of rows) {
             body.append($('<div>').toggleClass('en-wide', !!wide).append(
                 $('<dt>').text(name), $('<dd>').text(data)));
@@ -136,5 +136,7 @@ $(function () {
             }
         }
     }
-    $('#en-refresh').on('click', ENat.poll(15, refresh, document.getElementById('en-auto')));
+    const update = ENat.poll(15, refresh, document.getElementById('en-auto'));
+    $('#en-refresh').on('click', update);
+    document.addEventListener('enat-disabled', update);
 });

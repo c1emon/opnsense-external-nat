@@ -1,0 +1,86 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const {open} = require('./fixture.cjs');
+
+const status = {revision:'7', pending:false, disabling:false, emergencyDisabled:true, retiring:false,
+    saveFailed:false, policyUnreadable:false, risks:{Withdraw:0}, orphanCount:0};
+const response = {accepted:true, revision:'8', protection:{complete:true, emergencyDisabled:true, retiring:false}, risks:[]};
+const mapping = {mappingId:'m'.repeat(128), family:'IPv4', protocol:'TCP', mode:'DNAT', addressType:'Dynamic',
+    interface:'wan', externalPort:8010, targetAddress:'192.0.2.3', targetPort:80};
+const row = {phase:'Stopped', mappingVersion:'2', mapping:{...mapping, externalAddress:'', metadata:{owner:'<img>'}}};
+
+test('cleanup binds a single reread declaration, isolation consent and revision on mobile', async t => {
+    const writes = [];
+    let stale = true;
+    const page = await open(t, 'maintenance', (path, body) => {
+        if (path === 'management/status') return status;
+        if (path === 'management/mappings') {
+            assert.deepEqual(body, {search:'m', page:1, size:10});
+            return {revision:'7', rows:[row, {...row,phase:'Active'}], total:2, page:1};
+        }
+        if (path === 'management/detail') {
+            assert.deepEqual(body,{revision:'7',mappingId:mapping.mappingId});
+            return {revision:'7', row:stale ? {...row, mappingVersion:'3'} : row};
+        }
+        if (path === 'maintenance/cleanup') {
+            writes.push(body);
+            return response;
+        }
+    });
+    await page.setViewportSize({width:320,height:740});
+    await page.fill('#en-search','m');
+    const review = async () => {
+        await page.click('#en-find button');
+        await page.click('#en-options button');
+        await page.waitForSelector('#en-maint fieldset:enabled');
+    };
+    await review();
+    assert.match(await page.innerText('#en-state'), /Identity or revision changed/);
+    assert.equal(await page.locator('#en-selected input').count(),0);
+    stale = false;
+    await page.click('#en-review');
+    await review();
+    assert.ok(await page.locator('#en-options button').last().isDisabled());
+    assert.ok(await page.isDisabled('#en-selected button'));
+    assert.equal(await page.locator('img').count(),0);
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    await page.check('#en-selected input');
+    page.once('dialog', d => d.dismiss());
+    await page.click('#en-selected button');
+    assert.equal(writes.length,0);
+    page.once('dialog', d => d.accept());
+    await page.click('#en-selected button');
+    await page.waitForSelector('#en-maint fieldset:enabled');
+    assert.deepEqual(writes,[{expectedRevision:'7',mappingVersion:'2',mapping}]);
+    assert.match(await page.innerText('#en-action-result'),/No unresolved risks reported/);
+});
+
+test('disable invalidates consent, retry reports risks, uncertain enable requires fresh read, retirement is separate', async t => {
+    const writes = [];
+    const page = await open(t, 'maintenance', (path, body) => {
+        if (path === 'management/status') return status;
+        writes.push([path,body]);
+        if (path === 'maintenance/retry') return {revision:'7',risks:[{scope:'Mappings',reason:'PendingOperation',mappingIds:['old']}]};
+        if (path === 'maintenance/enable') throw Object.assign(Error('Timeout'),{status:504});
+        if (path === 'maintenance/retire') return {...response,protection:{...response.protection, retiring:true}};
+    });
+    page.on('dialog', d => d.accept());
+    await page.check('#en-retire-consent');
+    await page.evaluate(() => document.dispatchEvent(new Event('enat-disabled')));
+    assert.ok(await page.isDisabled('#en-retire'));
+    await page.evaluate(() => document.dispatchEvent(new Event('enat-setup')));
+    await page.click('#en-retry');
+    await page.waitForSelector('#en-maint fieldset:enabled');
+    assert.match(await page.innerText('#en-action-result'),/PendingOperation · old/);
+    await page.click('#en-review');
+    await page.click('#en-enable');
+    await page.waitForSelector('#en-maint fieldset:enabled');
+    assert.match(await page.innerText('#en-action-result'),/Outcome unknown/);
+    assert.ok(await page.isDisabled('#en-enable'));
+    await page.click('#en-review');
+    await page.check('#en-retire-consent');
+    await page.click('#en-retire');
+    await page.waitForSelector('#en-maint fieldset:enabled');
+    assert.deepEqual(writes, [['maintenance/retry',{}], ['maintenance/enable',{expectedRevision:'7'}],
+        ['maintenance/retire',{expectedRevision:'7',confirmRetire:true}]]);
+});

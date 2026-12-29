@@ -33,6 +33,11 @@ class MaintenanceController extends ApiControllerBase
         return $this->manage('maintenance/verify', 'verifyanchors');
     }
 
+    public function retryAction(): array
+    {
+        return $this->manage('maintenance/retry', 'retry');
+    }
+
     public function disableAction(): array
     {
         return $this->maintain('disable');

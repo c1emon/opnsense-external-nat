@@ -50,6 +50,7 @@
             <pattern>api/external_nat/maintenance/register</pattern>
             <pattern>api/external_nat/maintenance/reload</pattern>
             <pattern>api/external_nat/maintenance/verify</pattern>
+            <pattern>api/external_nat/maintenance/retry</pattern>
             <pattern>api/external_nat/maintenance/enable</pattern>
             <pattern>api/external_nat/maintenance/cleanup</pattern>
             <pattern>api/external_nat/maintenance/retire</pattern>

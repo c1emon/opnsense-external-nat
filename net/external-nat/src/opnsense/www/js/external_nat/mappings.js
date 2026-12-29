@@ -197,6 +197,7 @@ $(function () {
         reload();
     });
     $('#en-refresh').on('click', reload);
+    document.addEventListener('enat-disabled', reload);
     $('#en-verify').on('click', function () {
         this.disabled = true;
         verifyRequested = true;

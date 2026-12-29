@@ -5,7 +5,7 @@ namespace Clemon\ExternalNat;
 final class ManagementRequest
 {
     public const ACTIONS = ['settings', 'preflight', 'commit', 'initialize', 'register', 'reload', 'verifyanchors',
-        'mappings', 'detail', 'verifyruntime', 'status'];
+        'mappings', 'detail', 'verifyruntime', 'status', 'retry'];
     public const LIMIT = 262144;
 
     public static function execute(StateStore $store, string $action, string $raw): array

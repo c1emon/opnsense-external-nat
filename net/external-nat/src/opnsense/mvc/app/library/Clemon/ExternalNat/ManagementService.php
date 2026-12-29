@@ -52,6 +52,9 @@ final class ManagementService
             }
             return ['configuration' => StateStore::configuration($state), 'registerAnchors' => false];
         }
+        if ($action === 'retry' && !$body) {
+            return (new MappingService($this->store))->retryWithdrawals(reportProtection: true);
+        }
         if ($action === 'verifyAnchors' && !$body) {
             return $this->verify();
         }

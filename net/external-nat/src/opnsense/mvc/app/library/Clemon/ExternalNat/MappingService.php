@@ -74,7 +74,8 @@ final class MappingService
         $body = MappingRequest::parse($action, $raw);
         $force = $action === 'disable' && !$this->store->requestDisable();
         try {
-            return $this->locked(static fn($run) => MappingMaintenance::perform($run, $action, $body, $force));
+            return $this->locked(static fn($run) => MappingMaintenance::perform($run, $action, $body, $force))
+                + ($action === 'disable' ? ['markerPublished' => !$force] : []);
         } catch (FilterUnavailable $error) {
             if ($action === 'disable') {
                 MappingRecovery::deferDisable($this->store, $force);
@@ -89,9 +90,10 @@ final class MappingService
         return $this->locked(static fn($run) => MappingMaintenance::configure($run, $config, $preview));
     }
 
-    public function retryWithdrawals(): array
+    public function retryWithdrawals(bool $reportProtection = false): array
     {
-        return $this->locked(MappingMaintenance::retryWithdrawals(...));
+        return $this->locked(static fn($run) => MappingMaintenance::retryWithdrawals($run)
+            + ($reportProtection ? ['accepted' => true, 'protection' => $run->protection()] : []));
     }
 
     public function acknowledgeRollback(string $revision, string $event): array

@@ -1,7 +1,7 @@
 $(function () {
     const {api, notice} = ENat;
     const result = '#en-setup-result';
-    let revision = null;
+    let revision = null, generation = 0;
     function reset() {
         revision = null;
         $('#en-register,#en-apply,#en-init').prop('disabled', true);
@@ -9,6 +9,7 @@ $(function () {
         $('#en-revision,#en-registration,#en-hooks,#en-interface-name,#en-protected,#en-availability').text('Unknown');
     }
     async function run(action, body) {
+        const ticket = ++generation;
         reset();
         $('#en-check,#en-fresh').prop('disabled', true);
         notice(result, 'info', 'Checking deployment…');
@@ -23,6 +24,7 @@ $(function () {
                 }
             }
             const info = await api('maintenance/verify', {});
+            if (ticket !== generation) return;
             if (!/^(0|[1-9]\d*)$/.test(info.revision) || typeof info.revision !== 'string'
                 || typeof info.registerAnchors !== 'boolean') throw Error('Incomplete verification');
             revision = info.revision;
@@ -36,16 +38,22 @@ $(function () {
                 info.nameAvailable === true ? 'Available' : 'Occupied or unknown');
             $('#en-register').prop('disabled', info.registerAnchors || info.nameAvailable !== true || info.protected !== false);
             $('#en-apply').prop('disabled', !info.registerAnchors || info.anchors !== 'Mismatch' || info.protected !== false);
+            document.dispatchEvent(new Event('enat-setup'));
             const verified = info.registerAnchors && info.anchors === 'Verified';
             notice(result, verified ? 'success' : 'warning', message + (verified ? 'Firewall integration verified.'
-                : info.registerAnchors ? 'Mount not verified. Check ownership and other pending changes before reloading.'
+                : info.registerAnchors ? 'Mount not verified. Confirm ownership and outstanding changes before any global reload.'
                 : 'Reserve both external-nat anchors before registration. Registration does not reload the firewall.'));
         } catch (err) {
-            notice(result, 'danger', err.message + '. Outcome unconfirmed. Verify again before repeating any action. Do not recreate missing storage.');
+            if (ticket === generation) notice(result, 'danger', err.message + '. Outcome unconfirmed. Verify again before repeating any action. Do not recreate missing storage.');
         } finally {
             $('#en-check,#en-fresh').prop('disabled', false);
         }
     }
+    document.addEventListener('enat-disabled', () => {
+        generation++;
+        reset();
+        notice(result, 'warning', 'Protection may have changed. Verify integration again.');
+    });
     $('#en-fresh').on('change', function () { $('#en-init').prop('disabled', !this.checked); });
     $('#en-init').on('click', () => run('initialize', {confirmNew:true}));
     $('#en-register').on('click', () => run('register', {revision}));

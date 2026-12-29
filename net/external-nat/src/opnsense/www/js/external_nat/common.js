@@ -69,13 +69,27 @@ $(function () {
         try {
             const data = await ENat.api('maintenance/disable', {});
             const persisted = data.accepted === true && data.protection?.emergencyDisabled === true;
-            const clear = persisted && data.protection.complete && data.risks?.length === 0;
+            const clear = persisted && data.protection.complete === true && Array.isArray(data.risks) && !data.risks.length;
             ENat.notice(target, clear ? 'success' : 'warning', (persisted ? 'Disable persisted. ' : 'Disable unconfirmed. ')
-                + (clear ? 'No pending risks reported.' : 'Check remaining risks and isolate the gateway if needed.'));
+                + 'Stop marker published: ' + (data.markerPublished === true ? 'Yes' : data.markerPublished === false ? 'No' : 'Unknown')
+                + '. Withdrawal: ' + (clear ? 'No pending risks reported.' : 'Check remaining risks and isolate the gateway if needed.')
+                + (data.revision ? ' Revision ' + data.revision + '.' : ''));
+            for (const risk of data.risks || []) {
+                $(target).append($('<p>').text([risk.scope, risk.reason, ...(risk.mappingIds || [])].join(' · ')));
+            }
         } catch (error) {
             ENat.notice(target, 'danger', error.message + '. Disable outcome unknown. Check locally and isolate if necessary.');
+            try {
+                const state = await ENat.api('management/status');
+                const flag = value => value === true ? 'Yes' : value === false ? 'No' : 'Unknown';
+                $(target).append($('<p>').text('Read back · Disable pending: ' + flag(state.disabling)
+                    + ' · Disabled: ' + flag(state.emergencyDisabled) + ' · Withdrawal unconfirmed.'));
+            } catch {
+                $(target).append($('<p>').text('Status unavailable. Check the appliance console.'));
+            }
         } finally {
             this.disabled = false;
+            document.dispatchEvent(new Event('enat-disabled'));
         }
     });
 });
@@ -83,7 +97,7 @@ $(function () {
 // A dated summary for secondary pages. Let their initial read finish first.
 $(function () {
     const summary = $('#en-gateway-summary');
-    if (!summary.length) return;
+    if (!summary.length || $('#en-setup').length) return;
     async function readHeader() {
         try {
             const state = await ENat.api('management/status');

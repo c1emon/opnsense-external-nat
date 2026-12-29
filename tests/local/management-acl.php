@@ -111,3 +111,17 @@ $status = new Api\ManagementController($basePath . 'management/status', '');
 verify($status->statusAction()['test'] === 'status');
 ACL::$paths = array_keys($paths, 'page-external-nat-read');
 verify($status->statusAction()['error']['code'] === 'LocalDenied');
+
+$retry = new Api\MaintenanceController($basePath . 'maintenance/retry');
+foreach (['read','write','emergency','view','policy'] as $key) {
+    ACL::$paths = array_keys($paths, 'page-external-nat-' . $key);
+    ACL::$readOnly = false;
+    verify($retry->retryAction()['error']['code'] === 'LocalDenied');
+}
+ACL::$paths = array_keys($paths, 'page-external-nat-operations');
+ACL::$readOnly = true;
+verify($retry->retryAction()['error']['code'] === 'LocalDenied');
+ACL::$readOnly = false;
+verify($retry->retryAction()['test'] === 'retry');
+verify($controller->disableAction()['error']['code'] === 'LocalDenied');
+verify($enable->enableAction()['test'] === 'enable');

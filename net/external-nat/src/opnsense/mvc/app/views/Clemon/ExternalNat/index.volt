@@ -27,6 +27,8 @@
         {{ partial('Clemon/ExternalNat/mappings') }}
         <script src="{{ cache_safe('/ui/js/external_nat/mappings.js') }}"></script>
     {% elseif section == 'maintenance' %}
+        {{ partial('Clemon/ExternalNat/maintenance') }}
+        <script src="{{ cache_safe('/ui/js/external_nat/maintenance.js') }}"></script>
         {{ partial('Clemon/ExternalNat/setup') }}
         <script src="{{ cache_safe('/ui/js/external_nat/setup.js') }}"></script>
     {% else %}

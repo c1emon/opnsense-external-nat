@@ -34,7 +34,9 @@ async function open(t, name, dispatch, options = {}) {
     await page.addStyleTag({content:read(require.resolve('bootstrap/dist/css/bootstrap.css'))});
     await page.addScriptTag({path:require.resolve('jquery')});
     await page.addScriptTag({path:require.resolve('bootstrap/dist/js/bootstrap.js')});
-    const html = (options.fragments || [name]).map(fragment).join('\n');
+    const emergency = options.emergency ? fragment('index').split('\n')
+        .filter(line => /id="en-stop(-result)?"/.test(line)).join('\n').replace(/\{\{ lang\._\('([^']+)'\) \}\}/g, '$1') : '';
+    const html = emergency + (options.fragments || [name]).map(fragment).join('\n');
     await page.locator('main').evaluate((m,h) => { m.innerHTML=h; }, html);
     for (const script of ['common', ...(options.scripts || [name])]) {
         await page.addScriptTag({path:src+'/opnsense/www/js/external_nat/'+script+'.js'});
