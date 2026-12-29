@@ -24,6 +24,7 @@ $(function () {
         const current = generation;
         controls.prop('disabled', true);
         ENat.syncControls();
+        if (path === 'maintenance/enable') ENat.archiveReceipt($('#en-stop-result'));
         if (write) document.dispatchEvent(new Event('enat-maintaining'));
         if (write) ENat.notice(result, 'warning', 'Request in progress. Outcome unknown.');
         try {

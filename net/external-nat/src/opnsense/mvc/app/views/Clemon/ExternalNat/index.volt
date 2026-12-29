@@ -8,7 +8,7 @@
     {% if section != 'status' %}
         <p id="en-gateway-summary" class="text-muted" role="status"></p>
     {% endif %}
-    <div id="en-stop-result" role="alert"></div>
+    <div id="en-stop-result" role="alert" style="overflow-wrap:anywhere"></div>
     <ul class="nav nav-tabs">
         <li {% if section == 'status' %}class="active"{% endif %}><a href="/ui/external_nat">{{ lang._('Status') }}</a></li>
         <li {% if section == 'mappings' %}class="active"{% endif %}><a href="/ui/external_nat/index/mappings">{{ lang._('Mappings') }}</a></li>

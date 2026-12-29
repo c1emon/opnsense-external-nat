@@ -139,3 +139,62 @@ test('interval change without candidates distinguishes skipped checks from verif
     assert.match(await page.innerText('#en-result'), /Recalculation not requested/);
     assert.ok(await page.locator('#en-result.alert-success').count());
 });
+
+test('confirmed commit without a revision preserves risks and requires explicit reload', async t => {
+    let current = policy, commits = 0;
+    const page = await open(t, 'settings', (path, body) => {
+        if (path === 'settings/get') return snapshot(current);
+        if (path === 'settings/preflight') return {revision:'7', ...impact};
+        if (path === 'settings/commit') {
+            commits++;
+            current = {...body, revision:'8'};
+            return {committed:true, revision:null, ...impact, withdrawalCheck:'Unconfirmed',
+                risks:[{scope:'Mappings', reason:'PendingOperation', mappingIds:['test-id']}]};
+        }
+    });
+    await page.fill('#en-interval', '5');
+    await page.click('#en-check');
+    await page.click('#en-review button');
+    await page.getByText('Reload required', {exact:true}).waitFor();
+    const receipt = await page.innerText('#en-result.alert-warning');
+    assert.match(receipt, /Committed · Revision unavailable/);
+    assert.match(receipt, /PendingOperation · test-id/);
+    assert.match(receipt, /Do not repeat the commit/);
+    assert.doesNotMatch(await page.innerText('#en-error'), /outcome unknown/);
+    assert.equal(await page.isDisabled('#en-interval'), true);
+    page.once('dialog', dialog => dialog.accept());
+    await page.click('#en-reload');
+    await page.getByText('Revision 8', {exact:true}).waitFor();
+    assert.equal(await page.isEditable('#en-interval'), true);
+    assert.equal(commits, 1);
+});
+
+test('a second commit archives the previous success before the response arrives', async t => {
+    let current = policy, signalRequest, release;
+    const requested = new Promise(resolve => { signalRequest = resolve; });
+    const response = new Promise(resolve => { release = resolve; });
+    const page = await open(t, 'settings', (path, body) => {
+        if (path === 'settings/get') return snapshot(current);
+        if (path === 'settings/preflight') return {revision:current.revision, ...impact};
+        if (path === 'settings/commit') {
+            if (current.revision === '8') {
+                signalRequest();
+                return response.then(() => { throw Object.assign(new Error('EvidenceIncomplete'), {status:503}); });
+            }
+            current = {...body, revision:'8'};
+            return {committed:true, revision:'8', ...impact, rebindRequired:false, withdrawalCheck:'Checked', risks:[]};
+        }
+    });
+    for (const interval of ['5', '10']) {
+        await page.fill('#en-interval', interval);
+        await page.click('#en-check');
+        await page.click('#en-review button');
+        if (interval === '5') await page.waitForSelector('#en-result.alert-success');
+    }
+    await page.waitForSelector('#en-result details summary');
+    assert.equal(await page.locator('#en-result.alert-success').count(), 0);
+    await requested;
+    release();
+    await page.waitForSelector('#en-error table');
+    assert.match(await page.textContent('#en-result details'), /Committed · Revision 8/);
+});

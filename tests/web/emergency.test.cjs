@@ -11,7 +11,7 @@ test('disable stays reachable without any status read, never replays and separat
         attempts++;
         if (attempts === 1) throw Object.assign(Error('EvidenceIncomplete'),{status:503});
         return {markerPublished:true,accepted:true, revision:'8', protection:{emergencyDisabled:true, complete:true},
-            risks:attempts === 2 ? [{reason:'PendingOperation'}] : []};
+            risks:attempts === 2 ? [{reason:'PendingOperation', mappingIds:['m'.repeat(128)]}] : []};
     },{emergency:true});
     const click = async (ok, selector) => {
         page.once('dialog',d => ok ? d.accept() : d.dismiss());
@@ -23,8 +23,11 @@ test('disable stays reachable without any status read, never replays and separat
     await click(true,'p:text("Disable pending: Yes")');
     assert.equal(attempts,1);
     assert.match(await page.textContent('#en-stop-result'), /outcome unknown/);
+    await page.setViewportSize({width:360,height:800});
     await click(true,'.alert-warning:text("Disable persisted")');
     assert.match(await page.textContent('#en-stop-result'), /remaining risks/);
+    assert.ok((await page.innerText('#en-stop-result')).includes('m'.repeat(128)));
+    assert.ok(await page.locator('#en-stop-result').evaluate(el => el.scrollWidth <= el.clientWidth));
     await click(true,'.alert-success');
     assert.equal(attempts,3);
 });

@@ -41,7 +41,7 @@ test('logical declarations, per-address evidence, withdrawal and live PF remain 
     assert.equal(await page.locator('#en-rows img').count(), 0);
     await page.setViewportSize({width: 360, height: 780});
     for (const [name, expected] of [['multi', /Succeeded.*Match.*2222.*Failed.*Missing/],
-        ['waiting', /No recorded endpoint attempt.*CapacityExceeded/], ['stopped', /Incident.*failures 2/]]) {
+        ['waiting', /No recorded endpoint attempt.*CapacityExceeded/], ['stopped', /Incident.*Withdrawal retry.*failures 2/]]) {
         await page.getByRole('button', {name: '+ ' + name}).click();
         await page.waitForSelector('#en-rows button[aria-expanded=true]:text("' + name + '")');
         assert.match(await page.textContent('.en-detail'), expected);
@@ -53,6 +53,58 @@ test('logical declarations, per-address evidence, withdrawal and live PF remain 
     await page.click('#en-verify');
     await page.waitForSelector('#en-verified .alert-danger:text("Busy")');
     assert.match(await page.textContent('.en-detail'), /failures 2/);
+});
+
+test('mapping and endpoint recovery retries do not imply pending withdrawal', async t => {
+    const recovering = {...row, withdraw: false, retry: {failures: 1, due: 1770000030},
+        endpoints: [{...row.endpoints[1], withdraw: false, retry: {failures: 3, due: 1770000040}}]};
+    const page = await open(t, 'mappings', path => {
+        if (path === 'management/mappings') return response([recovering]);
+        if (path === 'management/detail') return {...sample, row: recovering};
+    });
+    await page.click('#en-rows button');
+    const detail = await page.textContent('.en-detail');
+    assert.doesNotMatch(detail, /Pending|Withdrawal retry/);
+    assert.match(detail, /Recovery retry.*failures 1.*Recovery retry.*failures 3/);
+});
+
+test('hiding the page cancels queued verification with auto refresh off', async t => {
+    let release, checks = 0, lists = 0;
+    const block = new Promise(resolve => { release = resolve; });
+    const page = await open(t, 'mappings', async path => {
+        if (path === 'management/verify') {
+            checks++;
+            return {...sample, complete: true, containment: 'None'};
+        }
+        if (path === 'management/mappings') {
+            if (++lists === 2) await block;
+            return response([row]);
+        }
+    });
+    await page.uncheck('#en-auto');
+    await page.waitForSelector('#en-rows button');
+    await page.selectOption('select[name=family]', 'IPv6');
+    assert.equal(await page.isDisabled('#en-rows button'), true);
+    await page.click('#en-verify');
+    assert.equal(await page.isDisabled('#en-verify'), true);
+    const visibility = hidden => page.evaluate(value => {
+        Object.defineProperty(document, 'hidden', {value, configurable: true});
+        document.dispatchEvent(new Event('visibilitychange'));
+    }, hidden);
+    await visibility(true);
+    release();
+    await page.waitForFunction(() => !window.jQuery.active);
+    await visibility(false);
+    assert.equal(await page.isEnabled('#en-verify'), true);
+    assert.match(await page.textContent('#en-verified'), /canceled/);
+    assert.equal(await page.isEnabled('#en-rows button'), true);
+    await page.click('#en-refresh');
+    await page.waitForFunction(() => !window.jQuery.active);
+    assert.equal(lists, 3);
+    assert.equal(checks, 0);
+    await page.click('#en-verify');
+    await page.waitForSelector('#en-verified .alert-info:text("Sample complete")');
+    assert.equal(checks, 1);
 });
 
 test('filters supersede delayed results, page and expansion survive polling, failures retain timestamp', async t => {

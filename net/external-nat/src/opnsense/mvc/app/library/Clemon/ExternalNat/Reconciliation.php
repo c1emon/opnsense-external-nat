@@ -62,21 +62,47 @@ final class Reconciliation
             if ($failure) {
                 $hint['token'] = null;
             }
-            $checkedAt = gmdate('c');
+            // Outage recovery above can give a failed attempt an early retry.
+            if (!$failure && $view['steady'] && !$run->early && empty($hint['failure'])) {
+                $signal = RestoreAudit::latest();
+                if (!$signal || $signal === $run->state['audit']) {
+                    $run->followUp = false;
+                }
+            }
+            $hint['checkedAt'] = gmdate('c');
+            $hint['failure'] = $failure;
+            unset($hint['pendingInspection']);
+            $pending = null;
             if (!$failure) {
-                $hint['lastSuccess'] = $checkedAt;
-                $hint['lastSuccessTick'] = intdiv(hrtime(true), 1000000000);
+                $tick = hrtime(true);
+                if ($run->needsRebind()) {
+                    $pending = $hint['pendingInspection'] = $tick;
+                } else {
+                    $hint['lastSuccess'] = $hint['checkedAt'];
+                    $hint['lastSuccessTick'] = intdiv($tick, 1000000000);
+                }
             }
-            $run->store->hint->set(['checkedAt' => $checkedAt, 'failure' => $failure] + $hint);
+            $run->store->hint->set($hint);
         }
-        // Outage recovery above can give a failed attempt an early retry.
-        if (!$failure && $view['steady'] && !$run->early && empty($hint['failure'])) {
-            $signal = RestoreAudit::latest();
-            if (!$signal || $signal === $run->state['audit']) {
-                $run->followUp = false;
-            }
+        return ['risks' => $view['risks'], 'failure' => $failure, 'pendingInspection' => $pending];
+    }
+
+    /** Both locks can be separated by another inspection. Only finish our own sample. */
+    public static function finishInspection(StateStore $store, int $pending, bool $success): void
+    {
+        $hint = $store->hint->get();
+        if (($hint['pendingInspection'] ?? null) !== $pending) {
+            return;
         }
-        return ['risks' => $view['risks'], 'failure' => $failure];
+        unset($hint['pendingInspection']);
+        if ($success) {
+            $hint['lastSuccess'] = $hint['checkedAt'];
+            $hint['lastSuccessTick'] = intdiv($pending, 1000000000);
+        } else {
+            $hint['failure'] = 'EvidenceIncomplete';
+            $hint['token'] = null;
+        }
+        $store->hint->set($hint);
     }
 
     private static function idleDynamic(array $records): bool

@@ -192,11 +192,12 @@ $(function () {
     }
 
     function report(data) {
-        result.empty().append($('<h4>').text('Committed · Revision ' + data.revision));
+        const revisionKnown = typeof data.revision === 'string' && /^(0|[1-9][0-9]*)$/.test(data.revision);
+        result.empty().append($('<h4>').text('Committed · Revision ' + (revisionKnown ? data.revision : 'unavailable')));
         showImpact(result, data);
         const recalc = data.recalculation;
         const check = data.withdrawalCheck;
-        const pending = !['Checked', 'NotRun'].includes(check) || !Array.isArray(data.risks) || data.risks.length ||
+        const pending = !revisionKnown || !['Checked', 'NotRun'].includes(check) || !Array.isArray(data.risks) || data.risks.length ||
             (data.rebindRequired && (!recalc || !Array.isArray(recalc.risks) || recalc.risks.length || recalc.error));
         result.attr('class', pending ? 'alert alert-warning' : 'alert alert-success');
         function risks(title, items) {
@@ -212,6 +213,7 @@ $(function () {
         else result.append('<p>Recalculation not requested.</p>');
         if (pending) result.append('<strong>Check outstanding risks before proceeding. Do not repeat the commit.</strong>');
         result[0].scrollIntoView();
+        return revisionKnown;
     }
 
     async function request(action) {
@@ -256,13 +258,14 @@ $(function () {
     function commit() {
         if (readOnly || !checked || stale || busy || JSON.stringify(checked) !== JSON.stringify(draft)) return;
         request(async current => {
+            archive();
             const confirmed = checked;
             checked = null;
             review.empty();
             let data;
             try {
                 data = await window.ENat.api('settings/commit', confirmed);
-                if (data.committed !== true || typeof data.revision !== 'string') throw new Error('Incomplete response');
+                if (data.committed !== true) throw new Error('Incomplete response');
             } catch (failure) {
                 if (!failure.status || failure.status >= 500) {
                     stale = true;
@@ -270,15 +273,17 @@ $(function () {
                 }
                 throw failure;
             }
+            stale = true;
+            const revisionKnown = report(data);
             if (!current()) {
-                report(data);
                 archive();
                 return;
             }
+            if (!revisionKnown) {
+                throw new Error('Policy committed. Revision unavailable. Reload before editing. Do not repeat the commit.');
+            }
             base = copy(confirmed);
             base.revision = draft.revision = data.revision;
-            stale = true;
-            report(data);
             try {
                 const latest = await window.ENat.api('settings/get');
                 if (current()) load(latest);

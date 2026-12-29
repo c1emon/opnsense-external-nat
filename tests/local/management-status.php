@@ -82,6 +82,8 @@ $dynamic->mapping->addressType = 'Dynamic';
 InterfaceFacts::$addresses = ['10.40.0.2'];
 applyBatch($store, $service, [$dynamic]);
 $service->execute('inspect', (object)[]);
+verify($service->needsRebind() && !$status()['inspection']['fresh']);
+$service->inspectCycle();
 $recent = $status();
 verify($recent['inspection']['intervalMinutes'] === 1 && $recent['inspectionMinutes'] === 5
     && $recent['inspection']['fresh']);

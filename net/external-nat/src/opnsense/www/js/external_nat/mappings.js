@@ -20,10 +20,13 @@ $(function () {
     const time = seconds => seconds ? new Date(seconds * 1000).toLocaleString() : 'Unknown';
     const list = values => values.join(', ') || 'None';
     const socket = (ip, port) => !ip || !port ? 'Unknown' : (ip.includes(':') ? '[' + ip + ']' : ip) + ':' + port;
-    function withdrawal(item) {
-        const retry = item.retry;
-        if (retry) return 'Pending · failures ' + retry.failures + ' · retry due ' + time(retry.due);
-        return item.withdraw ? 'Pending' : 'No pending withdrawal recorded';
+    function retryFields({withdraw, retry}) {
+        const fields = {Withdrawal: withdraw ? 'Pending' : 'No pending withdrawal recorded'};
+        if (retry) {
+            fields[withdraw ? 'Withdrawal retry' : 'Recovery retry'] =
+                'failures ' + retry.failures + ' · retry due ' + time(retry.due);
+        }
+        return fields;
     }
 
     function grid(fields) {
@@ -43,7 +46,7 @@ $(function () {
             'Target': socket(m.targetAddress, m.targetPort),
             'Reasons': list(row.reasons), 'Restrictions': list(row.restrictions),
             'Deletion requested': row.phase === 'Deleting' ? 'Yes' : 'No',
-            'Withdrawal': withdrawal(row)
+            ...retryFields(row)
         }));
         panel.append($('<h4>').text('Endpoints (' + row.endpoints.length + ')'));
         if (!row.endpoints.length) panel.append($('<p>').text('No recorded endpoint attempt.'));
@@ -56,7 +59,7 @@ $(function () {
                 'Commit': ep.commit.result + (ep.commit.appliedAt ? ' · ' + ep.commit.appliedAt : ''),
                 'PF observation': (current ? '' : 'Unknown now · last record: ') + runtime.result
                     + ' · ' + (runtime.checkedAt || 'Unknown time'),
-                'Reasons': list(ep.reasons), 'Withdrawal': withdrawal(ep)
+                'Reasons': list(ep.reasons), ...retryFields(ep)
             }));
         }
         for (const wait of row.waiting) {
@@ -208,6 +211,13 @@ $(function () {
         ENat.archiveReceipt(verification);
         $('#en-verify').prop('disabled', event.type === 'enat-stopping');
         if (event.type === 'enat-disabled') refresh();
+    });
+    document.addEventListener('visibilitychange', () => {
+        if (!document.hidden || !verifyRequested) return;
+        verifyRequested = false;
+        pagination();
+        $('#en-verify').prop('disabled', $('#en-stop').prop('disabled') === true);
+        ENat.notice('#en-verified', 'info', 'Verification canceled before it started because the page was hidden.');
     });
     $('#en-verify').on('click', function () {
         this.disabled = true;

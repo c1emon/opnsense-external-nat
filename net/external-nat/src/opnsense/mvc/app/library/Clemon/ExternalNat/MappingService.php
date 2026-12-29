@@ -133,7 +133,9 @@ final class MappingService
 
     public function inspectCycle(): void
     {
-        $failure = $this->execute('inspect', (object)[])['failure'];
+        $inspection = $this->execute('inspect', (object)[]);
+        $failure = $inspection['failure'];
+        $pending = $inspection['pendingInspection'];
         if ($failure && !$this->needsRebind()) {
             throw new RuntimeException('Incomplete inspection');
         }
@@ -141,16 +143,23 @@ final class MappingService
             return;
         }
         try {
-            $result = $this->recalculate();
-            if ($result['risks'] || isset($result['error'])) {
-                throw new RuntimeException('Incomplete recalculation');
-            }
+            $this->locked(static function (MappingOperation $run) use ($pending) {
+                $result = $run->execute('rebind', (object)[]);
+                if ($run->outage || $result['risks'] || isset($result['error'])) {
+                    throw new RuntimeException('Incomplete recalculation');
+                }
+                if ($pending !== null) {
+                    Reconciliation::finishInspection($run->store, $pending, true);
+                }
+                return $result;
+            }, true);
         } catch (Throwable $error) {
-            $this->store->locked(function () {
-                $hint = $this->store->hint;
-                $hint->set(['failure' => 'EvidenceIncomplete', 'token' => null] + $hint->get());
-                return [];
-            });
+            if ($pending !== null) {
+                $this->store->locked(function () use ($pending) {
+                    Reconciliation::finishInspection($this->store, $pending, false);
+                    return [];
+                });
+            }
             throw $error;
         }
         // Independent work never upgrades incomplete coverage to a healthy inspection.

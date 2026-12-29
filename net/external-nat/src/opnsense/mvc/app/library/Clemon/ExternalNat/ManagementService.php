@@ -139,6 +139,20 @@ final class ManagementService
             $this->verifyLocked($this->store->mappings(), $lock, $filter));
     }
 
+    private function missingAnchorName(string $revision): bool
+    {
+        try {
+            $missing = RuntimeReader::nameAvailable();
+        } catch (RuntimeException $error) {
+            $this->store->hint->sample($revision, 'pf', null, $error instanceof PfUnavailable);
+            throw $error;
+        }
+        if ($missing) {
+            $this->store->hint->sample($revision, 'pf', null, true);
+        }
+        return $missing;
+    }
+
     private function verifyLocked(array $state, $lock, $filter): array
     {
         $nameAvailable = null;
@@ -147,7 +161,7 @@ final class ManagementService
             if (!$state['registerAnchors']) {
                 $nameAvailable = RuntimeReader::nameAvailable();
             } elseif (!$state['records'] && !$state['orphans'] && !$this->protectedGateway($state, $lock)
-                && RuntimeReader::nameAvailable()) {
+                && $this->missingAnchorName($state['revision'])) {
                 // Before the first mount FreeBSD rejects reads scoped to the absent child.
                 $anchors = RuntimeReader::mountAbsent() ? 'Mismatch' : 'Unknown';
             } else {

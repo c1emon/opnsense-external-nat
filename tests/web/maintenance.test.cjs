@@ -136,3 +136,27 @@ for (const late of [false, true]) {
         assert.match(await page.innerText('#en-action-result'), /Revision: 8.*Emergency disabled: No/);
     });
 }
+
+test('enable archives the earlier emergency disable receipt before the response', async t => {
+    const enable = Promise.withResolvers();
+    let stopped = false;
+    const page = await open(t, 'maintenance', path => {
+        if (path === 'management/status') return {...status, revision:stopped ? '8' : '7', emergencyDisabled:stopped};
+        if (path === 'maintenance/disable') { stopped = true; return response; }
+        if (path === 'maintenance/enable') return enable.promise;
+    }, {fragments:['setup','maintenance'], scripts:['maintenance','setup'], emergency:true, summary:true});
+    page.on('dialog', dialog => dialog.accept());
+    await page.click('#en-stop');
+    await page.waitForSelector('#en-stop-result .alert-success');
+    await page.click('#en-review');
+    await page.click('#en-enable');
+    await page.waitForSelector('#en-action-result .alert-warning');
+    assert.ok(await page.isHidden('#en-stop-result .alert-success'));
+    enable.resolve({...response, revision:'9', protection:{complete:true, emergencyDisabled:false}});
+    await page.waitForSelector('#en-action-result .alert-info');
+    assert.match(await page.innerText('#en-action-result'), /Revision: 9.*Emergency disabled: No/);
+    assert.match(await page.innerText('#en-stop-result'), /Historical receipt only/);
+    assert.ok(await page.isHidden('#en-stop-result .alert-success'));
+    await page.click('#en-stop-result summary');
+    assert.match(await page.innerText('#en-stop-result'), /Disable persisted.*Revision 8/);
+});

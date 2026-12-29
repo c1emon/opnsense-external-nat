@@ -45,7 +45,7 @@ final class ManagementStatus
             'failure' => isset($hint['failure']) ? 'EvidenceIncomplete' : null,
             'pfUnavailable' => !empty($hint['pfUnavailable']) ? true : ($header['fresh'] ? false : null),
         ];
-        $inspection['fresh'] = $inspection['failure'] === null && $inspection['lastSuccess'] !== null
+        $inspection['fresh'] = !isset($hint['pendingInspection']) && $inspection['failure'] === null && $inspection['lastSuccess'] !== null
             && $inspection['lastSuccess'] === $inspection['checkedAt'] && is_int($hint['lastSuccessTick'] ?? null)
             && ManagementEvidence::timely(strtotime($inspection['lastSuccess']), $hint['lastSuccessTick'], $inspection['intervalMinutes']);
         $capabilities = Snapshot::capabilities($data);
