@@ -10,7 +10,10 @@
 
 ```sh
 sha256 -q os-external-nat-1.0.0.pkg
+tar -xOf os-external-nat-1.0.0.pkg +COMPACT_MANIFEST
 ```
+
+确认清单中名称为 `os-external-nat`、版本为 `1.0.0`、ABI 与目标一致，`deps` 中的 PHP SQLite3 包与设备 PHP 版本匹配。缺少依赖时先按平台流程处理，禁止跳过依赖检查。
 
 ```sh
 pkg add ./os-external-nat-1.0.0.pkg

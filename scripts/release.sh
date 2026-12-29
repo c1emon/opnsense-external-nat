@@ -43,7 +43,8 @@ mkdir dist
 tar -xOf "$pkgfile" +COMPACT_MANIFEST > manifest.json
 jq -es --arg version "$version" --arg abi "FreeBSD:$(uname -r | cut -d. -f1):amd64" '
     length == 1 and (.[0] | .name == "os-external-nat" and .version == $version
-    and .abi == $abi and (.comment | test("\\b(lab|experimental|candidate|unqualified)\\b"; "i") | not))
+    and .abi == $abi and (.comment | test("\\b(lab|experimental|candidate|unqualified)\\b"; "i") | not)
+    and (.deps | keys | any(test("^php[0-9]+-sqlite3$"))))
 ' manifest.json >/dev/null || fail 'Unexpected package metadata'
 tar -tf "$pkgfile" > entries
 entry=$(grep -Fx -e "/usr/local/$gate" -e "usr/local/$gate" -e "./usr/local/$gate" entries)

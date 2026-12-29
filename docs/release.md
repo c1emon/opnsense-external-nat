@@ -11,9 +11,9 @@
 ## 生成与批准
 
 1. 在默认分支手动运行 [Plugin release draft](../.github/workflows/release.yml)，输入插件版本（不带 v）。普通提交不会触发。Ubuntu 在禁网 PHP 容器执行 [现有回归](../tests/README.md)及源码检查。
-2. FreeBSD 作业重新获取相同提交，在全新目录执行 [构建脚本](../scripts/release.sh)。核对名称、版本、实验标识及 VerifiedBuild，运行 make check 和 make package。核对包内名称、版本、ABI、说明及资格文件，生成 SHA256SUMS。遇到同名标签或草稿时停止，人工检查既有制品。上传失败可能留下不完整的草稿，禁止直接批准。
+2. FreeBSD 作业重新获取相同提交，在全新目录执行 [构建脚本](../scripts/release.sh)。核对名称、版本、实验标识及 VerifiedBuild，运行 make check 和 make package。核对包内名称、版本、ABI、说明、PHP SQLite3 依赖及资格文件，生成 SHA256SUMS。遇到同名标签或草稿时停止，人工检查既有制品。上传失败可能留下不完整的草稿，禁止直接批准。
 3. 仅生成本仓 `vX.Y.Z` 草稿。核对目标提交和附件 `os-external-nat-X.Y.Z.pkg`、`SHA256SUMS`，下载到空目录运行 `sha256sum -c SHA256SUMS`。用同一包完成 [M5A](c7-compatibility.md) 联合验收，补齐实际配对 Controller、部署方式、已测平台、限制及升级回退说明。包或配对变化后重新评估受影响的验收范围。
-4. M5A 通过后由发布负责人核对验收记录、摘要、目标提交和标签，人工批准并公开原草稿。公开后重新下载验证摘要。工作流没有公开步骤。草稿和本地回归均不能证明设备或业务验收通过。
+4. M5A 通过后由发布负责人核对验收记录、摘要、目标提交和标签。确认[英文发行说明](release-notes.md)中的占位内容已全部替换，移除 Pending M5A 提示，人工批准并公开原草稿。公开后重新下载验证摘要。工作流没有公开步骤。草稿和本地回归均不能证明设备或业务验收通过。
 
 ## 本地检查范围
 

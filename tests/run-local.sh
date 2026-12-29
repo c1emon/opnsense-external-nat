@@ -13,9 +13,7 @@ for scenario in create-delete discovery dynamic-follow dynamic-ipv4-ambiguity; d
 done
 php -r 'exit(class_exists("SQLite3") && class_exists("SimpleXMLElement") ? 0 : 1);'
 
-for f in $(find net/external-nat/src tests -type f \( -name '*.php' -o -name '*.inc' -o -name '*-external-nat' \)); do
-    php -l "$f" >/dev/null
-done
+find net/external-nat/src tests -type f \( -name '*.php' -o -name '*.inc' -o -name '*-external-nat' \) -exec php -l {} + >/dev/null
 echo "PHP syntax OK"
 count=0
 run() {
