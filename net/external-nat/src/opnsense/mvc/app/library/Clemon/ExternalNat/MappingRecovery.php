@@ -66,7 +66,13 @@ final class MappingRecovery
     private static function restrictAll(MappingOperation $run, string $flag): void
     {
         $run->state[$flag] = true;
-        foreach ($run->state['records'] as &$row) {
+        self::restrictRecords($run->state['records']);
+    }
+
+    /** Shared with isolated restore preparation. No PF or persistence side effects. */
+    public static function restrictRecords(array &$records): void
+    {
+        foreach ($records as &$row) {
             if (!in_array($row['phase'], ['Stopped', 'Deleting'], true)) {
                 $row['phase'] = 'Stopped';
                 $row['reason'] = 'RecoveryBlocked';

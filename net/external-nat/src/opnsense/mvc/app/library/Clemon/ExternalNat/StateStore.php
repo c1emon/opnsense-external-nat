@@ -77,6 +77,31 @@ final class StateStore
         return $db;
     }
 
+    /** Live callers must hold the operation lock. Never open WAL or replay a journal during verification. */
+    public function backupSource(): SQLite3
+    {
+        clearstatcache(true);
+        $file = $this->directory . '/state.sqlite';
+        if (is_link($this->directory) || !is_dir($this->directory)
+            || fileowner($this->directory) !== 0 || fileperms($this->directory) !== 0040700
+            || scandir($this->directory) !== ['.', '..', 'state.sqlite']
+            || is_link($file) || !is_file($file) || lstat($file)['nlink'] !== 1
+            || fileowner($file) !== 0 || fileperms($file) !== 0100600
+            || file_get_contents($file, false, null, 18, 2) !== "\x01\x01") {
+            throw new RuntimeException('Expected standalone rollback-mode database');
+        }
+        $db = $this->open(SQLITE3_OPEN_READONLY);
+        $db->exec('PRAGMA query_only = ON');
+        $db->exec('PRAGMA trusted_schema = OFF');
+        // readGateway checks each exact table definition. Reject all additional schema objects.
+        if ($db->querySingle("SELECT count(*) FROM sqlite_schema WHERE type != 'index' OR sql IS NOT NULL")
+            !== count(self::TABLES) || $db->querySingle('PRAGMA integrity_check') !== 'ok') {
+            throw new RuntimeException('Invalid backup database');
+        }
+        self::readDeclarations($db, $this->readGateway($db));
+        return $db;
+    }
+
     public function disabling(): bool
     {
         $file = $this->lockFile . '.disable';

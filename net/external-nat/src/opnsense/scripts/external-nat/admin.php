@@ -8,6 +8,9 @@ use Clemon\ExternalNat\PolicyConflict;
 use Clemon\ExternalNat\StaticPolicy;
 use Clemon\ExternalNat\RuntimeReader;
 use Clemon\ExternalNat\PfObservation;
+use Clemon\ExternalNat\LifecycleBackup;
+use Clemon\ExternalNat\LifecycleRestore;
+use Clemon\ExternalNat\LifecycleRetirement;
 
 // Local console only. No configd action or HTTP route invokes this script.
 if (PHP_SAPI !== 'cli' || trim((string)shell_exec('/usr/bin/id -u')) !== '0') {
@@ -17,7 +20,37 @@ if (PHP_SAPI !== 'cli' || trim((string)shell_exec('/usr/bin/id -u')) !== '0') {
 require_once '/usr/local/opnsense/mvc/app/library/Clemon/ExternalNat/autoload.php';
 try {
     $store = new StateStore();
-    if ($argc === 2 && $argv[1] === 'initialize-new') {
+    if (in_array($argv[1] ?? '', ['backup', 'verify-backup', 'compare-backup', 'prepare-restore',
+        'reset-restore-evidence', 'detach-anchors', 'verify-uninstall'], true)) {
+        // SQLite and filesystem warnings may contain sensitive paths. Do not forward them to logs or stdout.
+        set_error_handler(static function (int $level): bool {
+            if (!(error_reporting() & $level)) {
+                return true;
+            }
+            throw new RuntimeException('Lifecycle operation failed');
+        });
+        try {
+            $confirmed = match (true) {
+                $argc === 3 && $argv[1] === 'backup' => LifecycleBackup::create($store, $argv[2]),
+                $argc === 3 && $argv[1] === 'verify-backup' => LifecycleBackup::verify($argv[2]),
+                $argc === 3 && $argv[1] === 'compare-backup' => LifecycleBackup::compare($store, $argv[2]),
+                $argc === 5 && $argv[1] === 'prepare-restore' => LifecycleRestore::prepare($argv[2], $argv[3], $argv[4]),
+                $argc === 3 && $argv[1] === 'reset-restore-evidence' => LifecycleRestore::resetEvidence($store, $argv[2]),
+                $argc === 5 && $argv[1] === 'detach-anchors' => (new LifecycleRetirement($store))->detach(
+                    $argv[2], $argv[3] === '--handoff-complete', $argv[4] === '--reload-global-filter'
+                ),
+                $argc === 2 && $argv[1] === 'verify-uninstall' => (new LifecycleRetirement($store))->verify(),
+                default => throw new DomainException('Invalid lifecycle arguments'),
+            };
+        } catch (DomainException $error) {
+            throw $error;
+        } catch (Throwable) {
+            fwrite(STDERR, "Lifecycle operation unconfirmed. Preserve all copies and recheck storage, protection and PF before proceeding.\n");
+            exit(1);
+        } finally {
+            restore_error_handler();
+        }
+    } elseif ($argc === 2 && $argv[1] === 'initialize-new') {
         $confirmed = $store->initialize();
     } elseif ($argc === 2 && in_array($argv[1], ['emergency-disable', 'emergency-enable', 'retire', 'cleanup-orphan'], true)) {
         $confirmed = (new MappingService($store))->maintenance(
@@ -61,6 +94,7 @@ try {
             default => throw new InvalidArgumentException(),
         };
     } else {
+        fwrite(STDERR, "Lifecycle: admin.php backup <new-dir> | {verify-backup|compare-backup} <dir> | prepare-restore <dir> <new-workspace> <revision> | reset-restore-evidence <revision> | detach-anchors <revision> --handoff-complete --reload-global-filter | verify-uninstall\n");
         fwrite(STDERR, "Usage: admin.php initialize-new | status | mappings | inspect-anchors | enable-anchors <revision> | export | {preflight|commit} < config.json | retry-withdrawals | {emergency-disable|emergency-enable|retire|cleanup-orphan} < request.json\n");
         exit(2);
     }

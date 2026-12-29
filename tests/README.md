@@ -88,3 +88,7 @@ cc -Wall -Wextra -Werror -O2 tests/local/pppoe-probe.c net/external-nat/contrib/
 ## P7 管理界面
 
 在 `tests/web` 中执行 `pnpm install --frozen-lockfile --ignore-scripts` 和 `pnpm test`。测试使用本机已有 Chromium 或 Chrome，可用 `CHROME_BIN` 指定浏览器。测试依赖仅在本地装载，插件使用系统自带组件。浏览器拦截全部请求并使用本地响应，检查 Volt 静态片段和实际 JS 交互。PHP 回归另测路由、ACL 替身、SQLite、配置事务及模拟设备。两者均不覆盖原生 Volt 渲染、原生会话、configd、真实 PF 与系统重载。
+
+## P8C 生命周期
+
+[操作手册](../docs/p8c.md)。全量测试自动执行 tests/local/lifecycle-*.php。补充运行 `sh tests/p8c/run.sh`，在无网络的 PHP 容器内以安装路径调用 admin.php，宿主仅挂载只读源码。不要在设备上直接运行容器内部的 console.sh。
