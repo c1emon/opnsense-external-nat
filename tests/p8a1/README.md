@@ -23,6 +23,8 @@ p8_sample run.sh trace 0 8 dynamic | jq '.operations.create'
 p8_sample run.sh trace 10 2 mixed | jq '.operations.inspect'
 ```
 
+完整矩阵的场景、存量和批量必须与 [summary.jq](summary.jq) 的 expected 一致。调整矩阵时同步更新两处。单组采样直接查看 JSON，额外修复场景单独统计。累计对照见 [P8A.6](../../docs/p8a6.md)。
+
 ## 口径
 
 - [单次运行](run.sh)在 /tmp 建立独立副本，每次启动新 PHP 进程并使用新 SQLite。plain 只测操作边界和回复回调，trace 在副本里用 [PHP token](instrument.php) 为指定函数包裹 try/finally。找不到唯一测量点即退出。两种模式使用[相同的业务校验](workload.php)，失败时不输出该样本。禁止把计时改动打入安装包。
