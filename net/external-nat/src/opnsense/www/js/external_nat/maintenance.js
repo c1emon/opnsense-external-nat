@@ -17,6 +17,8 @@ $(function () {
         ENat.notice(state, 'warning', message);
     }
 
+    const archiveReceipt = () => ENat.archiveReceipt(result);
+
     async function request(path, body, render, write = false) {
         if (controls.prop('disabled')) return;
         const current = generation;
@@ -27,9 +29,11 @@ $(function () {
         try {
             const data = await ENat.api(path, body);
             if (write || current === generation) render(data);
+            if (write && current !== generation) archiveReceipt();
         } catch (error) {
             if (write) ENat.notice(result, 'danger', error.message + '. Outcome unknown. Check status before another action.');
             if (current === generation) invalidate((write ? '' : error.message + '. ') + 'Refresh status to continue.');
+            else if (write) archiveReceipt();
         } finally {
             controls.prop('disabled', false);
             ENat.syncControls();
@@ -146,6 +150,7 @@ $(function () {
     $('#en-retire-consent').on('change', function () { $('#en-retire').prop('disabled', !this.checked); });
     $('#en-retire').on('click', () => execute('retire', {expectedRevision: revision, confirmRetire: true},
         'Persistently block openings and withdraw ALL entries? No automatic recovery. Keep the plugin installed for cleanup and handover.'));
+    $(document).on('enat-stopping enat-disabled enat-configuring', archiveReceipt);
     $(document).on('enat-setup', refresh);
     $(document).on('enat-configuring enat-stopping', () => invalidate('Protection may have changed. Refresh status.'));
     $(document).on('enat-disabled', () => invalidate('Emergency disable requested. Refresh status to review the outcome.'));

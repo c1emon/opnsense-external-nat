@@ -19,15 +19,17 @@ $busy = static function (callable $call): void {
 
 // A signal during main rule generation does not authorize an inspection or a write.
 $pending = "$dir/pending";
+$worker = tmpfile();
+verify(flock($worker, LOCK_EX | LOCK_NB));
 verify(touch($pending));
-$busy(fn() => InspectionWorker::inspect($store, $pending, 0));
+$busy(fn() => InspectionWorker::inspect($store, $pending, $worker, 0));
 verify(file_exists($pending));
 $busy($service->inspectCycle(...));
 $busy(fn() => applyBatch($store, $service, [$op]));
 $busy(fn() => InterfaceQuery::snapshot($store));
 verify(!$store->mappings()['records'] && $before === $store->mappings() && StaticAnchor::$writes === 0);
 verify(flock($core, LOCK_UN));
-InspectionWorker::inspect($store, $pending, 0);
+InspectionWorker::inspect($store, $pending, $worker, 0);
 verify(!file_exists($pending));
 
 $attempts = 0;
@@ -84,9 +86,9 @@ $state = $store->mappings();
 verify($state['emergencyDisabled'] && $store->disabling() && count(StaticAnchor::$live) === 1);
 verify($state['records']['@m-a']['phase'] === 'Stopped' && $state['records']['@m-a']['withdraw']);
 verify(touch($pending));
-$busy(fn() => InspectionWorker::inspect($store, $pending, 0));
+$busy(fn() => InspectionWorker::inspect($store, $pending, $worker, 0));
 verify(file_exists($pending) && $state === $store->mappings());
 fclose($core);
-InspectionWorker::inspect($store, $pending, 0);
+InspectionWorker::inspect($store, $pending, $worker, 0);
 verify(!file_exists($pending) && !$store->disabling() && !StaticAnchor::$live);
 verify($store->mappings()['emergencyDisabled']);

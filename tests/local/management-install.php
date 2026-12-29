@@ -8,6 +8,7 @@ class RuntimeReader
 {
     public static bool $free = false;
     public static bool $mounted = true;
+    public static string $children = '';
     public static function nameAvailable(): bool
     {
         return self::$free;
@@ -16,7 +17,7 @@ class RuntimeReader
     public static function pf(): array
     {
         return ['nat' => "rdr-anchor \"external-nat\" all\n", 'filter' => self::$mounted ? "anchor \"external-nat\" all\n" : "",
-            'rdrRules' => '', 'filterRules' => '', 'children' => ''];
+            'rdrRules' => '', 'filterRules' => '', 'children' => self::$children];
     }
 }
 
@@ -56,10 +57,22 @@ foreach (['{"revision":"1"}', '{"revision":"0","confirmGlobal":true}', '{"revisi
     rejects(fn() => $manage->execute('reload', $invalid));
 }
 $reload = fn() => $manage->execute('reload', '{"revision":"1","confirmGlobal":true}');
-verify(!$reload()['reloadConfirmed'] && NativeReload::$calls === 1);
 verify($manage->execute('verifyAnchors', '{}')['anchors'] === 'Verified');
+$requestReload = fn() => ManagementRequest::execute($store, 'reload', '{"revision":"1","confirmGlobal":true}');
+verify($requestReload()['error'] === ['status' => 409, 'code' => 'AlreadyMounted']);
 RuntimeReader::$mounted = false;
 verify($manage->execute('verifyAnchors', '{}')['anchors'] === 'Mismatch');
+RuntimeReader::$children = "nested\n";
+verify($manage->execute('verifyAnchors', '{}')['anchors'] === 'Unknown');
+verify($requestReload()['error'] === ['status' => 409, 'code' => 'MountUnconfirmed']);
+verify(NativeReload::$calls === 0);
+RuntimeReader::$children = '';
+verify(!$reload()['reloadConfirmed'] && NativeReload::$calls === 1);
+// The first call may have repaired PF even if confirmation was lost.
+RuntimeReader::$mounted = true;
+rejects($reload);
+verify(NativeReload::$calls === 1);
+RuntimeReader::$mounted = false;
 verify($store->requestDisable());
 verify($manage->execute('verifyAnchors', '{}')['protected']);
 rejects($reload);

@@ -33,6 +33,7 @@ $writes = StaticAnchor::$writes;
 $reads = 0;
 StaticAnchor::$onRead = static function () use (&$reads) { ++$reads; };
 $ok = $status();
+verify($ok['inspection']['intervalMinutes'] === 5);
 verify($ok['fresh'] && $ok['mounted'] && $ok['profiles'] && $ok['runtime']['Match'] === 1);
 verify($ok['inspection']['lastSuccess'] !== null && $ok['inspection']['lastSuccess'] === $ok['inspection']['checkedAt']);
 verify(!array_intersect(['token', 'changeToken', 'sharing', 'records', 'rules'], array_keys($ok)));
@@ -71,8 +72,28 @@ StaticAnchor::$failLoads = 1;
 applyBatch($store, $service, [$op]);
 verify($status()['nextRetry'] === $store->mappings()['records']['@m-a']['retry']['due']);
 
-// A standalone unowned rule remains actionable without any declaration.
+// The same three-minute inspection age allowed above is late for a Dynamic owner.
 applyBatch($store, $service, [], ['m-a']);
+configure($store, $service, ['rules' => [['addressTypes' => ['Dynamic']] + rule()]]);
+$dynamic = clone $op;
+$dynamic->mapping = clone $op->mapping;
+unset($dynamic->mapping->externalAddress);
+$dynamic->mapping->addressType = 'Dynamic';
+InterfaceFacts::$addresses = ['10.40.0.2'];
+applyBatch($store, $service, [$dynamic]);
+$service->execute('inspect', (object)[]);
+$recent = $status();
+verify($recent['inspection']['intervalMinutes'] === 1 && $recent['inspectionMinutes'] === 5
+    && $recent['inspection']['fresh']);
+$then = gmdate('c', time() - 180);
+$store->locked(fn() => [$store->hint->set(['checkedAt' => $then, 'lastSuccess' => $then,
+    'lastSuccessTick' => intdiv(hrtime(true), 1000000000) - 180] + $store->hint->get())]);
+$late = $status();
+verify(!$late['inspection']['fresh'] && $late['health'] !== 'Ready' && $late['fresh']);
+applyBatch($store, $service, [], ['m-a']);
+verify($status()['inspection']['intervalMinutes'] === 5);
+
+// A standalone unowned rule remains actionable without any declaration.
 [$tcp] = example('ipv6-firewall')[3]->request->body->upsert;
 $vip = $tcp->mapping->targetAddress;
 $direct = ['name' => 'vip', 'enabled' => true, 'families' => ['IPv6'], 'modes' => ['Firewall'],

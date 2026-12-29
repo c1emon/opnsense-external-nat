@@ -46,7 +46,13 @@ $(function () {
                 : info.registerAnchors ? 'Mount not verified. Confirm ownership and outstanding changes before any global reload.'
                 : 'Reserve both external-nat anchors before registration. Registration does not reload the firewall.'));
         } catch (err) {
-            if (ticket === generation) notice(result, 'danger', err.message + '. Outcome unconfirmed. Verify again before repeating any action. Do not recreate missing storage.');
+            if (ticket !== generation) return;
+            if (action === 'reload' && err.status === 409 && ['AlreadyMounted', 'MountUnconfirmed'].includes(err.message)) {
+                const reason = err.message === 'AlreadyMounted' ? 'Already mounted.' : 'Mount state unknown.';
+                notice(result, 'warning', reason + ' No global reload requested. Verify integration again.');
+            } else {
+                notice(result, 'danger', err.message + '. Outcome unconfirmed. Verify again before repeating any action. Do not recreate missing storage.');
+            }
         } finally {
             $('#en-check,#en-fresh').prop('disabled', false);
             ENat.syncControls();

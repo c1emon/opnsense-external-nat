@@ -13,7 +13,7 @@ const policy = {
             targetCIDRs: ['2001:db8::/64'], externalPorts: ['443'], targetPorts: ['443']}
     ]
 };
-const impact = {affected: ['test-id'], stopped: ['test-id'], withdrawals: ['test-id'], rebindRequired: true};
+const impact = {affected: ['test-id'], stopped: ['test-id'], withdrawals: ['test-id'], rebindRequired: null};
 const snapshot = configuration => ({configuration, registerAnchors: true, usedMappings: 1, usedEndpoints: 2});
 
 test('policy editor preserves grants and explicit sharing, invalidates review and reports committed risks', async t => {
@@ -25,7 +25,7 @@ test('policy editor preserves grants and explicit sharing, invalidates review an
         if (path === 'settings/preflight') return {revision: '7', ...impact};
         if (path === 'settings/commit') {
             current = {...body, revision: '8'};
-            return {committed: true, revision: '8', ...impact, risks: [{scope: 'Mappings', reason: 'PendingOperation',
+            return {committed: true, revision: '8', ...impact, rebindRequired:true, withdrawalCheck:'Unconfirmed', risks: [{scope: 'Mappings', reason: 'PendingOperation',
                 mappingIds: ['test-id']}], recalculation: {error: 'EvidenceIncomplete'}};
         }
     });
@@ -43,6 +43,7 @@ test('policy editor preserves grants and explicit sharing, invalidates review an
     await page.waitForSelector('#en-review button');
     assert.equal(await page.locator('#en-review img').count(), 0);
     assert.match(await page.innerText('#en-review'), /test-id/);
+    assert.match(await page.innerText('#en-review'), /Determined after withdrawal/);
     await page.fill('#en-interval', '5');
     assert.equal(await page.locator('#en-review button').count(), 0);
     await page.click('#en-check');
@@ -102,4 +103,27 @@ test('empty policy, adding and removing a rule, and rejected profile on a narrow
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
     await page.getByText('Remove rule').click();
     assert.equal(await page.isDisabled('#en-check'), true);
+});
+
+test('interval change without candidates distinguishes skipped checks from verification', async t => {
+    let current = policy;
+    const impact = {affected:[], stopped:[], withdrawals:[], rebindRequired:false};
+    const page = await open(t, 'settings', (path, body) => {
+        if (path === 'settings/get') return snapshot(current);
+        if (path === 'settings/preflight') return {revision:'7', ...impact};
+        if (path === 'settings/commit') {
+            current = {...body, revision:'8'};
+            return {committed:true, revision:'8', ...impact, withdrawalCheck:'NotRun', risks:[]};
+        }
+    });
+    await page.waitForSelector('#en-rule-1');
+    await page.fill('#en-interval','5');
+    await page.click('#en-check');
+    await page.waitForSelector('#en-review button');
+    assert.match(await page.innerText('#en-review'), /Recalculation expected: No/);
+    await page.click('#en-review button');
+    await page.getByText('Revision 8', {exact:true}).waitFor();
+    assert.match(await page.innerText('#en-result'), /Withdrawal PF check: Not run/);
+    assert.match(await page.innerText('#en-result'), /Recalculation not requested/);
+    assert.ok(await page.locator('#en-result.alert-success').count());
 });

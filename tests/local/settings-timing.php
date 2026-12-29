@@ -57,6 +57,7 @@ $op = example('create-delete')[1]->request->body->upsert[0];
 unset($op->mapping->externalAddress);
 $op->mapping->addressType = 'Dynamic';
 applyBatch($store, $service, [$op]);
+verify(InspectionWorker::intervalMinutes($store->mappings()) === 1);
 InterfaceFacts::$addresses[] = '10.40.0.3';
 $tick(110);
 array_pop(InterfaceFacts::$addresses);

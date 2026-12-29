@@ -10,16 +10,16 @@ if (PHP_SAPI !== 'cli' || (!$tick && $argc !== 1)) {
 }
 
 umask(0077);
-$pending = '/var/run/external-nat.pending';
+require_once '/usr/local/opnsense/mvc/app/library/Clemon/ExternalNat/autoload.php';
+$pending = InspectionWorker::PENDING;
 $worker = fopen('/var/run/external-nat.worker', 'c+e');
-if (!$worker || (!$tick && !touch($pending))) {
+if ((!$tick && !touch($pending)) || !$worker) {
     syslog(LOG_ERR, 'External NAT inspection cannot signal worker');
     exit(1);
 }
 if (!flock($worker, LOCK_EX | LOCK_NB)) {
     exit;
 }
-require_once '/usr/local/opnsense/mvc/app/library/Clemon/ExternalNat/autoload.php';
 $store = new StateStore();
 for ($round = 0; $round < 2; ++$round) {
     // Concurrent prompts coalesce. Cron also retries after a lost prompt or an interrupted worker.
@@ -42,7 +42,7 @@ for ($round = 0; $round < 2; ++$round) {
             InspectionWorker::tick($store, $pending, $worker, intdiv(hrtime(true), 60000000000));
             $tick = false;
         } else {
-            InspectionWorker::inspect($store, $pending);
+            InspectionWorker::inspect($store, $pending, $worker);
         }
     } catch (Throwable $error) {
         if ($store->disabling()) {

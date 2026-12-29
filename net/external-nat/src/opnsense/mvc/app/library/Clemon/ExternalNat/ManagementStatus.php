@@ -39,6 +39,7 @@ final class ManagementStatus
             }
         }
         $inspection = [
+            'intervalMinutes' => InspectionWorker::intervalMinutes($state),
             'checkedAt' => ManagementMappings::timestamp($hint['checkedAt'] ?? null) ? $hint['checkedAt'] : null,
             'lastSuccess' => ManagementMappings::timestamp($hint['lastSuccess'] ?? null) ? $hint['lastSuccess'] : null,
             'failure' => isset($hint['failure']) ? 'EvidenceIncomplete' : null,
@@ -46,7 +47,7 @@ final class ManagementStatus
         ];
         $inspection['fresh'] = $inspection['failure'] === null && $inspection['lastSuccess'] !== null
             && $inspection['lastSuccess'] === $inspection['checkedAt'] && is_int($hint['lastSuccessTick'] ?? null)
-            && ManagementEvidence::timely(strtotime($inspection['lastSuccess']), $hint['lastSuccessTick'], $data['inspectionMinutes']);
+            && ManagementEvidence::timely(strtotime($inspection['lastSuccess']), $hint['lastSuccessTick'], $inspection['intervalMinutes']);
         $capabilities = Snapshot::capabilities($data);
         $deviceCombinations = $capabilities['compatibility'] === 'Full' ? VerifiedBuild::COMBINATIONS : [];
         $ready = $inspection['fresh'] && $header['fresh'] && !$risks['Unknown']

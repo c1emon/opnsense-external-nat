@@ -120,10 +120,7 @@ final class StateStore
     public function promptInspection(): void
     {
         if ($this->lockFile === '/var/run/external-nat.lock') {
-            exec('/usr/local/sbin/configctl -d external-nat inspect >/dev/null 2>&1', $output, $status);
-            if ($status) {
-                syslog(LOG_ERR, 'External NAT inspection notification failed.');
-            }
+            InspectionWorker::notify();
         }
     }
 

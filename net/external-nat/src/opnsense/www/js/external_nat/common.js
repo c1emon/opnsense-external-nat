@@ -75,7 +75,14 @@ window.ENat = (() => {
         $('#en-setup').prop('inert', stopping || $('#en-maint fieldset').prop('disabled') === true);
         $('#en-maint').prop('inert', stopping || $('#en-setup #en-check').prop('disabled') === true);
     }
-    return {api, notice, poll, header, syncControls};
+    function archiveReceipt(result) {
+        if (!result.children().length || result.children('details').length) return;
+        const receipt = result.children().detach();
+        result.append($('<details>', {class: 'alert alert-warning'}).append(
+            $('<summary>').text('Historical receipt only. Protection may have changed. Refresh status.'), receipt));
+    }
+
+    return {api, notice, poll, header, syncControls, archiveReceipt};
 })();
 
 $(function () {
@@ -120,12 +127,19 @@ $(function () {
 $(function () {
     const summary = $('#en-gateway-summary');
     if (!summary.length || $('#en-setup').length) return;
+    // This initial snapshot cannot describe protection after a disable request.
+    let stale = false;
+    $(document).on('enat-stopping enat-disabled', () => {
+        stale = true;
+        summary.text('Protection may have changed. Refresh status.');
+    });
     async function readHeader() {
+        if (stale) return;
         try {
             const state = await ENat.api('management/status');
-            ENat.header(state);
+            if (!stale) ENat.header(state);
         } catch {
-            summary.text('Gateway summary unavailable. Check Status before making changes.');
+            if (!stale) summary.text('Gateway summary unavailable. Check Status before making changes.');
         }
     }
     setTimeout(() => {

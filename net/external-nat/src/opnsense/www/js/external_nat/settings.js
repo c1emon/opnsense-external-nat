@@ -11,7 +11,21 @@ $(function () {
     };
     const sharing = ['Addresses', 'Ports', 'Combined'];
     const copy = value => JSON.parse(JSON.stringify(value));
-    let base, draft, checked, busy = false, stale = false;
+    let base, draft, checked, busy = false, stale = false, generation = 0;
+
+    function archive() {
+        result.removeAttr('class');
+        ENat.archiveReceipt(result);
+    }
+
+    $(document).on('enat-stopping enat-disabled', () => {
+        generation++;
+        checked = null;
+        stale = true;
+        review.empty();
+        archive();
+        refresh();
+    });
 
     function dirty() {
         return draft && JSON.stringify(base) !== JSON.stringify(draft);
@@ -26,7 +40,7 @@ $(function () {
 
     function refresh() {
         form.find('fieldset').prop('disabled', busy || !base || stale || readOnly);
-        $('#en-reload').prop('disabled', busy);
+        $('#en-reload').prop('disabled', busy || $('#en-stop').prop('disabled') === true);
         $('#en-check').prop('disabled', !dirty());
         $('#en-state').text(busy ? ' Working…' : readOnly ? ' Read-only access' : stale ? ' Reload required' :
             checked ? ' Ready for review' : dirty() ? ' Unsaved draft' : '');
@@ -170,14 +184,19 @@ $(function () {
             container.append($('<p>').append($('<strong>').text(title + ' (' + ids.length + ') '),
                 $('<span>').text(ids.join(', '))));
         }
-        container.append($('<p>').text('Recalculation required: ' + (response.rebindRequired ? 'Yes' : 'No')));
+        if (!response.committed) {
+            const expected = response.rebindRequired === true ? 'Yes' :
+                response.rebindRequired === false ? 'No' : 'Determined after withdrawal';
+            container.append($('<p>').text('Recalculation expected: ' + expected));
+        }
     }
 
     function report(data) {
         result.empty().append($('<h4>').text('Committed · Revision ' + data.revision));
         showImpact(result, data);
         const recalc = data.recalculation;
-        const pending = !Array.isArray(data.risks) || data.risks.length ||
+        const check = data.withdrawalCheck;
+        const pending = !['Checked', 'NotRun'].includes(check) || !Array.isArray(data.risks) || data.risks.length ||
             (data.rebindRequired && (!recalc || !Array.isArray(recalc.risks) || recalc.risks.length || recalc.error));
         result.attr('class', pending ? 'alert alert-warning' : 'alert alert-success');
         function risks(title, items) {
@@ -185,7 +204,9 @@ $(function () {
                 items.length ? items.map(item => [item.scope, item.reason, ...(item.mappingIds || [])].join(' · ')).join(', ') :
                     'No risks reported')));
         }
-        risks('Withdrawal and PF verification', data.risks);
+        result.append($('<p>').text('Withdrawal PF check: ' + (check === 'NotRun' ? 'Not run (no withdrawal tasks)' :
+            check === 'Checked' ? 'Checked' : 'Unconfirmed')));
+        risks('Outstanding risks after commit', data.risks);
         if (recalc?.error) result.append($('<p>').text('Recalculation unconfirmed: ' + recalc.error));
         else if (data.rebindRequired) risks('Recalculation', recalc?.risks);
         else result.append('<p>Recalculation not requested.</p>');
@@ -199,7 +220,8 @@ $(function () {
         error.empty();
         refresh();
         try {
-            await action();
+            const ticket = generation;
+            await action(() => ticket === generation);
         } catch (failure) {
             error.append($('<p class="alert alert-danger">').text(failure.message));
             if (draft && (stale || failure.message === 'StaleRevision')) {
@@ -223,15 +245,17 @@ $(function () {
 
     function reload() {
         if (dirty() && !window.confirm('Discard this draft and read the latest policy?')) return;
-        request(async () => {
-            load(await window.ENat.api('settings/get'));
+        request(async current => {
+            const latest = await window.ENat.api('settings/get');
+            if (!current()) return;
+            load(latest);
             result.empty().removeAttr('class');
         });
     }
 
     function commit() {
         if (readOnly || !checked || stale || busy || JSON.stringify(checked) !== JSON.stringify(draft)) return;
-        request(async () => {
+        request(async current => {
             const confirmed = checked;
             checked = null;
             review.empty();
@@ -246,12 +270,18 @@ $(function () {
                 }
                 throw failure;
             }
+            if (!current()) {
+                report(data);
+                archive();
+                return;
+            }
             base = copy(confirmed);
             base.revision = draft.revision = data.revision;
             stale = true;
             report(data);
             try {
-                load(await window.ENat.api('settings/get'));
+                const latest = await window.ENat.api('settings/get');
+                if (current()) load(latest);
             } catch (failure) {
                 throw new Error('Policy committed. Reload failed: ' + failure.message);
             }
@@ -261,9 +291,10 @@ $(function () {
     $('#en-check').on('click', () => {
         if (readOnly || busy || stale || !dirty() || !form[0].reportValidity()) return;
         edited();
-        request(async () => {
+        request(async current => {
             const candidate = copy(draft);
             const data = await window.ENat.api('settings/preflight', candidate);
+            if (!current()) return;
             if (data.revision !== base.revision) throw new Error('StaleRevision');
             if (JSON.stringify(candidate) !== JSON.stringify(draft)) return;
             review.append($('<h4>').text('Review changes · Revision ' + data.revision));

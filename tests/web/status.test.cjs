@@ -103,9 +103,11 @@ test('initial read failure leaves occupancy unknown and offers setup only to mai
 
 test('a fresh manual PF observation cannot certify background inspection freshness', async t => {
     const page = await open(t,'status',() => ({...sample, health:'Unknown', source:'Manual',
-        inspection:{...sample.inspection, failure:null, fresh:false, pfUnavailable:null}}));
+        inspection:{...sample.inspection, failure:null, fresh:false, pfUnavailable:null, intervalMinutes:1}}));
     await page.getByText('Inspection overdue or unconfirmed',{exact:true}).waitFor();
     assert.equal(await read(page,'Inspection freshness'),'Historical');
+    assert.equal(await read(page,'Configured interval (min)'),'30');
+    assert.equal(await read(page,'Inspection interval (min)'),'1');
     assert.equal(await read(page,'Freshness'),'Current at page refresh');
     assert.equal(await read(page,'PF unavailable'),'Unknown');
 });

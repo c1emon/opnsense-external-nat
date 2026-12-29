@@ -90,7 +90,6 @@ final class ManagementService
         if ($preview) {
             return $confirmed;
         }
-        $confirmed['rebindRequired'] = $service->needsRebind();
         if ($confirmed['rebindRequired']) {
             try {
                 $confirmed['recalculation'] = $service->recalculate();
@@ -104,13 +103,21 @@ final class ManagementService
 
     private function reload(string $revision): array
     {
-        $this->store->firewallLocked(function ($lock) use ($revision) {
+        $this->store->firewallLocked(function ($lock, $filter) use ($revision) {
             $state = $this->store->mappings();
             if ($state['revision'] !== $revision) {
                 throw new DomainException('StaleRevision');
             }
             if (!$state['registerAnchors'] || $this->protectedGateway($state, $lock)) {
                 throw new DomainException('GatewayProtected');
+            }
+            // Core can repair the hooks without changing our configuration revision.
+            $check = $this->verifyLocked($state, $lock, $filter);
+            if ($check['protected'] || $check['revision'] !== $revision) {
+                throw new DomainException('GatewayProtected');
+            }
+            if ($check['anchors'] !== 'Mismatch') {
+                throw new DomainException($check['anchors'] === 'Verified' ? 'AlreadyMounted' : 'MountUnconfirmed');
             }
             return [];
         });
@@ -128,37 +135,40 @@ final class ManagementService
 
     private function verify(): array
     {
-        return $this->store->firewallLocked(function ($lock, $filter) {
-            $state = $this->store->mappings();
-            $nameAvailable = null;
-            $anchors = 'Unknown';
-            try {
-                if (!$state['registerAnchors']) {
-                    $nameAvailable = RuntimeReader::nameAvailable();
-                } else {
-                    $run = new MappingOperation($this->store, $lock, [], $filter);
-                    $run->state = $state;
-                    $pf = IncidentRecorder::inspectAndContain($run, cleanup: true, save: !StateStore::markers($lock));
-                    $anchors = $pf['hooks'] ? 'Verified' : 'Mismatch';
-                    foreach ($pf['reports'] as $key => $report) {
-                        $row = $state['records'][$key];
-                        $expected = $row['phase'] === 'Active' && !$row['withdraw'] && $row['result'] === 'Succeeded'
-                            ? 'Match' : 'Missing';
-                        if ($row['confirming'] || $row['result'] === 'Pending'
-                            || $report['runtime']['result'] !== $expected || ($expected === 'Missing' && $report['runtime']['rules'])) {
-                            // A mapping fault is not permission to reload the whole firewall.
-                            $anchors = 'Unknown';
-                            break;
-                        }
+        return $this->store->firewallLocked(fn($lock, $filter) =>
+            $this->verifyLocked($this->store->mappings(), $lock, $filter));
+    }
+
+    private function verifyLocked(array $state, $lock, $filter): array
+    {
+        $nameAvailable = null;
+        $anchors = 'Unknown';
+        try {
+            if (!$state['registerAnchors']) {
+                $nameAvailable = RuntimeReader::nameAvailable();
+            } else {
+                $run = new MappingOperation($this->store, $lock, [], $filter);
+                $run->state = $state;
+                $pf = IncidentRecorder::inspectAndContain($run, cleanup: true, save: !StateStore::markers($lock));
+                $anchors = $pf['hooks'] ? 'Verified' : 'Mismatch';
+                foreach ($pf['reports'] as $key => $report) {
+                    $row = $state['records'][$key];
+                    $expected = $row['phase'] === 'Active' && !$row['withdraw'] && $row['result'] === 'Succeeded'
+                        ? 'Match' : 'Missing';
+                    if ($row['confirming'] || $row['result'] === 'Pending'
+                        || $report['runtime']['result'] !== $expected || ($expected === 'Missing' && $report['runtime']['rules'])) {
+                        // A mapping fault is not permission to reload the whole firewall.
+                        $anchors = 'Unknown';
+                        break;
                     }
                 }
-            } catch (RuntimeException) {
-                // Containment may itself advance the revision. Never report the previous state.
-                $state = $this->store->mappings();
             }
-            return ['revision' => $state['revision'], 'registerAnchors' => $state['registerAnchors'],
-                'interface' => $state['interface'], 'protected' => $this->protectedGateway($state, $lock),
-                'nameAvailable' => $nameAvailable, 'anchors' => $anchors];
-        });
+        } catch (RuntimeException) {
+            // Containment may itself advance the revision. Never report the previous state.
+            $state = $this->store->mappings();
+        }
+        return ['revision' => $state['revision'], 'registerAnchors' => $state['registerAnchors'],
+            'interface' => $state['interface'], 'protected' => $this->protectedGateway($state, $lock),
+            'nameAvailable' => $nameAvailable, 'anchors' => $anchors];
     }
 }

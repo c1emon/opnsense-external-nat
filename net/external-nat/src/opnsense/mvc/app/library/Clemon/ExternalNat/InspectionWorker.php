@@ -4,6 +4,35 @@ namespace Clemon\ExternalNat;
 /** One coalesced prompt. Caller owns the worker lock and handles boot and retry limits. */
 final class InspectionWorker
 {
+    public const PENDING = '/var/run/external-nat.pending';
+
+    public static function notify(): void
+    {
+        // Publish before dispatch so even a lost configctl request wakes the next tick.
+        $mask = umask(0077);
+        try {
+            if (!@touch(self::PENDING)) {
+                syslog(LOG_ERR, 'External NAT cannot retain inspection prompt.');
+            }
+        } finally {
+            umask($mask);
+        }
+        exec('/usr/local/sbin/configctl -d external-nat inspect >/dev/null 2>&1', $output, $status);
+        if ($status !== 0) {
+            syslog(LOG_ERR, 'External NAT inspection notification failed.');
+        }
+    }
+
+    public static function intervalMinutes(array $state): int
+    {
+        foreach ($state['records'] as $row) {
+            if (DynamicRows::parent($row)) {
+                return 1;
+            }
+        }
+        return $state['inspectionMinutes'];
+    }
+
     /** Cron alone consults the interval. Pending prompts and interrupted cycles always take priority. */
     public static function tick(StateStore $store, string $pending, $worker, int $minute): void
     {
@@ -18,20 +47,17 @@ final class InspectionWorker
                 // A hot journal may require read/write recovery. Never defer on missing evidence.
             }
         }
-        if (!touch($pending) || !ftruncate($worker, 0) || !rewind($worker)) {
+        if (!touch($pending)) {
             throw new \RuntimeException('Cannot schedule inspection');
         }
-        self::inspect($store, $pending);
-        if (fwrite($worker, (string)$minute) !== strlen((string)$minute) || !fflush($worker)) {
-            throw new \RuntimeException('Cannot record inspection interval');
-        }
+        self::inspect($store, $pending, $worker, minute: $minute);
     }
 
     private static function betweenInspections(StateStore $store, int $elapsed): bool
     {
         return $store->firewallLocked(static function ($lock) use ($store, $elapsed) {
             $state = $store->operationState();
-            if ($elapsed >= $state['inspectionMinutes'] || $store->disabling() || StateStore::markers($lock)
+            if ($elapsed >= self::intervalMinutes($state) || $store->disabling() || StateStore::markers($lock)
                 || $state['orphans'] || $state['retiring'] || $state['emergencyDisabled']
                 || !empty($state['policyUnreadable']) || $state['rollbackId']) {
                 return [false];
@@ -45,8 +71,7 @@ final class InspectionWorker
                 return [false];
             }
             foreach ($state['records'] as $row) {
-                // Existing dynamic owners need the complete loss/withdrawal path with every sample.
-                if (DynamicRows::parent($row) || $row['withdraw'] || $row['confirming']
+                if ($row['withdraw'] || $row['confirming']
                     || $row['result'] === 'Pending' || $row['phase'] === 'Deleting' || isset($row['retry'])) {
                     return [false];
                 }
@@ -58,13 +83,21 @@ final class InspectionWorker
         })[0];
     }
 
-    public static function inspect(StateStore $store, string $pending, int $waitMs = 3000): void
-    {
+    public static function inspect(
+        StateStore $store,
+        string $pending,
+        $worker,
+        int $waitMs = 3000,
+        ?int $minute = null
+    ): void {
         // The generator signals before pfctl starts. A new reload can race the idle check,
         // so service operations must independently acquire the shared lock.
         try {
             $store->awaitFilter($waitMs);
-            if (!unlink($pending)) {
+            // Invalidate the interval before consuming the prompt. On interruption cron
+            // sees either the prompt or an empty stamp. Immediate runs preserve cadence.
+            $stamp = $minute === null ? stream_get_contents($worker, -1, 0) : (string)$minute;
+            if ($stamp === false || !ftruncate($worker, 0) || !rewind($worker) || !unlink($pending)) {
                 throw new \RuntimeException('Cannot consume inspection prompt');
             }
             $state = $store->recoverStorage();
@@ -75,9 +108,12 @@ final class InspectionWorker
                     $store->stability->poll($store->operationState(), InterfaceFacts::current(...));
                     return [];
                 });
-                return;
+            } else {
+                (new MappingService($store))->inspectCycle();
             }
-            (new MappingService($store))->inspectCycle();
+            if (fwrite($worker, $stamp) !== strlen($stamp) || !fflush($worker)) {
+                throw new \RuntimeException('Cannot record inspection interval');
+            }
         } catch (\Throwable $error) {
             if (!touch($pending)) {
                 syslog(LOG_ERR, 'External NAT cannot retain inspection prompt. Waiting for cron.');

@@ -118,9 +118,11 @@ final class MappingOperation
 
     public function needsRebind(): bool
     {
-        if (!$this->followUp || $this->halt || $this->blocked) {
-            return false;
-        }
+        return $this->followUp && !$this->halt && !$this->blocked && $this->hasRebindCandidate();
+    }
+
+    public function hasRebindCandidate(): bool
+    {
         foreach ($this->state['records'] as $row) {
             if (DynamicRows::parent($row)) {
                 return !$this->observing;

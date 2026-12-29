@@ -43,3 +43,16 @@ test('unknown registration evidence is never a reload invitation', async t => {
     await page.waitForSelector('#en-revision:text("4")');
     assert(await page.isDisabled('#en-apply'));
 });
+
+test('a stale reload confirmation explains that the hooks have already been repaired', async t => {
+    const page = await open(t,'setup', route => {
+        if (route === 'maintenance/verify') return {revision:'4',registerAnchors:true,protected:false,anchors:'Mismatch'};
+        if (route === 'maintenance/reload') throw Object.assign(Error('AlreadyMounted'), {status:409});
+    });
+    await page.click('#en-check');
+    page.once('dialog', d => d.accept());
+    await page.click('#en-apply');
+    await page.waitForSelector('#en-setup-result .alert-warning:text("Already mounted")');
+    assert.match(await page.innerText('#en-setup-result'), /No global reload requested/);
+    assert(await page.isDisabled('#en-apply'));
+});

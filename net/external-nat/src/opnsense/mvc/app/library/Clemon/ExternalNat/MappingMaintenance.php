@@ -241,15 +241,21 @@ final class MappingMaintenance
         }
         $affected = array_values(array_unique($affected));
         $withdrawals = array_values(array_unique($withdrawals));
-        $rebindRequired = $timingChanged || $raised || $affected || array_filter($run->state['records'], DynamicRows::parent(...))
-            || in_array(true, array_column($run->state['records'], 'withdraw'), true);
-        $impact = compact('affected', 'stopped', 'withdrawals', 'rebindRequired');
+        $pending = in_array(true, array_column($run->state['records'], 'withdraw'), true);
+        $followUp = $timingChanged || $raised || $affected || $pending
+            || array_filter($run->state['records'], DynamicRows::parent(...));
+        $impact = compact('affected', 'stopped', 'withdrawals');
         if ($preview) {
-            return ['revision' => $config['revision']] + $impact;
+            // Withdrawing may free capacity or reveal missing entries. Never sample PF in preflight.
+            return ['revision' => $config['revision'],
+                'rebindRequired' => $pending ? null : ($followUp && $run->hasRebindCandidate())] + $impact;
         }
-        $run->followUp = $rebindRequired;
+        $run->followUp = $followUp;
         $run->saveDeclaration((bool)$affected);
-        return ['committed' => true] + $impact + self::finishWithdrawals($run, false);
+        $result = self::finishWithdrawals($run, false);
+        $withdrawalCheck = !$pending ? 'NotRun' : ($result['risks'] || $run->outage ? 'Unconfirmed' : 'Checked');
+        return ['committed' => true, 'withdrawalCheck' => $withdrawalCheck,
+            'rebindRequired' => $run->needsRebind()] + $impact + $result;
     }
 
     public static function retryWithdrawals(MappingOperation $run): array

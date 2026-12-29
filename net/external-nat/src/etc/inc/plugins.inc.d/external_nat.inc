@@ -31,8 +31,5 @@ function external_nat_newwanip($verbose, $interfaces, $family)
 
 function external_nat_notify()
 {
-    exec('/usr/local/sbin/configctl -d external-nat inspect >/dev/null 2>&1', $output, $code);
-    if ($code !== 0) {
-        syslog(LOG_ERR, 'External NAT notification failed, waiting for inspection');
-    }
+    \Clemon\ExternalNat\InspectionWorker::notify();
 }

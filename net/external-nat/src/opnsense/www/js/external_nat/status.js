@@ -98,7 +98,8 @@ $(function () {
             ]),
             panel('Activity · browser local time', [
                 ['Gateway API access', time(s.lastAccess) + ' · Caller unknown'],
-                ['Inspection interval (min)', count(s.inspectionMinutes)],
+                ['Configured interval (min)', count(s.inspectionMinutes)],
+                ['Inspection interval (min)', count(inspection.intervalMinutes)],
                 ['Last inspection attempt', time(inspection.checkedAt)],
                 ['Last successful inspection', time(inspection.lastSuccess)],
                 ['Inspection freshness', inspection.fresh === true ? 'Current at page refresh'

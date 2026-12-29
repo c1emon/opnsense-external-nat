@@ -105,3 +105,32 @@ test('maintenance invalidates the separate integration check and blocks overlapp
     await page.waitForSelector('#en-setup:not([inert])');
     assert.ok(await page.isDisabled('#en-apply'));
 });
+
+for (const late of [false, true]) {
+    test('enable receipt arriving ' + (late ? 'after' : 'before') + ' disable is historical', async t => {
+        const enable = Promise.withResolvers();
+        const page = await open(t, 'maintenance', path => {
+            if (path === 'management/status') return status;
+            if (path === 'maintenance/enable') return enable.promise;
+            if (path === 'maintenance/disable') return {...response, revision:'9'};
+        }, {fragments:['maintenance','setup'], scripts:['maintenance','setup'], emergency:true, summary:true});
+        page.on('dialog', dialog => dialog.accept());
+        await page.click('#en-enable');
+        await page.waitForSelector('#en-maint fieldset:disabled');
+        const finish = () => enable.resolve({...response, protection:{complete:true, emergencyDisabled:false}});
+        if (!late) {
+            finish();
+            await page.waitForSelector('#en-action-result .alert-info');
+        }
+        await page.click('#en-stop');
+        await page.waitForSelector('#en-stop-result .alert-success');
+        if (late) finish();
+        await page.waitForSelector('#en-maint fieldset:enabled');
+        assert.match(await page.innerText('#en-stop-result'), /Disable persisted.*Revision 9/);
+        assert.match(await page.innerText('#en-action-result'), /Historical receipt only/);
+        assert.ok(await page.isHidden('#en-action-result .alert-info'));
+        assert.ok(await page.isDisabled('#en-enable'));
+        await page.click('#en-action-result summary');
+        assert.match(await page.innerText('#en-action-result'), /Revision: 8.*Emergency disabled: No/);
+    });
+}

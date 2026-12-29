@@ -127,7 +127,10 @@ $(function () {
         $('#en-list-error').empty();
     }
 
+    let protectionVersion = 0;
+    const verification = $('#en-verified');
     async function verify() {
+        const version = protectionVersion;
         const start = performance.now();
         try {
             const data = await ENat.api('management/verify', {});
@@ -139,7 +142,8 @@ $(function () {
             ENat.notice('#en-verified', 'danger', 'All managed entries · Verification unconfirmed. ' + error.message);
         } finally {
             $('#en-verified .alert').append(document.createTextNode(' · ' + ((performance.now() - start) / 1000).toFixed(1) + ' s'));
-            $('#en-verify').prop('disabled', false);
+            if (version !== protectionVersion) ENat.archiveReceipt(verification);
+            $('#en-verify').prop('disabled', $('#en-stop').prop('disabled') === true);
         }
     }
 
@@ -197,7 +201,14 @@ $(function () {
         reload();
     });
     $('#en-refresh').on('click', reload);
-    document.addEventListener('enat-disabled', reload);
+    $(document).on('enat-stopping enat-disabled', event => {
+        protectionVersion++;
+        generation++;
+        verifyRequested = false;
+        ENat.archiveReceipt(verification);
+        $('#en-verify').prop('disabled', event.type === 'enat-stopping');
+        if (event.type === 'enat-disabled') refresh();
+    });
     $('#en-verify').on('click', function () {
         this.disabled = true;
         verifyRequested = true;
