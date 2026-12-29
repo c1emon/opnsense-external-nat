@@ -2,7 +2,7 @@
 
 [管理界面设计](p7-1.md) · [插件路线图](../ROADMAP.md#p7-管理界面) · [本地回归](../tests/README.md)
 
-P7.1 只确定管理界面的行为和验收条件。[本地工作记录](p7-local.md)覆盖 P7.2～P7.7，[P7.8A](p7-8a-device.md)覆盖默认候选包的原生界面，P7.8B 联测待授权。设计基线为插件 `32f9780`、Controller `9da41ca`。P7 沿用 Gateway API v1-d2、Claim 协作和单网关边界。
+P7.1 只确定管理界面的行为和验收条件。[本地工作记录](p7-local.md)覆盖 P7.2～P7.7，[P7.8A](p7-8a-device.md)覆盖默认候选包的原生界面，[P7.8B](p7-8b-device.md)记录实验包与真实 Controller 的联合验收。设计基线为插件 `32f9780`、Controller `9da41ca`。P7 沿用 Gateway API v1-d2、Claim 协作和单网关边界。
 
 ## P7.1 设计核对
 
