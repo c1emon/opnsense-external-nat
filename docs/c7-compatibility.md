@@ -17,7 +17,9 @@
 
 管理只读接口独立传递测试覆盖信息，Status 页面刷新时更新。Gateway API 不新增测试标志，不改变 Full、Unsupported、健康、profiles 和本地授权的含义。平台版本变化仍应刷新设备事实。准入、实际提交、自主恢复使用一致判据。保留原生加载协调、Anchor 登记和读回、接口地址资格、双额度、组合授权与失败保护。禁止从实验包直接复制全量资格。Controller 在 Unsupported 或兼容性未知时仅复查 capabilities，插件继续承担本地保护。
 
-## 1.0.0 待验候选
+## 1.0.0 候选构建资格
+
+下表为构建前确定的资格范围。后续[本地候选 M5A](m5a.md)最低方案限定通过，未增加已测平台。
 
 [构建资格](../net/external-nat/src/opnsense/mvc/app/library/Clemon/ExternalNat/VerifiedBuild.php)按两仓 [M4A 最终矩阵](m4a-acceptance.md#资格矩阵)逐项设置。下表每行含 TCP 和 UDP 两个基本组合，列出的共享是本地可授权的上限。
 

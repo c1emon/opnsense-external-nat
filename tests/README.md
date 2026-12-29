@@ -16,7 +16,7 @@ docker run --rm --pull=never --network none --read-only --tmpfs /tmp:rw,nosuid,n
 
 本地回归使用真实临时 SQLite 数据库和设备替身。原生 PF、开机、ACL 与 HTTPS 需要[隔离来宾](p4/README.md)。
 
-[已接纳声明](local/record-profile.php)模拟当前支持集不再接纳 UDP、原授权配置仍可解析的情形。重读后核对旧标签，单独撤销 UDP，保留同端口 TCP，并拒绝重新创建 UDP。[模式校验](local/profile.php)分别检查静态 DNAT 异址和 Direct 同址同端口。1.0.0 使用[候选资格矩阵](../docs/c7-compatibility.md#100-待验候选)。
+[已接纳声明](local/record-profile.php)模拟当前支持集不再接纳 UDP、原授权配置仍可解析的情形。重读后核对旧标签，单独撤销 UDP，保留同端口 TCP，并拒绝重新创建 UDP。[模式校验](local/profile.php)分别检查静态 DNAT 异址和 Direct 同址同端口。1.0.0 使用[候选资格矩阵](../docs/c7-compatibility.md#100-候选构建资格)。
 
 [5g-R1～R4](../docs/m4a5-r1-r4.md) 后禁网 PHP 回归共 77 次。新增注册、重载锁、批量让锁及 Dynamic 确认中断用例。模拟设备使用独立临时文件提供系统锁。
 
