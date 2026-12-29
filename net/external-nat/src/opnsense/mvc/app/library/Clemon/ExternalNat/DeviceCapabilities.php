@@ -10,7 +10,8 @@ final class DeviceCapabilities
         $data = ['verifiedBuild' => true];
         foreach (['core' => 'platformVersion', 'external-nat' => 'pluginVersion'] as $product => $field) {
             $raw = @file_get_contents('/usr/local/opnsense/version/' . $product);
-            $info = json_decode($raw, true, 32, JSON_THROW_ON_ERROR);
+            // A missing or malformed version file is a device failure, never bad request JSON.
+            $info = is_string($raw) ? json_decode($raw, true, 32) : null;
             if (!is_string($info['product_version'] ?? null) || $info['product_version'] === '') {
                 throw new \RuntimeException('Missing product version');
             }

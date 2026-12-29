@@ -84,3 +84,24 @@ test('disable invalidates consent, retry reports risks, uncertain enable require
     assert.deepEqual(writes, [['maintenance/retry',{}], ['maintenance/enable',{expectedRevision:'7'}],
         ['maintenance/retire',{expectedRevision:'7',confirmRetire:true}]]);
 });
+
+test('maintenance invalidates the separate integration check and blocks overlapping actions', async t => {
+    let started;
+    const pending = new Promise(resolve => { started = resolve; });
+    const page = await open(t, 'maintenance', path => {
+        if (path === 'management/status') return status;
+        if (path === 'maintenance/verify') return {revision:'7',registerAnchors:true,anchors:'Mismatch',protected:false};
+        if (path === 'maintenance/retry') return new Promise(resolve => started(resolve));
+    }, {fragments:['maintenance','setup'],scripts:['maintenance','setup']});
+    page.on('dialog', dialog => dialog.accept());
+    await page.click('#en-check');
+    await page.waitForSelector('#en-apply:enabled');
+    await page.click('#en-retry');
+    await page.waitForSelector('#en-setup[inert]');
+    assert.ok(await page.isDisabled('#en-apply'));
+    assert.equal(await page.innerText('#en-protected'), 'Unknown');
+    const finish = await pending;
+    finish(response);
+    await page.waitForSelector('#en-setup:not([inert])');
+    assert.ok(await page.isDisabled('#en-apply'));
+});

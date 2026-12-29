@@ -4,6 +4,13 @@ namespace Clemon\ExternalNat;
 require __DIR__ . '/../support/simulation.php';
 
 $manage = new ManagementService($store);
+$empty = $manage->execute('settings', '')['configuration'];
+$raise = json_encode(['maxMappings' => 5] + $empty);
+verify($manage->execute('preflight', $raise)['rebindRequired']);
+$committed = $manage->execute('commit', $raise);
+verify($committed['committed'] && !$committed['rebindRequired'] && !isset($committed['recalculation']));
+StaticAnchor::$missingHooksAt = 1;
+verify($service->recalculate()['error'] === 'EvidenceIncomplete');
 $op = example('create-delete')[1]->request->body->upsert[0];
 verify(applyBatch($store, $service, [$op])['results'][0]['outcome'] === 'Accepted');
 $settings = $manage->execute('settings', '');

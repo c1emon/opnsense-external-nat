@@ -2,7 +2,7 @@
 
 ## P7.1 原生管理界面
 
-当前包的[原生 ACL](../net/external-nat/src/opnsense/mvc/app/models/Clemon/ExternalNat/ACL/ACL.xml)分 Read、Write、Settings 和 Maintenance 四组，页面仅展示 Settings 摘要。以下为 [P7.1 设计](p7-1.md)确定的目标，实施与验收见 [P7 计划](p7-plan.md)。
+当前开发分支已按 [P7.1 设计](p7-1.md)实现管理页面与[原生 ACL](../net/external-nat/src/opnsense/mvc/app/models/Clemon/ExternalNat/ACL/ACL.xml)。验证范围见[本地记录](p7-local.md)与 [P7 计划](p7-plan.md)。
 
 原生路径 ACL 按动作分六组。Gateway Read、Gateway Write 仅覆盖 v1 读写，Controller 只获这两组。Management View 供管理查看，Management Settings 供配置预检与提交。Emergency Disable 只允许紧急停用。Management Maintenance 负责初始化、挂载、解除停用、重试撤销、逐项孤儿强制清理和永久退役。解除[配置自动回退](#配置自动回退)保护仍限专用本地命令。
 
@@ -12,7 +12,7 @@
 
 ## P6 逐址存储和跟随
 
-[M4A.5b](m4a5.md#5b-逐址存储) 将逻辑声明与实际尝试分开保存。当前开发分支只接受 SQLite v10。下文早期实验版本的数据库结构只用于说明当时的设计。[发现与稳定](m4a5.md#发现与稳定)和[自主执行](m4a5.md#5d-自主执行)已通过本地模拟，候选包不公布 Dynamic 资格。
+[M4A.5b](m4a5.md#5b-逐址存储) 将逻辑声明与实际尝试分开保存。当前开发分支从 P7.2 起只接受新建的 SQLite v11，包含稳定期与巡检间隔。下文早期实验版本的数据库结构只用于说明当时的设计。[发现与稳定](m4a5.md#发现与稳定)和[自主执行](m4a5.md#5d-自主执行)已通过本地模拟，候选包不公布 Dynamic 资格。
 
 ## P5 静态多入口
 

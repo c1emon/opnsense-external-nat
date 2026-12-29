@@ -94,11 +94,12 @@ P3 仍报告 protection.complete=false。已证实的严重违规按共同契约
 
 ## P4 管理员维护
 
-以下路径仅供设备管理员，均为原生 HTTPS POST，前缀 `/api/external_nat/maintenance/`，不进入 Gateway API v1。P4 只设一个独立 Maintenance 权限，逐条列出固定路径。维护动作和受管写入分别检查实际路径授权及原生只读限制，后端仅接受对应固定动作的参数。Read、Write 和 Settings 均不包含它。本地管理员通过 admin.php 对应子命令使用相同输入字段和执行逻辑。参数放 JSON 请求体或 CLI 标准输入，不传命令片段。[P7 管理设计](p7-1.md)复用这些动作，计划将 disable 单列为 Emergency Disable，其余三项归 Management Maintenance。两组权限互不隐含，均不授予 Controller。
+设备管理接口独立于 Gateway API v1，路径和权限见 [P7 接口表](p7-1.md#接口方向与代码边界)。管理请求体上限 256 KiB，原有映射与维护通道保留各自限制。以下维护动作使用 HTTPS POST，前缀 `/api/external_nat/maintenance/`。disable 归 Emergency Disable，其余下表动作归 Management Maintenance，两者互不隐含，Controller 均不获授。后端检查原生只读限制和实际路径权限。输入为 JSON，不接受命令片段。
 
 | 路径末段 | admin.php 子命令 | 必填 JSON 与含义 |
 | --- | --- | --- |
 | disable | emergency-disable | `{}`，明确全局停用，针对最新状态，不要求版本 |
+| retry | retry-withdrawals | Web 接受 `{}`，CLI 无参数。只重试已登记撤销，受理不代表撤净 |
 | enable | emergency-enable | `{expectedRevision}`，核清后仅解除紧急开关 |
 | cleanup | cleanup-orphan | `{expectedRevision,mappingVersion,mapping}`，一次一个，mapping 为原 ID 和全部不可变网络字段，拒绝通配和 metadata |
 | retire | retire | `{expectedRevision,confirmRetire:true}`，明确不可逆退役 |

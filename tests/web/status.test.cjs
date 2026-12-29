@@ -109,3 +109,17 @@ test('a fresh manual PF observation cannot certify background inspection freshne
     assert.equal(await read(page,'Freshness'),'Current at page refresh');
     assert.equal(await read(page,'PF unavailable'),'Unknown');
 });
+
+test('an earlier status response cannot overwrite an emergency stop', async t => {
+    let ready;
+    const first = new Promise(resolve => { ready = resolve; });
+    const page = await open(t, 'status', () => new Promise(resolve => ready(resolve)));
+    const release = await first;
+    const second = new Promise(resolve => { ready = resolve; });
+    await page.evaluate(() => document.dispatchEvent(new Event('enat-disabled')));
+    release(sample);
+    const finish = await second;
+    assert.equal(await page.innerText('#en-status-data'), '');
+    finish({...sample, emergencyDisabled:true});
+    await page.waitForSelector('#en-status-data dl');
+});

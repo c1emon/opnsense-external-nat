@@ -10,8 +10,10 @@ $(function () {
     }
     async function run(action, body) {
         const ticket = ++generation;
+        document.dispatchEvent(new Event('enat-configuring'));
         reset();
         $('#en-check,#en-fresh').prop('disabled', true);
+        ENat.syncControls();
         notice(result, 'info', 'Checking deployment…');
         try {
             let message = '';
@@ -47,9 +49,10 @@ $(function () {
             if (ticket === generation) notice(result, 'danger', err.message + '. Outcome unconfirmed. Verify again before repeating any action. Do not recreate missing storage.');
         } finally {
             $('#en-check,#en-fresh').prop('disabled', false);
+            ENat.syncControls();
         }
     }
-    document.addEventListener('enat-disabled', () => {
+    $(document).on('enat-maintaining enat-stopping enat-disabled', () => {
         generation++;
         reset();
         notice(result, 'warning', 'Protection may have changed. Verify integration again.');

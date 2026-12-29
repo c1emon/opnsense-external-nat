@@ -87,9 +87,13 @@ final class ManagementService
     {
         $service = new MappingService($this->store);
         $confirmed = $service->configure($config, $preview);
-        if (!$preview && $service->needsRebind()) {
+        if ($preview) {
+            return $confirmed;
+        }
+        $confirmed['rebindRequired'] = $service->needsRebind();
+        if ($confirmed['rebindRequired']) {
             try {
-                $confirmed['recalculation'] = $service->execute('rebind', (object)[]);
+                $confirmed['recalculation'] = $service->recalculate();
             } catch (Throwable) {
                 $confirmed['recalculation'] = ['error' => 'EvidenceIncomplete'];
                 syslog(LOG_ERR, 'External NAT recalculation unconfirmed');

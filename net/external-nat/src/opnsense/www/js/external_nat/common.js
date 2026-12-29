@@ -57,13 +57,33 @@ window.ENat = (() => {
         return update;
     }
 
-    return {api, notice, poll};
+    function header(state) {
+        const summary = $('#en-gateway-summary');
+        const constraints = [
+            state.disabling && 'Disable pending', state.emergencyDisabled && 'Disabled',
+            state.retiring && 'Retiring', state.rollbackId && 'Rollback protection',
+            state.incidents?.length && 'Incident', state.saveFailed && 'Save failed',
+            state.policyUnreadable && 'Policy unreadable'
+        ].filter(Boolean);
+        summary.text(['External NAT ' + (state.pluginVersion || 'Unknown'), 'OPNsense ' + (state.platformVersion || 'Unknown'),
+            state.compatibility || 'Unknown',
+            state.health || 'Health unknown', ...constraints, 'Read ' + new Date().toLocaleTimeString()].join(' · '));
+    }
+    // Emergency stop stays independent even when a maintenance request is waiting.
+    function syncControls() {
+        const stopping = $('#en-stop').prop('disabled') === true;
+        $('#en-setup').prop('inert', stopping || $('#en-maint fieldset').prop('disabled') === true);
+        $('#en-maint').prop('inert', stopping || $('#en-setup #en-check').prop('disabled') === true);
+    }
+    return {api, notice, poll, header, syncControls};
 })();
 
 $(function () {
     $('#en-stop').on('click', async function () {
         if (!confirm('Disable the entire gateway and withdraw all managed entries? Re-enabling will not restore stopped mappings.')) return;
         this.disabled = true;
+        ENat.syncControls();
+        document.dispatchEvent(new Event('enat-stopping'));
         const target = '#en-stop-result';
         ENat.notice(target, 'warning', 'Emergency disable requested. Persistence and withdrawal are not yet confirmed.');
         try {
@@ -89,6 +109,8 @@ $(function () {
             }
         } finally {
             this.disabled = false;
+            ENat.syncControls();
+            $('#en-gateway-summary').text('Protection may have changed. Refresh status.');
             document.dispatchEvent(new Event('enat-disabled'));
         }
     });
@@ -101,15 +123,7 @@ $(function () {
     async function readHeader() {
         try {
             const state = await ENat.api('management/status');
-            const constraints = [
-                state.disabling && 'Disable pending', state.emergencyDisabled && 'Disabled',
-                state.retiring && 'Retiring', state.rollbackId && 'Rollback protection',
-                state.incidents?.length && 'Incident', state.saveFailed && 'Save failed',
-                state.policyUnreadable && 'Policy unreadable'
-            ].filter(Boolean);
-            summary.text(['External NAT ' + (state.pluginVersion || 'Unknown'), 'OPNsense ' + (state.platformVersion || 'Unknown'),
-                state.compatibility || 'Unknown',
-                state.health || 'Health unknown', ...constraints, 'Read ' + new Date().toLocaleTimeString()].join(' · '));
+            ENat.header(state);
         } catch {
             summary.text('Gateway summary unavailable. Check Status before making changes.');
         }

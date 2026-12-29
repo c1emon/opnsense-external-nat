@@ -8,6 +8,7 @@ $(function () {
 
     function invalidate(message) {
         generation++;
+        $('#en-gateway-summary').text(message);
         revision = undefined;
         $('#en-retire-consent').prop('checked', false).prop('disabled', true);
         options.empty();
@@ -20,6 +21,8 @@ $(function () {
         if (controls.prop('disabled')) return;
         const current = generation;
         controls.prop('disabled', true);
+        ENat.syncControls();
+        if (write) document.dispatchEvent(new Event('enat-maintaining'));
         if (write) ENat.notice(result, 'warning', 'Request in progress. Outcome unknown.');
         try {
             const data = await ENat.api(path, body);
@@ -29,6 +32,7 @@ $(function () {
             if (current === generation) invalidate((write ? '' : error.message + '. ') + 'Refresh status to continue.');
         } finally {
             controls.prop('disabled', false);
+            ENat.syncControls();
             if (queued) { queued = false; refresh(); }
         }
     }
@@ -38,6 +42,7 @@ $(function () {
         if (controls.prop('disabled')) { queued = true; return; }
         request('management/status', undefined, s => {
             if (!valid(s.revision)) throw Error('Unknown revision');
+            ENat.header(s);
             revision = s.revision;
             $('#en-new').prop('hidden', true);
             state.empty().append($('<p>').text('Revision ' + revision + ' · Read ' + new Date().toLocaleString()
@@ -142,6 +147,7 @@ $(function () {
     $('#en-retire').on('click', () => execute('retire', {expectedRevision: revision, confirmRetire: true},
         'Persistently block openings and withdraw ALL entries? No automatic recovery. Keep the plugin installed for cleanup and handover.'));
     $(document).on('enat-setup', refresh);
+    $(document).on('enat-configuring enat-stopping', () => invalidate('Protection may have changed. Refresh status.'));
     $(document).on('enat-disabled', () => invalidate('Emergency disable requested. Refresh status to review the outcome.'));
     refresh();
 });

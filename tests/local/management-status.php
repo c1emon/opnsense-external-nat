@@ -16,6 +16,7 @@ verify($candidate['pluginVersion'] === 'candidate' && $candidate['compatibility'
 verify($candidate['combinations'] && !$candidate['deviceCombinations'] && $candidate['health'] !== 'Ready');
 SimulatedBuild::$readable = false;
 rejects($status);
+verify(ManagementRequest::execute($store, 'status', '')['error'] === ['status' => 503, 'code' => 'EvidenceIncomplete']);
 SimulatedBuild::$readable = true;
 SimulatedBuild::$plugin = VerifiedBuild::FULL_VERSION;
 configure($store, $service, ['rules' => []]);

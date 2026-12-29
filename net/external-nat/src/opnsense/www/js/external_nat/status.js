@@ -116,18 +116,19 @@ $(function () {
         ];
     }
 
-    let lastRead;
+    let lastRead, generation = 0;
     async function refresh() {
+        const ticket = generation;
         try {
             const s = await ENat.api('management/status');
-            if (document.hidden) return;
+            if (document.hidden || ticket !== generation) return;
             const panels = render(s);
             $('#en-status-data').empty().append(...panels);
             lastRead = new Date().toLocaleString();
             $('#en-read').text('Page refreshed ' + lastRead);
             $('#en-error').empty();
         } catch (error) {
-            if (document.hidden) return;
+            if (document.hidden || ticket !== generation) return;
             $('#en-read').text(lastRead ? 'Last page refresh ' + lastRead : 'Status unknown');
             ENat.notice('#en-error', 'danger', 'Refresh failed: ' + error.message + '. '
                 + (lastRead ? 'Historical data from ' + lastRead + '. Current status unknown.' : 'Check device access and storage.'));
@@ -138,5 +139,11 @@ $(function () {
     }
     const update = ENat.poll(15, refresh, document.getElementById('en-auto'));
     $('#en-refresh').on('click', update);
-    document.addEventListener('enat-disabled', update);
+    $(document).on('enat-stopping enat-disabled', event => {
+        generation++;
+        $('#en-status-data').empty();
+        lastRead = undefined;
+        $('#en-read').text('Status unknown');
+        if (event.type === 'enat-disabled') update();
+    });
 });

@@ -84,7 +84,7 @@ final class MappingService
         }
     }
 
-    /** Console only. A preview never consumes a recovery marker or writes PF. */
+    /** CLI and management UI. A preview never consumes a recovery marker or writes PF. */
     public function configure(array $config, bool $preview): array
     {
         return $this->locked(static fn($run) => MappingMaintenance::configure($run, $config, $preview));
@@ -122,6 +122,15 @@ final class MappingService
         return $this->followUp;
     }
 
+    public function recalculate(): array
+    {
+        $result = $this->execute('rebind', (object)[]);
+        if ($this->outage) {
+            $result['error'] = 'EvidenceIncomplete';
+        }
+        return $result;
+    }
+
     public function inspectCycle(): void
     {
         $failure = $this->execute('inspect', (object)[])['failure'];
@@ -132,8 +141,8 @@ final class MappingService
             return;
         }
         try {
-            $result = $this->execute('rebind', (object)[]);
-            if ($result['risks'] || $this->outage) {
+            $result = $this->recalculate();
+            if ($result['risks'] || isset($result['error'])) {
                 throw new RuntimeException('Incomplete recalculation');
             }
         } catch (Throwable $error) {
