@@ -10,7 +10,7 @@ final class StateStore
 {
     public readonly RuntimeHint $hint;
     public readonly AddressStability $stability;
-    private const SCHEMA_VERSION = 10;
+    private const SCHEMA_VERSION = 11;
     private const TABLES = [
         'gateway' => 'CREATE TABLE gateway (
             id INTEGER PRIMARY KEY CHECK (id = 1),
@@ -18,6 +18,8 @@ final class StateStore
             interface TEXT NOT NULL,
             max_mappings INTEGER NOT NULL CHECK (max_mappings >= 0),
             max_endpoints INTEGER NOT NULL CHECK (max_endpoints >= 0),
+            stability_seconds INTEGER NOT NULL CHECK (stability_seconds BETWEEN 1 AND 86400),
+            inspection_minutes INTEGER NOT NULL CHECK (inspection_minutes BETWEEN 1 AND 1440),
             register_anchors INTEGER NOT NULL CHECK (register_anchors IN (0, 1))
         ) STRICT',
         'authorization' => 'CREATE TABLE authorization (id INTEGER PRIMARY KEY CHECK (id = 1), rules TEXT NOT NULL) STRICT',
@@ -176,7 +178,7 @@ final class StateStore
                 foreach (self::TABLES as $ddl) {
                     $db->exec($ddl);
                 }
-                $db->exec("INSERT INTO gateway VALUES (1, 0, 'wan', 0, 0, 0)");
+                $db->exec("INSERT INTO gateway VALUES (1, 0, 'wan', 0, 0, 60, 1, 0)");
                 $db->exec("INSERT INTO authorization VALUES (1, '[]')");
                 $db->exec("INSERT INTO protection VALUES (1, '[]', NULL, NULL, 0, 0, '[]')");
                 $db->exec("INSERT INTO sharing VALUES (1, '[]')");
@@ -192,7 +194,7 @@ final class StateStore
 
     public static function configuration(array $state): array
     {
-        return array_intersect_key($state, array_flip(['revision', 'interface', 'maxMappings', 'maxEndpoints', 'rules', 'sharing']));
+        return array_intersect_key($state, array_flip(['revision', 'interface', 'maxMappings', 'maxEndpoints', 'stabilitySeconds', 'inspectionMinutes', 'rules', 'sharing']));
     }
 
     private function readGateway(SQLite3 $db, bool $cleanup = false): array
@@ -210,12 +212,14 @@ final class StateStore
         $sharing = $db->querySingle('SELECT profiles FROM sharing WHERE id=1');
         if (!$row || !in_array($row['register_anchors'], [0, 1], true)
             || ($row['revision'] === 0 && ($row['register_anchors'] || $row['interface'] !== 'wan'
+                || $row['stability_seconds'] !== 60 || $row['inspection_minutes'] !== 1
                 || $row['max_mappings'] || $row['max_endpoints'] || $rules !== '[]' || $sharing !== '[]'))) {
             throw new RuntimeException('Invalid gateway record');
         }
         $config = [
             'revision' => (string)$row['revision'], 'interface' => $row['interface'],
             'maxMappings' => $row['max_mappings'], 'maxEndpoints' => $row['max_endpoints'],
+            'stabilitySeconds' => $row['stability_seconds'], 'inspectionMinutes' => $row['inspection_minutes'],
         ];
         try {
             $config['rules'] = MappingRequest::decodeList((string)$rules);
@@ -346,6 +350,7 @@ final class StateStore
             return [
                 'revision' => $gateway['revision'], 'maxMappings' => $gateway['maxMappings'],
                 'maxEndpoints' => $gateway['maxEndpoints'], 'registerAnchors' => $gateway['registerAnchors'],
+                'stabilitySeconds' => $gateway['stabilitySeconds'], 'inspectionMinutes' => $gateway['inspectionMinutes'],
                 'interface' => $gateway['interface'], 'sharing' => $gateway['sharing'],
                 'authorized' => StaticProfile::authorized($gateway['rules']),
             ];
@@ -406,12 +411,26 @@ final class StateStore
             // Never overwrite invalid ownership, even with an intact caller snapshot.
             $previous = self::readDeclarations($db, $current);
             $state['revision'] = (string)((int)$state['revision'] + 1);
+            StaticPolicy::validateTiming($state);
             StaticPolicy::config(self::configuration($state));
-            $stmt = $db->prepare('UPDATE gateway SET revision=revision+1, interface=?, max_mappings=?, max_endpoints=?, register_anchors=?');
+            if ($current['stabilitySeconds'] !== $state['stabilitySeconds']
+                || $current['inspectionMinutes'] !== $state['inspectionMinutes']) {
+                // Invalidate before commit so a crash or reverting settings cannot revive old evidence.
+                $this->stability->invalidate();
+                foreach ($state['records'] as $key => $row) {
+                    if (isset($row['reset'])) {
+                        $state['records'][$key]['reset'] = true;
+                    }
+                }
+            }
+            $stmt = $db->prepare('UPDATE gateway SET revision=revision+1, interface=?, max_mappings=?, max_endpoints=?,
+                register_anchors=?, stability_seconds=?, inspection_minutes=?');
             $stmt->bindValue(1, $state['interface'], SQLITE3_TEXT);
             $stmt->bindValue(2, $state['maxMappings'], SQLITE3_INTEGER);
             $stmt->bindValue(3, $state['maxEndpoints'], SQLITE3_INTEGER);
             $stmt->bindValue(4, (int)$state['registerAnchors'], SQLITE3_INTEGER);
+            $stmt->bindValue(5, $state['stabilitySeconds'], SQLITE3_INTEGER);
+            $stmt->bindValue(6, $state['inspectionMinutes'], SQLITE3_INTEGER);
             $stmt->execute()->finalize();
             if (!$cleanup && !$cleanupOnly) {
                 $stmt = $db->prepare('UPDATE authorization SET rules=?');

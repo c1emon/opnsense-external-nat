@@ -26,7 +26,8 @@ $store = simulatedStore($dir);
 $service = new MappingService($store);
 $store->initialize();
 $initial = StateStore::configuration($store->mappings());
-check($initial === ['revision' => '0', 'interface' => 'wan', 'maxMappings' => 0, 'maxEndpoints' => 0, 'rules' => [], 'sharing' => []]);
+check($initial === ['revision' => '0', 'interface' => 'wan', 'maxMappings' => 0, 'maxEndpoints' => 0,
+    'stabilitySeconds' => 60, 'inspectionMinutes' => 1, 'rules' => [], 'sharing' => []]);
 $doc = $initial;
 $rule = ['name' => 'web', 'families' => ['IPv4'], 'protocols' => ['TCP'], 'modes' => ['DNAT'],
     'addressTypes' => ['Static'], 'externalPorts' => ['80', '8000-8999']];

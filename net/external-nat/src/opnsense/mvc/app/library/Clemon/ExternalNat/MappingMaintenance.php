@@ -210,16 +210,18 @@ final class MappingMaintenance
         $raised = StaticSharing::checkChange($run->state, $config['sharing'])
             || $config['maxEndpoints'] > $run->state['maxEndpoints']
             || $config['maxMappings'] > $run->state['maxMappings'];
-        if ($run->state['rollbackId'] && ($raised || $config['interface'] !== $run->state['interface']
+        $timingChanged = $config['stabilitySeconds'] !== $run->state['stabilitySeconds']
+            || $config['inspectionMinutes'] !== $run->state['inspectionMinutes'];
+        if ($run->state['rollbackId'] && ($timingChanged || $raised || $config['interface'] !== $run->state['interface']
             || array_filter($config['rules'], fn($rule) => $rule['enabled'] && !in_array($rule, $run->state['rules'], true)))) {
             throw new \DomainException('Rollback protection permits only confirmed reductions');
         }
         $run->state = array_replace($run->state, $config);
-        $affected = [];
+        $affected = $stopped = $withdrawals = [];
         foreach ($run->state['records'] as $key => $row) {
             if (isset($row['parent'])) {
                 if ($row['phase'] === 'Active' && StaticPolicy::denial((object)$row['entry'], $run->state)) {
-                    $affected[] = $row['entry']['mappingId'];
+                    $affected[] = $withdrawals[] = $row['entry']['mappingId'];
                     $run->state['records'][$key]['withdraw'] = $run->state['records'][$key]['exiting'] = true;
                 }
                 continue;
@@ -228,20 +230,26 @@ final class MappingMaintenance
                 || !StaticPolicy::denial((object)$row['entry'], $run->state)) {
                 continue;
             }
-            $affected[] = $row['entry']['mappingId'];
+            $affected[] = $stopped[] = $row['entry']['mappingId'];
             $row['phase'] = 'Stopped';
             $row['reason'] = 'LocalDenied';
             $row['withdraw'] = $row['endpointVersion'] !== null;
+            if ($row['withdraw']) {
+                $withdrawals[] = $row['entry']['mappingId'];
+            }
             $run->state['records'][$key] = $row;
         }
         $affected = array_values(array_unique($affected));
-        if ($preview) {
-            return ['revision' => $config['revision'], 'affected' => $affected];
-        }
-        $run->followUp = $raised || $affected || array_filter($run->state['records'], DynamicRows::parent(...))
+        $withdrawals = array_values(array_unique($withdrawals));
+        $rebindRequired = $timingChanged || $raised || $affected || array_filter($run->state['records'], DynamicRows::parent(...))
             || in_array(true, array_column($run->state['records'], 'withdraw'), true);
+        $impact = compact('affected', 'stopped', 'withdrawals', 'rebindRequired');
+        if ($preview) {
+            return ['revision' => $config['revision']] + $impact;
+        }
+        $run->followUp = $rebindRequired;
         $run->saveDeclaration((bool)$affected);
-        return ['committed' => true, 'affected' => $affected] + self::finishWithdrawals($run, false);
+        return ['committed' => true] + $impact + self::finishWithdrawals($run, false);
     }
 
     public static function retryWithdrawals(MappingOperation $run): array

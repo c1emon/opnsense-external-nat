@@ -68,7 +68,7 @@ final class DynamicFollow
                 $reset = ['address' => $ip, 'binding' => self::binding($facts), 'since' => $facts['monotonic']];
                 $owner['reset'] = $sampled ? $reset : true;
             }
-            if (!$sampled || $facts['monotonic'] - $reset['since'] < AddressHistory::WAIT_MS || $set[$ip] !== 'Available') {
+            if (!$sampled || $facts['monotonic'] - $reset['since'] < $state['stabilitySeconds'] * 1000 || $set[$ip] !== 'Available') {
                 $set[$ip] = 'Stabilizing';
             } else {
                 unset($owner['reset']);

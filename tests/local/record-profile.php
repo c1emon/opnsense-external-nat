@@ -68,7 +68,7 @@ verify($store->mappings() === $state);
 $db->exec('DROP TRIGGER outage');
 verify(applyBatch($store, $service, [], ['m-udp'])['results'][0]['outcome'] === 'Deleted');
 configure($store, $service, ['maxEndpoints' => 3]);
-verify($db->querySingle('PRAGMA user_version') === 10);
+verify($db->querySingle('PRAGMA user_version') === 11);
 $db->close();
 verify(StaticAnchor::$live === ['@m-tcp' => $tcpPair] && $store->mappings()['records'] === ['@m-tcp' => $records['@m-tcp']]);
 verify(applyBatch($store, $service, [$udp])['results'][0]['reason'] === 'UnsupportedProfile');

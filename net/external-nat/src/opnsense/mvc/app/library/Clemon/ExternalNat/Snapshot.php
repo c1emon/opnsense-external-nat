@@ -19,6 +19,7 @@ final class Snapshot
             'maxEndpoints' => $state['maxEndpoints'], 'registerAnchors' => $state['registerAnchors'],
             'interface' => $state['interface'], 'authorized' => $combinations !== [], 'combinations' => $combinations,
             'sharing' => $state['sharing'],
+            'stabilitySeconds' => $state['stabilitySeconds'], 'inspectionMinutes' => $state['inspectionMinutes'],
             'usage' => StaticAllocation::usage($state['records']),
             'incidents' => StateStore::publicIncidents($state['incidents'] + ($pending['incidents'] ?? [])),
             'runtimeKnown' => $sharingKnown && isset($hint['pf'], $hint['binding'], $hint['local'], $hint['device'], $hint['runtime']),
@@ -92,6 +93,7 @@ final class Snapshot
             }
             $data = json_decode($raw, true, 8, JSON_THROW_ON_ERROR);
             StaticSharing::index($data['sharing']);
+            StaticPolicy::validateTiming($data);
         } catch (\Throwable $error) {
             return null;
         }

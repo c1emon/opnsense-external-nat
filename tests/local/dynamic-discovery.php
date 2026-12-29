@@ -9,7 +9,7 @@ $stability = new AddressStability($path);
 $v4 = ['addressTypes' => ['Dynamic']] + rule();
 $v6 = ['name' => 'v6', 'families' => ['IPv6'], 'addressCategories' => ['GlobalUnicast', 'ULA'],
     'externalCIDRs' => ['2606:4700::/32', 'fd40::/64']] + $v4;
-$state = ['revision' => '1', 'interface' => 'wan', 'rules' => [$v4, $v6]];
+$state = ['stabilitySeconds' => 60, 'revision' => '1', 'interface' => 'wan', 'rules' => [$v4, $v6]];
 $binding = ['device' => 'vtnet1', 'IPv4' => 'dhcp', 'IPv6' => 'dhcp6'];
 $flags = array_fill_keys(['temporary', 'deprecated', 'tentative', 'duplicated', 'detached', 'anycast'], false);
 $a = ['address' => '2606:4700:0:0::1', 'prefixLength' => 64, 'flags' => $flags,

@@ -10,16 +10,16 @@ $before = $store->mappings();
 $db = new \SQLite3("$dir/state.sqlite");
 $db->enableExceptions(true);
 $version = fn() => $db->querySingle('PRAGMA user_version');
-verify($version() === 10);
+verify($version() === 11);
 // Unsupported schemas are never read, upgraded or rewritten, even during cleanup.
-foreach ([7, 8, 9, 11] as $other) {
+foreach ([7, 8, 9, 10, 12] as $other) {
     $db->exec("PRAGMA user_version=$other");
     rejects(fn() => $store->snapshot());
     rejects(fn() => $store->recoverStorage());
     rejects(fn() => $store->locked(fn() => $store->saveMappings($before)));
     verify($version() === $other && StaticAnchor::$live === $live);
 }
-$db->exec('PRAGMA user_version=10');
+$db->exec('PRAGMA user_version=11');
 $sharing = [(array)example('static-multiple-entries')[0]->response->body->profiles[0]];
 $next = ['sharing' => $sharing] + StateStore::configuration($before);
 verify($store->mappings() === $before && !$store->snapshot()['sharing']);

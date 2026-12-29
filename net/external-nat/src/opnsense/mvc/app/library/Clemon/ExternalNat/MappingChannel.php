@@ -40,6 +40,15 @@ final class MappingChannel
 
     public static function request(string $action, string $raw): array
     {
+        $result = self::exchange($action, $raw);
+        return self::validate($result, $action, $raw);
+    }
+
+    public static function exchange(string $action, string $raw): array
+    {
+        if (!in_array($action, [...MappingRequest::MAINTENANCE, 'apply', 'check', 'observe', 'resume', ...ManagementRequest::ACTIONS], true)) {
+            throw new RuntimeException();
+        }
         $nonce = bin2hex(random_bytes(16));
         $directory = "/tmp/external-nat-$nonce";
         $path = "$directory/$action";
@@ -74,6 +83,11 @@ final class MappingChannel
         if (($response['nonce'] ?? null) !== $nonce || ($response['action'] ?? null) !== $action || !is_array($result)) {
             throw new RuntimeException();
         }
+        return $result;
+    }
+
+    private static function validate(array $result, string $action, string $raw): array
+    {
         if (in_array($action, MappingRequest::MAINTENANCE, true)) {
             if ((count($result) === 1 && in_array($result['error']['code'] ?? null, ['PendingOperation', 'IdentityConflict', 'RevisionConflict'], true))
                 || (!array_key_exists('error', $result) && is_string($result['revision'] ?? null)

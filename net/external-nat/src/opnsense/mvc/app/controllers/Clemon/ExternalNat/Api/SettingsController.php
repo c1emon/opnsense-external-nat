@@ -3,32 +3,26 @@
 namespace Clemon\ExternalNat\Api;
 
 use Clemon\ExternalNat\CanonicalRoute;
-use Clemon\ExternalNat\Snapshot;
+use Clemon\ExternalNat\ManagementAction;
 use OPNsense\Base\ApiControllerBase;
 
 class SettingsController extends ApiControllerBase
 {
     use CanonicalRoute;
+    use ManagementAction;
 
     public function getAction(): array
     {
-        $this->response->setHeader('Cache-Control', 'no-store');
-        if (!$this->request->isGet()) {
-            $this->response->setStatusCode(405, 'Method Not Allowed');
-            $this->response->setHeader('Allow', 'GET');
-            return ['error' => 'InvalidRequest'];
-        }
+        return $this->manage('settings/get', 'settings', true, true);
+    }
 
-        $settings = Snapshot::fetch();
-        if ($settings === null) {
-            $this->response->setStatusCode(503, 'Service Unavailable');
-            return ['error' => 'EvidenceIncomplete'];
-        }
-        return [
-            'revision' => $settings['revision'],
-            'capacity' => (string)$settings['maxMappings'],
-            'registerAnchors' => $settings['registerAnchors'],
-            'readWan' => $settings['interface'] === 'wan' && $settings['authorized'],
-        ];
+    public function preflightAction(): array
+    {
+        return $this->manage('settings/preflight', 'preflight');
+    }
+
+    public function commitAction(): array
+    {
+        return $this->manage('settings/commit', 'commit');
     }
 }

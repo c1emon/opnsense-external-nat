@@ -13,7 +13,7 @@ final class AddressStability
     {
     }
 
-    private static function enabled(array $state): bool
+    public static function enabled(array $state): bool
     {
         foreach ($state['rules'] as $rule) {
             if (in_array('Dynamic', $rule['addressTypes'], true) && StaticProfile::enabled($rule)) {
@@ -45,7 +45,7 @@ final class AddressStability
         return $this->invalid;
     }
 
-    private function invalidate(): void
+    public function invalidate(): void
     {
         $this->invalid = true;
         clearstatcache(true, $this->path);

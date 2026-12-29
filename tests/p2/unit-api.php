@@ -46,6 +46,7 @@ require "$root/controllers/Clemon/ExternalNat/Api/V1Controller.php";
 $api = new Api\V1Controller();
 $snapshot = ['emergencyDisabled' => false, 'retiring' => false, 'disabling' => false, 'saveFailed' => false, 'sharing' => [],
     'policyUnreadable' => false, 'pending' => false, 'runtimeKnown' => true, 'incidents' => [],
+    'stabilitySeconds' => 60, 'inspectionMinutes' => 1,
     'inspection' => ['ready' => true], 'revision' => '3', 'interface' => 'lan', 'authorized' => true, 'combinations' => ['IPv4/DNAT/TCP/Static'], 'registerAnchors' => true,
     'usage' => ['mappings' => 2, 'endpoints' => 1], 'maxMappings' => 0, 'maxEndpoints' => 0, 'pluginVersion' => 'lab', 'platformVersion' => 'lab'];
 Backend::$data['external-nat snapshot'] = $snapshot;

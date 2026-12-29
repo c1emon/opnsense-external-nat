@@ -1,0 +1,66 @@
+<?php
+namespace Clemon\ExternalNat;
+
+require __DIR__ . '/../support/common.php';
+require_once __DIR__ . '/../../net/external-nat/src/opnsense/mvc/app/library/Clemon/ExternalNat/autoload.php';
+
+class RuntimeReader
+{
+    public static bool $free = false;
+    public static bool $mounted = true;
+    public static function nameAvailable(): bool
+    {
+        return self::$free;
+    }
+
+    public static function pf(): array
+    {
+        return ['nat' => "rdr-anchor \"external-nat\" all\n", 'filter' => self::$mounted ? "anchor \"external-nat\" all\n" : "",
+            'rdrRules' => '', 'filterRules' => '', 'children' => ''];
+    }
+}
+
+class NativeReload
+{
+    public static int $calls = 0;
+    public static function run(): bool
+    {
+        global $store;
+        // Core must be able to reenter the plugin without a held operation lock.
+        $store->firewallLocked(static fn() => []);
+        ++self::$calls;
+        return false;
+    }
+}
+
+$dir = sys_get_temp_dir() . '/enat-' . bin2hex(random_bytes(8));
+$store = simulatedStore($dir);
+$manage = new ManagementService($store);
+rejects(fn() => $manage->execute('settings', ''));
+rejects(fn() => $manage->execute('initialize', '{}'));
+verify(!file_exists($dir));
+$init = $manage->execute('initialize', '{"confirmNew":true}');
+verify(!$init['registerAnchors'] && $init['configuration']['revision'] === '0'
+    && $init['configuration']['stabilitySeconds'] === 60 && $init['configuration']['inspectionMinutes'] === 1);
+rejects(fn() => $manage->execute('initialize', '{"confirmNew":true}'));
+rejects(fn() => $manage->execute('reload', '{"revision":"0","confirmGlobal":true}'));
+rejects(fn() => $manage->execute('register', '{"revision":"0"}'));
+verify($manage->execute('verifyAnchors', '{}')['nameAvailable'] === false);
+RuntimeReader::$free = true;
+verify($manage->execute('verifyAnchors', '{}')['nameAvailable'] === true);
+$registered = $manage->execute('register', '{"revision":"0"}');
+verify($registered === ['revision' => '1', 'registerAnchors' => true]);
+RuntimeReader::$free = false;
+verify($manage->execute('register', '{"revision":"1"}') === $registered);
+foreach (['{"revision":"1"}', '{"revision":"0","confirmGlobal":true}', '{"revision":"1","confirmGlobal":true,"extra":1}'] as $invalid) {
+    rejects(fn() => $manage->execute('reload', $invalid));
+}
+$reload = fn() => $manage->execute('reload', '{"revision":"1","confirmGlobal":true}');
+verify(!$reload()['reloadConfirmed'] && NativeReload::$calls === 1);
+verify($manage->execute('verifyAnchors', '{}')['anchors'] === 'Verified');
+RuntimeReader::$mounted = false;
+verify($manage->execute('verifyAnchors', '{}')['anchors'] === 'Mismatch');
+verify($store->requestDisable());
+verify($manage->execute('verifyAnchors', '{}')['protected']);
+rejects($reload);
+verify(NativeReload::$calls === 1);

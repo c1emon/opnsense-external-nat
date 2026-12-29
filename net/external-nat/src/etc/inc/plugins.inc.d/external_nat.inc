@@ -14,7 +14,7 @@ function external_nat_firewall($fw)
 
 function external_nat_cron()
 {
-    return [['autocron' => ['/usr/local/sbin/configctl -d external-nat inspect', '*']]];
+    return [['autocron' => ['/usr/local/sbin/configctl -d external-nat tick', '*']]];
 }
 
 function external_nat_configure()

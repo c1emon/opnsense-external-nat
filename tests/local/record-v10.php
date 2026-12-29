@@ -65,7 +65,7 @@ foreach ([
 }
 $after = $save();
 $reopened = (simulatedStore($dir))->mappings();
-verify($version() === 10 && $after === $reopened);
+verify($version() === 11 && $after === $reopened);
 verify(MappingRecord::confirms($after, ['revision' => (string)((int)$before['revision'] + 1)] + $before));
 verify($db->querySingle('SELECT count(*) FROM declarations') === 5 && $db->querySingle('SELECT count(*) FROM attempts') === 4);
 verify(StaticAllocation::usage($after['records']) === ['mappings' => 5, 'endpoints' => 4]);

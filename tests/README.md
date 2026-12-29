@@ -84,3 +84,7 @@ cc -Wall -Wextra -Werror -O2 tests/local/pppoe-probe.c net/external-nat/contrib/
 ## 历史版本
 
 历史实验使用对应版本的源码和测试。复验 0.6.6 可使用 `9eadd6f`。0.6.7 的候选包与最终包参数见 [P4.5 说明](p4/README.md#p45)。当前 `tests/support` 只使用随包提供的 `autoload.php`。P2.1 的独立来宾脚本仍配合 0.4.0 使用，步骤见 [P2.1 验证记录](../docs/p21-validation.md)。
+
+## P7 管理界面
+
+在 `tests/web` 中执行 `pnpm install --frozen-lockfile --ignore-scripts` 和 `pnpm test`。测试使用本机已有 Chromium 或 Chrome，可用 `CHROME_BIN` 指定浏览器。测试依赖仅在本地装载，插件使用系统自带组件。浏览器拦截全部请求并使用本地响应，检查 Volt 静态片段和实际 JS 交互。PHP 回归另测路由、ACL 替身、SQLite、配置事务及模拟设备。两者均不覆盖原生 Volt 渲染、原生会话、configd、真实 PF 与系统重载。

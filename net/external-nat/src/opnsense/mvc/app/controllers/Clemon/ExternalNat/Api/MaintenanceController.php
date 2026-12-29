@@ -11,6 +11,27 @@ class MaintenanceController extends ApiControllerBase
 {
     use CanonicalRoute;
     use MappingAction;
+    use \Clemon\ExternalNat\ManagementAction;
+
+    public function initializeAction(): array
+    {
+        return $this->manage('maintenance/initialize', 'initialize');
+    }
+
+    public function registerAction(): array
+    {
+        return $this->manage('maintenance/register', 'register');
+    }
+
+    public function reloadAction(): array
+    {
+        return $this->manage('maintenance/reload', 'reload');
+    }
+
+    public function verifyAction(): array
+    {
+        return $this->manage('maintenance/verify', 'verifyanchors');
+    }
 
     public function disableAction(): array
     {

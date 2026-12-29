@@ -1,25 +1,29 @@
-<section class="page-content-main">
-    <h2>{{ lang._('External NAT settings') }}</h2>
-    <p class="alert alert-info">{{ lang._('Isolated 0.10.0 candidate. Compatibility is Unsupported. No profiles are advertised. Firewall grants use the target IPv6 CIDR and both port checks. External CIDRs do not restrict direct access.') }}</p>
-    <table class="table table-striped">
-        <tbody>
-            <tr><th>{{ lang._('Configuration revision') }}</th><td id="enat-revision">—</td></tr>
-            <tr><th>{{ lang._('Mapping limit') }}</th><td id="enat-capacity">—</td></tr>
-            <tr><th>{{ lang._('Register firewall anchors on reload') }}</th><td id="enat-anchors">—</td></tr>
-            <tr><th>{{ lang._('Allow WAN address queries') }}</th><td id="enat-wan">—</td></tr>
-        </tbody>
-    </table>
-    <p id="enat-error" class="alert alert-danger hidden">{{ lang._('Unable to read External NAT settings.') }}</p>
+<section class="page-content-main" id="enat" data-save="{% if canSave %}1{% else %}0{% endif %}">
+    <div class="clearfix">
+        {% if canDisable %}
+        <button type="button" class="btn btn-danger pull-right" id="en-stop">{{ lang._('Emergency disable') }}</button>
+        {% endif %}
+        <h2>{{ lang._('External NAT') }}</h2>
+    </div>
+    <div id="en-stop-result" role="alert"></div>
+    <ul class="nav nav-tabs">
+        <li {% if section == 'status' %}class="active"{% endif %}><a href="/ui/external_nat">{{ lang._('Status') }}</a></li>
+        {% if canSettings %}
+        <li {% if section == 'settings' %}class="active"{% endif %}><a href="/ui/external_nat/index/settings">{{ lang._('Settings') }}</a></li>
+        {% endif %}
+        {% if canMaintain %}
+        <li {% if section == 'maintenance' %}class="active"{% endif %}><a href="/ui/external_nat/index/maintenance">{{ lang._('Maintenance') }}</a></li>
+        {% endif %}
+    </ul>
+    <script src="{{ cache_safe('/js/external_nat/common.js') }}"></script>
+    {% if section == 'settings' %}
+        {{ partial('Clemon/ExternalNat/settings') }}
+        <script src="{{ cache_safe('/js/external_nat/settings.js') }}"></script>
+    {% elseif section == 'maintenance' %}
+        {{ partial('Clemon/ExternalNat/setup') }}
+        <script src="{{ cache_safe('/js/external_nat/setup.js') }}"></script>
+    {% else %}
+        <h3>{{ lang._('Gateway') }}</h3>
+        <p>{{ lang._('Use Maintenance to check the firewall integration and Settings to manage local authorization.') }}</p>
+    {% endif %}
 </section>
-<script>
-    $(function () {
-        $.getJSON('/api/external_nat/settings/get').done(function (data) {
-            $('#enat-revision').text(data.revision);
-            $('#enat-capacity').text(data.capacity);
-            $('#enat-anchors').text(data.registerAnchors ? "{{ lang._('Yes') }}" : "{{ lang._('No') }}");
-            $('#enat-wan').text(data.readWan ? "{{ lang._('Yes') }}" : "{{ lang._('No') }}");
-        }).fail(function () {
-            $('#enat-error').removeClass('hidden');
-        });
-    });
-</script>

@@ -1,6 +1,6 @@
 <acl>
     <page-external-nat-read>
-        <name>Services: External NAT: Read</name>
+        <name>Services: External NAT: Gateway Read</name>
         <patterns>
             <pattern>api/external_nat/v1/capabilities</pattern>
             <pattern>api/external_nat/v1/status</pattern>
@@ -10,26 +10,44 @@
         </patterns>
     </page-external-nat-read>
     <page-external-nat-write>
-        <name>Services: External NAT: Write</name>
+        <name>Services: External NAT: Gateway Write</name>
         <patterns>
             <pattern>api/external_nat/v1/apply</pattern>
             <pattern>api/external_nat/v1/resume</pattern>
         </patterns>
     </page-external-nat-write>
-    <page-external-nat-settings>
-        <name>Services: External NAT: Settings</name>
+    <page-external-nat-view>
+        <name>Services: External NAT: Management View</name>
         <patterns>
             <pattern>ui/external_nat</pattern>
-            <pattern>api/external_nat/settings/get</pattern>
+            <pattern>ui/external_nat/index/settings</pattern>
+            <pattern>ui/external_nat/index/maintenance</pattern>
         </patterns>
-    </page-external-nat-settings>
-    <page-external-nat-maintenance>
-        <name>Services: External NAT: Maintenance</name>
+    </page-external-nat-view>
+    <page-external-nat-policy>
+        <name>Services: External NAT: Management Settings</name>
+        <patterns>
+            <pattern>api/external_nat/settings/get</pattern>
+            <pattern>api/external_nat/settings/preflight</pattern>
+            <pattern>api/external_nat/settings/commit</pattern>
+        </patterns>
+    </page-external-nat-policy>
+    <page-external-nat-emergency>
+        <name>Services: External NAT: Emergency Disable</name>
         <patterns>
             <pattern>api/external_nat/maintenance/disable</pattern>
+        </patterns>
+    </page-external-nat-emergency>
+    <page-external-nat-operations>
+        <name>Services: External NAT: Management Maintenance</name>
+        <patterns>
+            <pattern>api/external_nat/maintenance/initialize</pattern>
+            <pattern>api/external_nat/maintenance/register</pattern>
+            <pattern>api/external_nat/maintenance/reload</pattern>
+            <pattern>api/external_nat/maintenance/verify</pattern>
             <pattern>api/external_nat/maintenance/enable</pattern>
             <pattern>api/external_nat/maintenance/cleanup</pattern>
             <pattern>api/external_nat/maintenance/retire</pattern>
         </patterns>
-    </page-external-nat-maintenance>
+    </page-external-nat-operations>
 </acl>

@@ -1,0 +1,32 @@
+<?php
+
+namespace Clemon\ExternalNat;
+
+final class ManagementRequest
+{
+    public const ACTIONS = ['settings', 'preflight', 'commit', 'initialize', 'register', 'reload', 'verifyanchors'];
+    public const LIMIT = 262144;
+
+    public static function execute(StateStore $store, string $action, string $raw): array
+    {
+        try {
+            if (!in_array($action, self::ACTIONS, true) || strlen($raw) > self::LIMIT) {
+                throw new \InvalidArgumentException();
+            }
+            $operation = $action === 'verifyanchors' ? 'verifyAnchors' : $action;
+            return (new ManagementService($store))->execute($operation, $raw);
+        } catch (\DomainException $e) {
+            return self::reject(409, $e->getMessage());
+        } catch (\InvalidArgumentException | \JsonException $e) {
+            return self::reject(400, $e->getMessage());
+        } catch (\Throwable) {
+            return self::reject(503, 'EvidenceIncomplete');
+        }
+    }
+
+    private static function reject(int $status, string $message): array
+    {
+        $code = preg_match('/^[A-Za-z][a-zA-Z0-9 ._-]{1,95}$/D', $message) ? $message : 'InvalidRequest';
+        return ['error' => compact('status', 'code')];
+    }
+}

@@ -4,14 +4,15 @@ use Clemon\ExternalNat\FilterBusy;
 use Clemon\ExternalNat\InspectionWorker;
 use Clemon\ExternalNat\StateStore;
 
-if (PHP_SAPI !== 'cli' || $argc !== 1) {
+$tick = $argc === 2 && $argv[1] === 'tick';
+if (PHP_SAPI !== 'cli' || (!$tick && $argc !== 1)) {
     exit(1);
 }
 
 umask(0077);
 $pending = '/var/run/external-nat.pending';
 $worker = fopen('/var/run/external-nat.worker', 'c+e');
-if (!$worker || !touch($pending)) {
+if (!$worker || (!$tick && !touch($pending))) {
     syslog(LOG_ERR, 'External NAT inspection cannot signal worker');
     exit(1);
 }
@@ -23,7 +24,7 @@ $store = new StateStore();
 for ($round = 0; $round < 2; ++$round) {
     // Concurrent prompts coalesce. Cron also retries after a lost prompt or an interrupted worker.
     clearstatcache();
-    if (!file_exists($pending)) {
+    if (!$tick && !file_exists($pending)) {
         break;
     }
     try {
@@ -37,7 +38,12 @@ for ($round = 0; $round < 2; ++$round) {
         if ($boot) {
             fclose($boot);
         }
-        InspectionWorker::inspect($store, $pending);
+        if ($tick) {
+            InspectionWorker::tick($store, $pending, $worker, intdiv(hrtime(true), 60000000000));
+            $tick = false;
+        } else {
+            InspectionWorker::inspect($store, $pending);
+        }
     } catch (Throwable $error) {
         if ($store->disabling()) {
             syslog(LOG_CRIT, 'External NAT disable still pending. Isolate before reboot.');

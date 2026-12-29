@@ -86,7 +86,7 @@ $records = $store->mappings()['records'];
 verify(StaticAllocation::usage($records) === ['mappings' => 2, 'endpoints' => 0] && !StaticAnchor::$writes);
 $db = new \SQLite3("$dir/state.sqlite");
 $db->enableExceptions(true);
-verify($db->querySingle('PRAGMA user_version') === 10);
+verify($db->querySingle('PRAGMA user_version') === 11);
 $db->close();
 verify($store->mappings()['records'] === $records);
 verify(!$service->maintenance('disable', '{}')['risks']);

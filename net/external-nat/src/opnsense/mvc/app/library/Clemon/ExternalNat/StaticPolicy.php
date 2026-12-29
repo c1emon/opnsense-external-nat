@@ -6,6 +6,16 @@ use InvalidArgumentException;
 
 final class StaticPolicy
 {
+    public const MAX_STABILITY_SECONDS = 86400;
+    public const MAX_INSPECTION_MINUTES = 1440;
+
+    public static function validateTiming(array $data): void
+    {
+        foreach (['stabilitySeconds' => self::MAX_STABILITY_SECONDS, 'inspectionMinutes' => self::MAX_INSPECTION_MINUTES] as $field => $limit) {
+            self::require(is_int($data[$field] ?? null) && $data[$field] >= 1 && $data[$field] <= $limit, $field);
+        }
+    }
+
     private static function require(bool $valid, string $field): void
     {
         if (!$valid) {
@@ -36,8 +46,9 @@ final class StaticPolicy
 
     public static function config(array $data): array
     {
-        $data += ['sharing' => []];
-        self::require(count($data) === 6 && is_string($data['revision'] ?? null)
+        $data += ['sharing' => [], 'stabilitySeconds' => 60, 'inspectionMinutes' => 1];
+        self::validateTiming($data);
+        self::require(count($data) === 8 && is_string($data['revision'] ?? null)
             && preg_match('/^(0|[1-9][0-9]*)$/D', $data['revision']), 'configuration or revision');
         self::require(is_string($data['interface'] ?? null)
             && preg_match('/^[a-zA-Z][a-zA-Z0-9_]*$/D', $data['interface']), 'interface');

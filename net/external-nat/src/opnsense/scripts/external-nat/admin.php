@@ -3,6 +3,7 @@
 use Clemon\ExternalNat\StateStore;
 use Clemon\ExternalNat\Snapshot;
 use Clemon\ExternalNat\MappingService;
+use Clemon\ExternalNat\ManagementService;
 use Clemon\ExternalNat\StaticPolicy;
 use Clemon\ExternalNat\RuntimeReader;
 use Clemon\ExternalNat\PfObservation;
@@ -42,16 +43,7 @@ try {
         } catch (InvalidArgumentException | JsonException $invalid) {
             throw new DomainException($invalid->getMessage());
         }
-        $service = new MappingService($store);
-        $confirmed = $service->configure($config, $argv[1] === 'preflight');
-        if ($service->needsRebind()) {
-            try {
-                $confirmed['recalculation'] = $service->execute('rebind', (object)[]);
-            } catch (Throwable) {
-                $confirmed['recalculation'] = ['error' => 'EvidenceIncomplete'];
-                syslog(LOG_ERR, 'External NAT recalculation unconfirmed');
-            }
-        }
+        $confirmed = (new ManagementService($store))->configure($config, $argv[1] === 'preflight');
     } elseif ($argc === 2 && $argv[1] === 'retry-withdrawals') {
         $confirmed = (new MappingService($store))->retryWithdrawals();
     } elseif ($argc === 2 && $argv[1] === 'inspect-anchors') {

@@ -1,15 +1,16 @@
 <?php
 
+use Clemon\ExternalNat\ManagementRequest;
 use Clemon\ExternalNat\MappingRequest;
 use Clemon\ExternalNat\MappingService;
 use Clemon\ExternalNat\StateStore;
 
-if (PHP_SAPI !== 'cli' || $argc !== 3 || !in_array($argv[1], ['observe', 'check', 'apply', 'resume', 'disable', 'enable', 'cleanup', 'retire'], true)
+require_once '/usr/local/opnsense/mvc/app/library/Clemon/ExternalNat/autoload.php';
+
+if (PHP_SAPI !== 'cli' || $argc !== 3 || !in_array($argv[1], ['observe', 'check', 'apply', 'resume', 'disable', 'enable', 'cleanup', 'retire', ...ManagementRequest::ACTIONS], true)
     || !preg_match('/^[0-9a-f]{32}$/D', $argv[2])) {
     exit(1);
 }
-
-require_once '/usr/local/opnsense/mvc/app/library/Clemon/ExternalNat/autoload.php';
 
 [, $action, $nonce] = $argv;
 try {
@@ -23,16 +24,24 @@ try {
     }
     $socket = stream_socket_client("unix://$path", $errno, $message, 2);
     stream_set_timeout($socket, 5);
-    $raw = stream_get_contents($socket, MappingRequest::LIMIT + 1);
-    if (!is_string($raw) || !feof($socket) || stream_get_meta_data($socket)['timed_out']) {
+    $manage = in_array($action, ManagementRequest::ACTIONS, true);
+    $limit = $manage ? ManagementRequest::LIMIT : MappingRequest::LIMIT;
+    $raw = stream_get_contents($socket, $limit + 1);
+    if (!is_string($raw) || strlen($raw) > $limit || !feof($socket) || stream_get_meta_data($socket)['timed_out']) {
         throw new RuntimeException();
     }
-    (new MappingService(new StateStore()))->dispatch($action, $raw, static function (array $result) use ($socket, $nonce, $action) {
+    $send = static function (array $result) use ($socket, $nonce, $action) {
         $reply = json_encode(compact('nonce', 'action', 'result'), JSON_THROW_ON_ERROR);
         if (fwrite($socket, $reply) !== strlen($reply) || !fclose($socket)) {
             throw new RuntimeException();
         }
-    });
+    };
+    $store = new StateStore();
+    if ($manage) {
+        $send(ManagementRequest::execute($store, $action, $raw));
+    } else {
+        (new MappingService($store))->dispatch($action, $raw, $send);
+    }
 } catch (Throwable $error) {
     syslog(LOG_ERR, 'External NAT mapping operation unconfirmed');
     exit(1);
