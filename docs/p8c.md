@@ -24,6 +24,12 @@ pkg check -s os-external-nat
 4. 再次核对，要求 PF hooks 为 Verified，确认 rdr 和 filter 调用点、空锚及每分钟巡检正常。随后在 Settings 按需配置 WAN、允许规则、共享与双额度，预检、提交并回读。未授权前不开放入口。
 5. 为 Controller 单独创建仅有 Gateway Read 和 Gateway Write 的 API 账号，按配对 Controller 仓库 `external-nat-controller/docs/operations.md` 的「接入验证」核实 HTTPS、实际能力、授权和转发路径。管理与紧急停用权限不得授给 Controller。
 
+## 本机状态与故障判断
+
+本机 `admin.php status` 输出 JSON。若产品元数据不可读且存储仍可核实，控制台会保留 revision、rollbackId、保护与重试信息，版本和 compatibility 为 null，profiles 为空，changeToken 为 null，并在标准错误提示后退出 1。脚本须检查退出码。此时只能使用独立核实的诊断信息，禁止凭部分结果恢复业务。修复元数据后重新核实资格。Gateway API 的元数据校验维持原要求。
+
+未注册调用点的空库若有原生配置回退事件，应先按[配置自动回退](design.md#配置自动回退)隔离核查。执行本机 `acknowledge-rollback` 时，还须确认 PF 正在运行，连续两次检查均证明专用名称与两类调用点完全缺席。证据不足时保留回退保护。确认回退不解除紧急停用。
+
 ## 备份及校验
 
 ```sh

@@ -3,7 +3,7 @@ namespace Clemon\ExternalNat;
 
 require __DIR__ . '/../support/sharing.php';
 
-configure($store, $service, ['rules' => [['addressTypes' => ['Static', 'Dynamic']] + rule()]]);
+configure($store, $service, ['rules' => [['addressTypes' => ['Static', 'Dynamic'], 'externalPorts' => ['8443-8446']] + rule()]]);
 InterfaceFacts::$addresses = ['10.40.0.2'];
 $service->inspectCycle();
 InterfaceFacts::$monotonic += 60000;
@@ -17,6 +17,53 @@ $owner = StaticAnchor::$live['@owner/10.40.0.2'];
 
 // A Static request colliding with a live Dynamic endpoint cannot compete for another target.
 $free = ['intent' => 'Create', 'mapping' => ['mappingId' => 'free', 'externalPort' => 8445] + (array)$static->mapping];
+
+// A new Dynamic owner, a Static contender and the live Dynamic pair share one build sample.
+$state = $store->mappings();
+$pf = StaticAnchor::read($state['records']);
+$facts = $store->stability->read($state, InterfaceFacts::current('wan'))
+    + ['local' => RuntimeReader::localAddresses(), 'nat' => $pf['nat']];
+$new = ['@free' => $free['mapping'], '@second' => ['mappingId' => 'second', 'externalPort' => 8446,
+    'targetPort' => 445] + $state['records']['@owner']['entry']];
+$plan = fn($sharing) => StaticAllocation::plan($state, $facts, $pf, time(), $sharing, $new);
+SimulatedBuild::$readableThrough = SimulatedBuild::$samples + 1;
+$qualified = DeviceCapabilities::sharing($state);
+$allowed = $plan($qualified);
+verify(array_keys($allowed['open']) === ['@free', '@second/10.40.0.2'] && !$allowed['denied']);
+verify(SimulatedBuild::$samples === SimulatedBuild::$readableThrough);
+$unavailable = DeviceCapabilities::sharing($state);
+SimulatedBuild::$readableThrough = PHP_INT_MAX;
+$samples = SimulatedBuild::$samples;
+$denied = $plan($unavailable);
+verify(!$denied['open'] && $denied['denied']['@second'] === 'UnsupportedProfile'
+    && $denied['dynamic']['reasons']['@owner'] === 'EvidenceIncomplete');
+verify(!StaticAllocation::canExpand($state, $pf, $facts, [], $unavailable));
+verify($plan($qualified) === $allowed && SimulatedBuild::$samples === $samples);
+verify($service->execute('observe', (object)[])['changeToken'] !== null && SimulatedBuild::$samples === $samples + 1);
+
+// Losing qualification between the batch and individual admission still rejects the new owner.
+$second = $new['@second'];
+unset($second['externalAddress']);
+SimulatedBuild::$readableThrough = SimulatedBuild::$samples + 1;
+$result = applyBatch($store, $service, [['intent' => 'Create', 'mapping' => $second]])['results'][0];
+verify($result['outcome'] === 'Rejected' && $result['reason'] === 'UnsupportedProfile'
+    && SimulatedBuild::$samples === SimulatedBuild::$readableThrough + 1 && $store->mappings() === $state);
+SimulatedBuild::$readableThrough = PHP_INT_MAX;
+
+// Rebind plans twice, then takes independent samples just before and after the load.
+verify(applyBatch($store, $service, [['intent' => 'Create', 'mapping' => $second]])['results'][0]['outcome'] === 'Accepted');
+$samples = SimulatedBuild::$samples;
+StaticAnchor::$afterLoad = static function () use (&$loaded): void {
+    $loaded = SimulatedBuild::$samples;
+    SimulatedBuild::$readable = false;
+};
+$service->execute('rebind', (object)[]);
+verify($loaded === $samples + 3 && SimulatedBuild::$samples === $loaded + 1);
+verify($store->mappings()['records']['@second/10.40.0.2']['result'] === 'Failed'
+    && StaticAnchor::$live === ['@owner/10.40.0.2' => $owner]);
+SimulatedBuild::$readable = true;
+verify(applyBatch($store, $service, [], ['second'])['results'][0]['outcome'] === 'Deleted');
+
 foreach ([[$static, $free], [$free, $static]] as $batch) {
     $results = array_column(applyBatch($store, $service, $batch)['results'], null, 'mappingId');
     verify($results['m-a']['reason'] === 'EntryConflict' && $results['free']['outcome'] === 'Accepted');

@@ -14,10 +14,26 @@ class NativeReload
     }
 }
 
+class InterfaceFacts
+{
+    public static function current(string $interface): array
+    {
+        return ['device' => 'vtnet2', 'link' => 'Up'];
+    }
+
+    public static function binding(string $path, string $interface): array
+    {
+        return self::current($interface);
+    }
+}
+
 // Real pipes, fake pfctl. An absent child rejects every scoped read.
 function proc_open($command, $spec, &$pipes, $cwd, $env)
 {
     global $mode, $round, $scoped;
+    if (array_slice($command, 4) === ['/usr/local/libexec/external-nat-ifprobe', '--local']) {
+        return \proc_open([PHP_BINARY, '-n', '-r', 'echo json_encode(["192.168.1.1"]);'], $spec, $pipes, $cwd, $env);
+    }
     verify($command[4] === '/sbin/pfctl');
     $args = array_slice($command, 5);
     if ($args === ['-si']) {
@@ -96,6 +112,19 @@ foreach ([
     rejects(fn() => $guard->maintenance('enable', json_encode(['expectedRevision' => $state['revision']])));
     verify($guarded->mappings() === $state && !$round);
 }
+
+// A rollback may be acknowledged before registration only after two complete, identical absent reads.
+$ack = fn() => $guard->acknowledgeRollback($state['revision'], $state['rollbackId']);
+$scoped = 0;
+foreach (['disabled', 'occupied', 'same', 'partial', 'filter', 'unstable', 'truncated', 'failed', 'unreadable'] as $mode) {
+    $round = 0;
+    rejects($ack);
+    verify($round > 0 && !$scoped && $guarded->mappings() === $state, $mode);
+}
+$mode = 'absent';
+$round = 0;
+verify($ack()['acknowledged'] === $state['rollbackId'] && $round === 2 && !$scoped);
+verify(!$guarded->mappings()['rollbackId'] && $guarded->mappings()['emergencyDisabled']);
 
 // A disabled, never-registered database cannot be registered until enable succeeds.
 $root = sys_get_temp_dir() . '/enat-' . bin2hex(random_bytes(8));

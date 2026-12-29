@@ -5,6 +5,25 @@ namespace Clemon\ExternalNat;
 /** One declaration revision and its disposable evidence. No live PF or recovery work. */
 final class ManagementStatus
 {
+    private static function capabilities(array $data): array
+    {
+        return isset($data['pluginVersion'], $data['platformVersion']) ? Snapshot::capabilities($data) : [
+            'pluginVersion' => null, 'platformVersion' => null, 'compatibility' => null, 'profiles' => [],
+        ];
+    }
+
+    public static function console(StateStore $store): array
+    {
+        $data = Snapshot::local($store, true);
+        return [
+            'rollbackId' => $data['rollbackId'],
+            'inspection' => $data['inspection'],
+            'retries' => $data['retries'],
+            'apiVersion' => 'v1', 'revision' => $data['revision'], 'interface' => $data['interface'],
+            'registerAnchors' => $data['registerAnchors'], 'limits' => Snapshot::limits($data),
+        ] + self::capabilities($data) + Snapshot::status($data);
+    }
+
     public static function read(StateStore $store): array
     {
         [$state, $markers, $disabling, $hint, $sample] = $store->locked(static function ($lock) use ($store) {
@@ -12,15 +31,10 @@ final class ManagementStatus
             return [$state, StateStore::markers($lock), $store->disabling(), $store->hint->get(),
                 ManagementEvidence::read($store, $state)];
         });
-        // Keep independent protection and maintenance facts visible on metadata failure.
-        try {
-            $build = DeviceCapabilities::build();
-        } catch (\RuntimeException) {
-            $build = null;
-        }
-        $platformCoverage = $build === null ? 'unavailable' : DeviceCapabilities::platformCoverage($build);
+        $build = DeviceCapabilities::managementBuild();
+        $platformCoverage = $build ? DeviceCapabilities::platformCoverage($build) : 'unavailable';
         $platformBaseline = 'OPNsense ' . DeviceCapabilities::BASELINE_PLATFORM . ' CE Nano amd64';
-        $data = Snapshot::summary($state, $markers, $disabling, $build ?? []);
+        $data = Snapshot::summary($state, $markers, $disabling, $build);
         [$header, $rows] = ManagementProjection::project($state, $markers, $disabling, $sample);
         $runtime = $header['fresh'] ? ['Match' => 0, 'Missing' => 0] : null;
         $risks = ['Withdraw' => 0, 'Deviation' => 0, 'Restricted' => 0, 'Waiting' => 0, 'Unknown' => 0];
@@ -56,9 +70,7 @@ final class ManagementStatus
         $inspection['fresh'] = !isset($hint['pendingInspection']) && $inspection['failure'] === null && $inspection['lastSuccess'] !== null
             && $inspection['lastSuccess'] === $inspection['checkedAt'] && is_int($hint['lastSuccessTick'] ?? null)
             && ManagementEvidence::timely(strtotime($inspection['lastSuccess']), $hint['lastSuccessTick'], $inspection['intervalMinutes']);
-        $capabilities = $build === null ? [
-            'pluginVersion' => null, 'platformVersion' => null, 'compatibility' => null, 'profiles' => [],
-        ] : Snapshot::capabilities($data);
+        $capabilities = self::capabilities($data);
         $deviceCombinations = $capabilities['compatibility'] === 'Full' ? VerifiedBuild::COMBINATIONS : [];
         $ready = $inspection['fresh'] && $header['fresh'] && !$risks['Unknown']
             && ($hint['ready'] ?? null) === true && $capabilities['profiles'];

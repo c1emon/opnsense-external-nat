@@ -134,6 +134,10 @@ while (($line = fgets(STDIN)) !== false) {
             InterfaceFacts::$monotonic += $elapsed;
             $service->inspectCycle();
         }
+    } elseif ($fixture === 'portViolation') {
+        verify($action === 'observe' && isset(StaticAnchor::$live['@m4']));
+        StaticAnchor::$modified['@m4'] = [['protocol' => 'TCP', 'kind' => 'Rdr', 'destination' => '10.40.0.2',
+            'destinationPort' => 56302, 'device' => 'vtnet2', 'translation' => ['address' => '10.92.0.40', 'port' => 56301]]];
     } elseif ($fixture !== null) {
         verify(in_array($fixture, ['no4', 'unknown6', 'up', 'failAfterReply', 'direct6'], true));
         InterfaceFacts::$addresses = $fixture === 'no4' ? [] : ['10.40.0.2'];
@@ -142,7 +146,7 @@ while (($line = fgets(STDIN)) !== false) {
             verify(!str_contains($raw, 'IPv6'), 'Direct must not query WAN IPv6 ownership');
         }
     }
-    if (!in_array($action, ['check', 'apply', 'observe'], true)) {
+    if (!in_array($action, ['check', 'apply', 'observe', 'resume'], true)) {
         reply(query($store, $action, $raw));
         continue;
     }

@@ -12,7 +12,7 @@ docker run --rm --pull=never --network none --read-only --tmpfs /tmp:rw,nosuid,n
   -e ENAT_EXAMPLES=/examples -w /work php:8.3-cli-alpine sh tests/run-local.sh
 ```
 
-[候选准入](local/candidate-admission.php)覆盖独立入口的设备资格、等待后首次开放和显式恢复。[首次挂载](local/management-first-mount.php)验证未注册空库解除停用时的 PF 缺席证据。[退役保护](local/retire-protection.php)验证回退、设备事件与不可逆退役的顺序。
+[候选准入](local/candidate-admission.php)覆盖独立入口的设备资格、等待后首次开放和显式恢复。[首次挂载](local/management-first-mount.php)验证未注册空库解除停用和确认回退时的 PF 缺席证据。[混合规划](local/mixed-admission.php)验证资格采样次数、Dynamic 候选和加载后的资格变化。[管理状态](local/management-status.php)与 [P8C 控制台](p8c/console.sh)覆盖产品元数据不可读的降级结果。[退役保护](local/retire-protection.php)验证回退、设备事件与不可逆退役的顺序。
 
 [运行脚本](run-local.sh)先检查 PHP 语法，逐进程执行 P2 到 P4 的本地用例和短写变体，再执行 local 下按行为命名的测试。support 存放共用断言、样例加载和模拟设备。新增本地用例放在 local，辅助文件放在 support。来宾脚本保留阶段路径，仅按各自的隔离复验说明运行。
 

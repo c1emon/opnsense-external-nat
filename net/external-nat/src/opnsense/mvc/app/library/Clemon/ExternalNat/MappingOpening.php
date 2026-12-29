@@ -143,7 +143,7 @@ final class MappingOpening
         }
         $facts = OperationFacts::opening($run, $pf);
         $sharing = DeviceCapabilities::sharing($run->state);
-        // An independent repair retains its successful version. Only new attempts require fresh qualification.
+        // Independent Static repairs retain their version. Dynamic pairs also require qualification on reload.
         if ($opening !== null && !$sharing->supports($records[$opening]['entry'])) {
             throw new RuntimeException('Unqualified opening');
         }
@@ -156,13 +156,13 @@ final class MappingOpening
                     && ($run->state['records'][$id] ?? null) === array_replace($row, ['withdraw' => true, 'exiting' => true])
                     && ($pf['reports'][$id]['conflict'] ?? null) === 'Clear'
                     && !in_array($entry['targetAddress'], $facts['local'], true)
-                    && DeviceCapabilities::dynamic($run->state, $entry)) {
+                    && $sharing->supports($entry)) {
                     unset($records[$id]);
                     $exiting = true;
                 }
             }
         }
-        if (!StaticAllocation::reloadable($run->state, $records, $facts, $blocked)) {
+        if (!StaticAllocation::reloadable($run->state, $records, $facts, $blocked, $sharing)) {
             throw new RuntimeException('Cannot confirm authorization');
         }
         if ($detached) {

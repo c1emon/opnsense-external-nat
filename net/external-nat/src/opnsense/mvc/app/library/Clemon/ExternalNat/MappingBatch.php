@@ -222,7 +222,7 @@ final class MappingBatch
         if (!$sharing->supports((array)$item)) {
             return $this->result($id, $intent, 'Rejected', 'UnsupportedProfile');
         }
-        $wait = StaticAllocation::eligibility($run->state, (array)$item, $facts);
+        $wait = StaticAllocation::eligibility($run->state, (array)$item, $facts, $sharing);
         if (in_array($wait, ['LinkDown', 'NoAddress'], true)) {
             if ($intent !== 'Restore') {
                 return $this->result($id, $intent, 'Rejected', 'EvidenceIncomplete');

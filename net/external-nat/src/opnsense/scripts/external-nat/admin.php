@@ -1,7 +1,7 @@
 <?php
 
 use Clemon\ExternalNat\StateStore;
-use Clemon\ExternalNat\Snapshot;
+use Clemon\ExternalNat\ManagementStatus;
 use Clemon\ExternalNat\MappingService;
 use Clemon\ExternalNat\ManagementService;
 use Clemon\ExternalNat\PolicyConflict;
@@ -57,14 +57,7 @@ try {
             str_replace(['emergency-', '-orphan'], '', $argv[1]), stream_get_contents(STDIN, 16385)
         );
     } elseif ($argc === 2 && $argv[1] === 'status') {
-        $data = Snapshot::local($store, true);
-        $confirmed = [
-            'rollbackId' => $data['rollbackId'],
-            'inspection' => $data['inspection'],
-            'retries' => $data['retries'],
-            'apiVersion' => 'v1', 'revision' => $data['revision'], 'interface' => $data['interface'],
-            'registerAnchors' => $data['registerAnchors'], 'limits' => Snapshot::limits($data),
-        ] + Snapshot::capabilities($data) + Snapshot::status($data);
+        $confirmed = ManagementStatus::console($store);
     } elseif ($argc === 4 && $argv[1] === 'acknowledge-rollback') {
         $confirmed = (new MappingService($store))->acknowledgeRollback($argv[2], $argv[3]);
     } elseif ($argc === 2 && $argv[1] === 'mappings') {
@@ -99,6 +92,10 @@ try {
         exit(2);
     }
     echo json_encode($confirmed, JSON_THROW_ON_ERROR), PHP_EOL;
+    if (($argv[1] ?? '') === 'status' && $confirmed['compatibility'] === null) {
+        fwrite(STDERR, "Product metadata unavailable. External NAT capabilities are unconfirmed.\n");
+        exit(1);
+    }
     exit(($confirmed['accepted'] ?? !array_key_exists('accepted', $confirmed)) && empty($confirmed['risks']) && empty($confirmed['recalculation']['risks'])
         && empty($confirmed['recalculation']['error']) ? 0 : 3);
 } catch (DomainException $error) {

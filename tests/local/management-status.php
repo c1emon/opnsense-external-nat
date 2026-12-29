@@ -55,6 +55,14 @@ verify(array_keys($ok['runtime']) === ['Match', 'Missing']);
 verify($ok['inspection']['lastSuccess'] !== null && $ok['inspection']['lastSuccess'] === $ok['inspection']['checkedAt']);
 verify(!array_intersect(['token', 'changeToken', 'sharing', 'records', 'rules'], array_keys($ok)));
 verify($ok['inspection']['fresh'] && $ok['health'] === 'Ready' && $ok['inspection']['pfUnavailable'] === false);
+$console = ManagementStatus::console($store);
+verify($console['health'] === 'Ready' && is_string($console['changeToken']) && $console['compatibility'] === 'Full');
+SimulatedBuild::$readable = false;
+$unconfirmed = ManagementStatus::console($store);
+verify($unconfirmed['health'] === 'Unknown' && $unconfirmed['changeToken'] === null
+    && $unconfirmed['inspection'] === $console['inspection'] && $unconfirmed['protection'] === $console['protection']);
+rejects(fn() => Snapshot::local($store));
+SimulatedBuild::$readable = true;
 foreach ([180 => true, 370 => false, -60 => false] as $age => $fresh) {
     $then = gmdate('c', time() - $age);
     $store->locked(fn() => [$store->hint->set(['checkedAt' => $then, 'lastSuccess' => $then,
@@ -88,6 +96,23 @@ applyBatch($store, $service, [], ['m-a']);
 StaticAnchor::$failLoads = 1;
 applyBatch($store, $service, [$op]);
 verify($status()['nextRetry'] === $store->mappings()['records']['@m-a']['retry']['due']);
+
+// CLI and UI agree on missing metadata while preserving the CLI's per-mapping retry details.
+$retry = ManagementStatus::console($store);
+verify($retry['retries'] === [['mappingId' => 'm-a'] + $store->mappings()['records']['@m-a']['retry']]);
+$rollback = str_repeat('b', 32);
+file_put_contents("$dir.lock", json_encode(['rollback' => ['audit' => str_repeat('a', 64), 'rollbackId' => $rollback]]));
+SimulatedBuild::$readable = false;
+$unconfirmed = ManagementStatus::console($store);
+$report = $status();
+verify($unconfirmed['revision'] === $retry['revision'] && $unconfirmed['retries'] === $retry['retries']
+    && !$unconfirmed['protection']['complete'] && $unconfirmed['rollbackId'] === $rollback
+    && $unconfirmed['health'] === 'Degraded' && $unconfirmed['changeToken'] === null);
+foreach (['pluginVersion', 'platformVersion', 'compatibility', 'profiles', 'rollbackId', 'revision'] as $key) {
+    verify($unconfirmed[$key] === $report[$key]);
+}
+SimulatedBuild::$readable = true;
+file_put_contents("$dir.lock", '');
 
 // The same three-minute inspection age allowed above is late for a Dynamic owner.
 applyBatch($store, $service, [], ['m-a']);

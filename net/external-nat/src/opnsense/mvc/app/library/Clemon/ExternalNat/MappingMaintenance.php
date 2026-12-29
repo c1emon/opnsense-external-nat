@@ -203,8 +203,15 @@ final class MappingMaintenance
         if (OperationFacts::binding($run, $facts['device']) !== $facts['device'] || !$local) {
             throw new \DomainException('Incomplete device evidence');
         }
-        $pf = !$run->state['registerAnchors'] && !$run->state['records'] && RuntimeReader::nameAvailable()
-            ? ['reports' => [], 'complete' => true, 'nat' => []] : OperationFacts::samplePf($run);
+        if (!$run->state['registerAnchors']) {
+            // Scoped reads cannot prove the absence of an unregistered mount.
+            if ($run->state['records'] || !RuntimeReader::mountAbsent()) {
+                throw new \DomainException('Incomplete rules');
+            }
+            $pf = ['reports' => [], 'complete' => true, 'nat' => []];
+        } else {
+            $pf = OperationFacts::samplePf($run);
+        }
         try {
             IncidentRecorder::captureIncident($run, $pf, detectResidual: false);
         } catch (Throwable $error) {
@@ -217,7 +224,8 @@ final class MappingMaintenance
         if ($revision !== $run->state['revision'] || $run->risks()) {
             throw new \DomainException('Stale or unresolved rollback');
         }
-        $blocked = DeviceCapabilities::sharing($run->state)->blocked($run->state['records']);
+        $sharing = DeviceCapabilities::sharing($run->state);
+        $blocked = $sharing->blocked($run->state['records']);
         $facts += ['local' => $local, 'nat' => $pf['nat']];
         foreach ($pf['reports'] as $key => $report) {
             $row = $run->state['records'][$key];
@@ -225,7 +233,7 @@ final class MappingMaintenance
                 && (isset($blocked[$key]) || !isset($pf['live'][$key]) || $row['phase'] !== 'Active' || $row['result'] !== 'Succeeded'
                     || $row['device'] !== $facts['device'] || $report['conflict'] !== 'Clear'
                     || !OperationFacts::entryAvailable($facts, $row['entry'])
-                    || (isset($row['parent']) && !DynamicFollow::reloadable($run->state, $row, $facts))
+                    || (isset($row['parent']) && !DynamicFollow::reloadable($run->state, $row, $facts, $sharing))
                     || in_array($row['entry']['targetAddress'], $local, true)
                     || StaticPolicy::denial((object)$row['entry'], $run->state)))) {
                 throw new \DomainException('Unresolved runtime');

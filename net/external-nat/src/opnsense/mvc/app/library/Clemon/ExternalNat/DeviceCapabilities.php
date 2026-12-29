@@ -32,6 +32,16 @@ final class DeviceCapabilities
         return $data;
     }
 
+    /** Local status can still report protection and maintenance when product files are unavailable. */
+    public static function managementBuild(): array
+    {
+        try {
+            return self::build();
+        } catch (\RuntimeException) {
+            return [];
+        }
+    }
+
     private static function validBuild(array $build): bool
     {
         return ($build['verifiedBuild'] ?? false) === true
@@ -60,17 +70,6 @@ final class DeviceCapabilities
         return !$registered || !self::full($build) ? [] : StaticProfile::profiles(
             $enabled, VerifiedBuild::COMBINATIONS, $sharing, VerifiedBuild::PROFILES
         );
-    }
-
-    public static function dynamic(array $state, array $entry): bool
-    {
-        try {
-            return !empty($state['registerAnchors'])
-                && in_array(StaticSharing::key($entry), VerifiedBuild::COMBINATIONS, true)
-                && self::full(self::build());
-        } catch (\Throwable) {
-            return false;
-        }
     }
 
     /** Capture once per decision. A snapshot that already read the build must reuse it. */

@@ -11,8 +11,8 @@ final class Snapshot
         [$state, $pending, $hint, $disabling] = $store->locked(static fn($lock) => [
             $store->operationState(), StateStore::markers($lock), $store->hint->get(), $store->disabling(),
         ]);
-        $build = DeviceCapabilities::build();
-        $sharingKnown = !DeviceCapabilities::sharing($state, $build)->blocked($state['records']);
+        $build = $console ? DeviceCapabilities::managementBuild() : DeviceCapabilities::build();
+        $sharingKnown = $build && !DeviceCapabilities::sharing($state, $build)->blocked($state['records']);
         $data = self::summary($state, $pending, $disabling, $build) + [
             'runtimeKnown' => $sharingKnown && isset($hint['pf'], $hint['binding'], $hint['local'], $hint['device'], $hint['runtime']),
             'changeToken' => $sharingKnown && !$pending && !$disabling && empty($state['policyUnreadable'])

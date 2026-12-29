@@ -41,7 +41,7 @@ final class StaticAllocation
         return $slots > 0 && $candidate;
     }
 
-    public static function eligibility(array $state, array $entry, ?array $facts): ?string
+    public static function eligibility(array $state, array $entry, ?array $facts, ?StaticSharing $sharing = null): ?string
     {
         if (!empty($state['policyUnreadable'])) {
             return 'EvidenceIncomplete';
@@ -56,7 +56,7 @@ final class StaticAllocation
             return 'LocalDenied';
         }
         if ($entry['addressType'] === 'Dynamic' && $entry['externalAddress'] === '') {
-            return DeviceCapabilities::dynamic($state, $entry) ? null : 'UnsupportedProfile';
+            return $sharing?->supports($entry) ? null : 'UnsupportedProfile';
         }
         $available = OperationFacts::entryAvailable($facts, $entry);
         if ($available === null) {
@@ -73,7 +73,7 @@ final class StaticAllocation
     }
 
     /** Replacing an anchor must preserve the authorization and binding of every pair. */
-    public static function reloadable(array $state, array $records, array $facts, array $blocked): bool
+    public static function reloadable(array $state, array $records, array $facts, array $blocked, StaticSharing $sharing): bool
     {
         if (array_intersect_key($records, $blocked)) {
             return false;
@@ -81,7 +81,7 @@ final class StaticAllocation
         foreach ($records as $key => $row) {
             if (($state['records'][$key] ?? null) !== $row || $row['device'] !== $facts['device']
                 || $row['phase'] !== 'Active' || $row['withdraw'] || !in_array($row['result'], ['Pending', 'Succeeded'], true)
-                || (isset($row['parent']) ? !DynamicFollow::reloadable($state, $row, $facts)
+                || (isset($row['parent']) ? !DynamicFollow::reloadable($state, $row, $facts, $sharing)
                     : self::eligibility($state, $row['entry'], $facts) !== null)) {
                 return false;
             }
@@ -90,7 +90,7 @@ final class StaticAllocation
     }
 
     /** Only the pairs actually present must survive expansion. Never use this gate for shrinkage. */
-    public static function canExpand(array $state, ?array $pf, ?array $facts, array $blocked): bool
+    public static function canExpand(array $state, ?array $pf, ?array $facts, array $blocked, StaticSharing $sharing): bool
     {
         if (!$facts || empty($pf['complete']) || empty($state['registerAnchors'])) {
             return false;
@@ -101,7 +101,7 @@ final class StaticAllocation
                 return false;
             }
         }
-        return self::reloadable($state, $pf['live'], $facts, $blocked);
+        return self::reloadable($state, $pf['live'], $facts, $blocked, $sharing);
     }
 
     /** Reserve neither persisted quota nor PF here. Never break conflicts by request order. */
@@ -112,7 +112,7 @@ final class StaticAllocation
     {
         $uncertain = $denied = $eligible = $wait = [];
         foreach ($new as $id => $entry) {
-            $reason = self::eligibility($state, $entry, $facts);
+            $reason = self::eligibility($state, $entry, $facts, $sharing);
             if ($reason === 'EvidenceIncomplete') {
                 $uncertain[$id] = $reason;
             } elseif ($reason !== null) {
@@ -193,13 +193,13 @@ final class StaticAllocation
                 $denied[$id] = $reason;
             }
         }
-        $dynamic = DynamicFollow::candidates($projected, $facts, $blocked, $now, $early);
+        $dynamic = DynamicFollow::candidates($projected, $facts, $blocked, $sharing, $now, $early);
         $allocation = EndpointAllocation::plan($projected['records'], $sharing, $eligible,
             $dynamic['entries'], $state['maxEndpoints'] - $usage['endpoints']);
         $open = $allocation['open'];
         $wait += $allocation['wait'];
         // A declaration waiting for capacity needs no PF change. Only gate actual attempts.
-        if ($open && !self::canExpand($state, $pf, $facts, $blocked)) {
+        if ($open && !self::canExpand($state, $pf, $facts, $blocked, $sharing)) {
             foreach ($open as $id => $_) {
                 if (isset($new[$id]) || isset($restore[$id])) {
                     $denied[$id] = 'EvidenceIncomplete';

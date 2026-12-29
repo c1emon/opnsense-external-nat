@@ -160,7 +160,7 @@ final class DynamicFollow
         }
     }
 
-    public static function reloadable(array $state, array $row, array $facts): bool
+    public static function reloadable(array $state, array $row, array $facts, StaticSharing $sharing): bool
     {
         $owner = $state['records'][$row['parent']];
         $entry = $row['entry'];
@@ -168,12 +168,14 @@ final class DynamicFollow
         $selected = self::select($state, $owner, $facts, $facts['local']);
         return ($selected[$ip] ?? null) === 'Available'
             && $row['binding'] === self::binding($facts)
-            && DeviceCapabilities::dynamic($state, $entry)
+            && $sharing->supports($entry)
             && DnatConflict::inspect($facts['nat'], $facts['device'], $ip, $entry['externalPort'], $entry['protocol']) === 'Clear';
     }
 
     /** Return eligible concrete entries and the evidence for owners that cannot compete. */
-    public static function candidates(array $state, ?array $facts, array $blocked, int $now, array $early = []): array
+    public static function candidates(
+        array $state, ?array $facts, array $blocked, StaticSharing $sharing, int $now, array $early = []
+    ): array
     {
         $entries = $waiting = $reasons = $unknown = [];
         $records = $state['records'];
@@ -183,7 +185,7 @@ final class DynamicFollow
             }
             $entry = $row['entry'];
             $selected = self::select($state, $row, $facts, $facts['local'] ?? []);
-            if ($selected === null || isset($blocked[$id]) || !DeviceCapabilities::dynamic($state, $entry)) {
+            if ($selected === null || isset($blocked[$id]) || !$sharing->supports($entry)) {
                 $reasons[$id] = 'EvidenceIncomplete';
                 if ($selected === null) {
                     $unknown[$id] = true;

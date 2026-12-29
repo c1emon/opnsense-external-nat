@@ -14,6 +14,17 @@ mkdir /tmp/private
 cd /tmp/private
 reject backup "$PWD/absent"
 cli initialize-new >/dev/null
+# No product files are installed here. Keep local protection visible and fail capability confirmation.
+code=0
+cli status >status 2>error || code=$?
+test "$code" = 1
+grep -q 'Product metadata unavailable' error
+php -r '
+    $data = json_decode(file_get_contents("status"), true, 16, JSON_THROW_ON_ERROR);
+    exit($data["revision"] === "0" && $data["protection"]["complete"] && !$data["protection"]["emergencyDisabled"]
+        && $data["compatibility"] === null && !$data["profiles"] && $data["changeToken"] === null
+        && $data["retries"] === [] && $data["health"] === "Unknown" ? 0 : 1);
+'
 sha256sum "$db" >live.sha
 cli backup "$PWD/saved" >meta
 cli verify-backup "$PWD/saved" >checked

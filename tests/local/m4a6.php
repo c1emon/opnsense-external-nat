@@ -19,29 +19,32 @@ $products = [
     'external-nat' => ['product_version' => VerifiedBuild::FULL_VERSION, 'product_id' => 'os-external-nat', 'product_arch' => 'amd64'],
 ];
 $dynamic = ['family' => 'IPv4', 'mode' => 'DNAT', 'protocol' => 'TCP', 'addressType' => 'Dynamic'];
-$enabled = ['registerAnchors' => true];
-verify(DeviceCapabilities::dynamic($enabled, $dynamic));
+$enabled = ['rules' => [['addressTypes' => ['Dynamic']] + rule()], 'sharing' => []];
+$supports = fn(bool $registered = true) => DeviceCapabilities::sharing(
+    ['registerAnchors' => $registered] + $enabled
+)->supports($dynamic);
+verify($supports());
 $products['core']['product_version'] = '26.7.1';
 $build = DeviceCapabilities::build();
 verify(array_keys($build) === ['verifiedBuild', 'platformVersion', 'pluginVersion']);
-verify(DeviceCapabilities::platformCoverage($build) === 'unlisted' && DeviceCapabilities::dynamic($enabled, $dynamic));
-verify(!DeviceCapabilities::dynamic(['registerAnchors' => false], $dynamic));
+verify(DeviceCapabilities::platformCoverage($build) === 'unlisted' && $supports());
+verify(!$supports(false));
 verify(!DeviceCapabilities::profiles($build, false, VerifiedBuild::COMBINATIONS, []));
 foreach (['core' => 'product_id', 'external-nat' => 'product_arch'] as $name => $field) {
     $original = $products[$name];
     $products[$name][$field] = 'other';
     verify(DeviceCapabilities::platformCoverage(DeviceCapabilities::build()) === 'incompatible');
-    verify(!DeviceCapabilities::dynamic($enabled, $dynamic));
+    verify(!$supports());
     unset($products[$name][$field]);
     rejects(fn() => DeviceCapabilities::build());
-    verify(!DeviceCapabilities::dynamic($enabled, $dynamic));
+    verify(!$supports());
     $products[$name] = $original;
 }
 foreach ([null, [], 27, '', ' ', "26.7\n"] as $bad) {
     $products['core']['product_version'] = $bad;
     rejects(fn() => DeviceCapabilities::build());
     verify(!DeviceCapabilities::full(['platformVersion' => $bad] + $build));
-    verify(!DeviceCapabilities::dynamic($enabled, $dynamic));
+    verify(!$supports());
 }
 // Exercise admission, address changes, restart and revocation on an unlisted platform.
 $products['core']['product_version'] = '26.7.1';
