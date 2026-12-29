@@ -27,7 +27,7 @@ test('priority, unassociated events, safe text, restricted links and narrow scre
             deviceCombinations:[], combinations:[], maxMappings:0, maxEndpoints:2};
     });
     await page.setViewportSize({width:320,height:800});
-    await page.getByText('Policy unreadable').waitFor();
+    await page.getByText('Policy unreadable', {exact:true}).waitFor();
     const text = await page.locator('.list-group').innerText();
     let previous = -1;
     for (const label of ['Policy unreadable','Save failed','Rollback protection','PortViolation','a'.repeat(32),
@@ -56,6 +56,8 @@ test('saved observations, API access, inspections and page refresh are independe
         return {...sample, fresh:false, usage:null, mounted:null, runtime:null, lastAccess:1770000000};
     });
     await page.getByText('Mounted',{exact:true}).waitFor();
+    const header = page.locator('#en-gateway-summary.text-muted');
+    assert.match(await header.innerText(), /External NAT 0\.9 · OPNsense 26\.1 · Full · Degraded · Read /);
     assert.equal(await read(page,'Mappings used / limit'),'1 / 10');
     assert.equal(await read(page,'Health'),'Degraded');
     assert.equal(await read(page,'Device combinations'),'IPv6/DNAT/TCP/Dynamic');
@@ -75,11 +77,13 @@ test('saved observations, API access, inspections and page refresh are independe
     assert.equal(calls,1);
     await page.click('#en-refresh');
     await page.getByText(/Refresh failed: Busy.*Historical data/).waitFor();
+    assert.match(await header.innerText(), /summary unavailable/);
     assert.equal(await read(page,'Last successful inspection'),last);
     assert.equal(await read(page,'Matching endpoints'),'2');
     await page.check('#en-auto');
     await page.getByText('Freshness',{exact:true}).locator('+ dd').filter({hasText:'Historical'}).waitFor();
     assert.equal(await page.locator('#en-error').innerText(),'');
+    assert.match(await header.innerText(), /External NAT 0\.9/);
     assert.equal(await read(page,'Observed attachment'),'Unknown');
     assert.equal(await read(page,'Matching endpoints'),'Unknown');
     assert.equal(await read(page,'Endpoints used / limit'),'Unknown / 24');
@@ -113,6 +117,21 @@ test('a fresh manual PF observation cannot certify background inspection freshne
     assert.equal(await read(page,'PF unavailable'),'Unknown');
 });
 
+test('refresh cannot replace the protection warning during emergency disable', async t => {
+    let calls = 0;
+    const page = await open(t, 'status', () => ({...sample, emergencyDisabled: ++calls > 1}));
+    await page.waitForSelector('#en-status-data dl');
+    await page.evaluate(() => document.dispatchEvent(new Event('enat-stopping')));
+    await page.click('#en-refresh');
+    await page.waitForFunction(() => !window.jQuery.active);
+    assert.equal(calls, 1);
+    assert.match(await page.innerText('#en-gateway-summary'), /Protection may have changed/);
+    await page.evaluate(() => document.dispatchEvent(new Event('enat-disabled')));
+    await page.waitForSelector('#en-status-data dl');
+    assert.equal(calls, 2);
+    assert.match(await page.innerText('#en-gateway-summary'), /Degraded · Disabled · Read/);
+});
+
 test('an earlier status response cannot overwrite an emergency stop', async t => {
     let ready;
     const first = new Promise(resolve => { ready = resolve; });
@@ -123,6 +142,8 @@ test('an earlier status response cannot overwrite an emergency stop', async t =>
     release(sample);
     const finish = await second;
     assert.equal(await page.innerText('#en-status-data'), '');
+    assert.match(await page.innerText('#en-gateway-summary'), /Protection may have changed/);
     finish({...sample, emergencyDisabled:true});
     await page.waitForSelector('#en-status-data dl');
+    assert.match(await page.innerText('#en-gateway-summary'), /Degraded · Disabled · Read/);
 });

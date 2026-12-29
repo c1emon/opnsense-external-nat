@@ -75,7 +75,8 @@ window.ENat = (() => {
 // A dated summary for secondary pages. Let their initial read finish first.
 $(function () {
     const summary = $('#en-gateway-summary');
-    if (!summary.length || $('#en-setup').length) return;
+    // Status and Maintenance render the header from their own status request.
+    if (!summary.length || $('#en-setup, #en-status-data').length) return;
     let generation = 0;
     $(document).on('enat-stopping enat-disabled enat-verifying', () => {
         generation++;

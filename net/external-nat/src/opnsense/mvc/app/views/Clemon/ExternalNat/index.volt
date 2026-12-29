@@ -5,9 +5,7 @@
         {% endif %}
         <h2>{{ lang._('External NAT') }}</h2>
     </div>
-    {% if section != 'status' %}
-        <p id="en-gateway-summary" class="text-muted" role="status"></p>
-    {% endif %}
+    <p id="en-gateway-summary" class="text-muted" role="status"></p>
     <div id="en-stop-result" role="alert" style="overflow-wrap:anywhere"></div>
     <ul class="nav nav-tabs">
         <li {% if section == 'status' %}class="active"{% endif %}><a href="/ui/external_nat">{{ lang._('Status') }}</a></li>

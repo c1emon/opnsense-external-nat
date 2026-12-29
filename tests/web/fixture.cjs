@@ -43,7 +43,7 @@ async function open(t, name, dispatch, options = {}) {
     await page.addScriptTag({path:require.resolve('bootstrap/dist/js/bootstrap.js')});
     const emergency = options.emergency ? fragment('index').split('\n')
         .filter(line => /id="en-stop(-result)?"/.test(line)).join('\n').replace(/\{\{ lang\._\('([^']+)'\) \}\}/g, '$1') : '';
-    const summary = options.summary ? fragment('index').split('\n').find(line => line.includes('id="en-gateway-summary"')) : '';
+    const summary = (name === 'status' || options.summary) ? fragment('index').split('\n').find(line => line.includes('id="en-gateway-summary"')) : '';
     const html = emergency + summary + (options.fragments || [name]).map(fragment).join('\n');
     await page.locator('main').evaluate((main, {html, save, settings, maintain}) => {
         main.id = 'enat';
