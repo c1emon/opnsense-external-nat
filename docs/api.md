@@ -94,7 +94,7 @@ P3 仍报告 protection.complete=false。已证实的严重违规按共同契约
 
 ## P4 管理员维护
 
-以下路径仅供设备管理员，均为原生 HTTPS POST，前缀 `/api/external_nat/maintenance/`，不进入 Gateway API v1。只设一个独立 Maintenance 权限，逐条列出固定路径。维护动作和受管写入分别检查实际路径授权及原生只读限制，后端仅接受对应固定动作的参数。Read、Write 和 Settings 均不包含它。本地管理员通过 admin.php 对应子命令使用相同输入字段和执行逻辑。参数放 JSON 请求体或 CLI 标准输入，不传命令片段。P7 页面复用这些动作。
+以下路径仅供设备管理员，均为原生 HTTPS POST，前缀 `/api/external_nat/maintenance/`，不进入 Gateway API v1。P4 只设一个独立 Maintenance 权限，逐条列出固定路径。维护动作和受管写入分别检查实际路径授权及原生只读限制，后端仅接受对应固定动作的参数。Read、Write 和 Settings 均不包含它。本地管理员通过 admin.php 对应子命令使用相同输入字段和执行逻辑。参数放 JSON 请求体或 CLI 标准输入，不传命令片段。[P7 管理设计](p7-1.md)复用这些动作，计划将 disable 单列为 Emergency Disable，其余三项归 Management Maintenance。两组权限互不隐含，均不授予 Controller。
 
 | 路径末段 | admin.php 子命令 | 必填 JSON 与含义 |
 | --- | --- | --- |

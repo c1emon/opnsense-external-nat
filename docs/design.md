@@ -1,5 +1,15 @@
 # External NAT 插件技术设计
 
+## P7.1 原生管理界面
+
+当前包的[原生 ACL](../net/external-nat/src/opnsense/mvc/app/models/Clemon/ExternalNat/ACL/ACL.xml)分 Read、Write、Settings 和 Maintenance 四组，页面仅展示 Settings 摘要。以下为 [P7.1 设计](p7-1.md)确定的目标，实施与验收见 [P7 计划](p7-plan.md)。
+
+原生路径 ACL 按动作分六组。Gateway Read、Gateway Write 仅覆盖 v1 读写，Controller 只获这两组。Management View 供管理查看，Management Settings 供配置预检与提交。Emergency Disable 只允许紧急停用。Management Maintenance 负责初始化、挂载、解除停用、重试撤销、逐项孤儿强制清理和永久退役。解除[配置自动回退](#配置自动回退)保护仍限专用本地命令。
+
+- **Status 与 Mappings** 分别为默认页和只读映射列表。前台默认每 15 秒、30 秒读取轻量快照，后台暂停，支持开关和手动刷新。展示最近可信核实时间及时效，页面刷新不更新核实时间、不全读 PF、不触发业务操作。实时 PF 核实由管理员手动发起，已证实违规沿用[保护流程](#只读快照)。
+- **Settings** 在浏览器保留整份草稿。后端预检后由管理员确认，提交时锁内重查 revision 和全部约束，过期拒绝，成功即生效。稳定等待和巡检间隔默认分别为 60 秒和 1 分钟，Web 与 CLI 共用校验和 SQLite 存储。
+- **Maintenance** 复用本地执行逻辑。Web 仅在管理员明确确认全新部署后显式初始化，异常丢库沿用[存储故障处理](#数据放在哪里)。[首次挂载](#固定挂载)时由管理员在 Web 单独确认系统全局加载，加载后再核实调用点和专用清单。普通设置提交不触发全局加载。
+
 ## P6 逐址存储和跟随
 
 [M4A.5b](m4a5.md#5b-逐址存储) 将逻辑声明与实际尝试分开保存。当前开发分支只接受 SQLite v10。下文早期实验版本的数据库结构只用于说明当时的设计。[发现与稳定](m4a5.md#发现与稳定)和[自主执行](m4a5.md#5d-自主执行)已通过本地模拟，候选包不公布 Dynamic 资格。
@@ -69,7 +79,7 @@ M1 只打通这条静态 IPv4 TCP DNAT 的创建、查询、运行核实和删�
 | `contrib/ifprobe.c`、`contrib/Makefile` | 由原生构建流程编译，安装为 `/usr/local/libexec/external-nat-ifprobe`，只读取指定设备的内核事实 |
 | `src/opnsense/mvc/app/controllers/Clemon/ExternalNat/` | v1 API、管理员动作、页面入口。限制 HTTP 方法并校验输入结构 |
 | `src/opnsense/mvc/app/models/Clemon/ExternalNat/` | 原生 ACL 和菜单，不挂载持久化 XML 模型 |
-| `src/opnsense/mvc/app/views/Clemon/ExternalNat/` | Settings、只读 Mappings 和 Status |
+| `src/opnsense/mvc/app/views/Clemon/ExternalNat/` | Status、只读 Mappings、Settings 和 Maintenance |
 | `src/opnsense/mvc/app/library/Clemon/ExternalNat/` | 共用的入口规范化、决策、配置访问、PF 生成和核对逻辑 |
 | `src/opnsense/service/conf/actions.d/actions_external-nat.conf`、`src/opnsense/scripts/external-nat/` | 固定动作和短时执行程序，职责按读取、受管写入、本地管理、巡检分开 |
 | `src/etc/inc/plugins.inc.d/external_nat.inc`、`src/etc/rc.syshook.d/start/` | 注册调用点、网络与巡检入口，启动后请求复核 |

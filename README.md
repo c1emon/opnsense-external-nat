@@ -37,6 +37,7 @@ M1.4 的 0.3.4 实验包按 v1-d1 初版 `42d4ef6` 实现静态 IPv4 TCP DNAT �
 
 ## 首版文档
 
+- [P7 管理界面设计](docs/p7-1.md)和[分阶段验收计划](docs/p7-plan.md)说明拟交付的界面与权限。当前候选包仍只有基础只读页面。
 - [正式需求](docs/requirements.md)规定授权、入口生命周期、本地保护及 M1 验收边界。
 - [OPNsense 接入](docs/api.md)规定原生 HTTPS 路径、权限和诊断边界。
 - [统一 Gateway API v1-d2](../external-nat-controller/docs/gateway-api.md) 和[共用样例](../external-nat-controller/contracts/gateway/v1/examples/README.md)由同级 Controller 仓库维护。插件内[原 JSON](contracts/v1/examples/README.md)仅用于旧实验复验。
