@@ -20,8 +20,11 @@
         {% endif %}
     </ul>
     <script src="{{ cache_safe('/ui/js/external_nat/common.js') }}"></script>
+    <script src="{{ cache_safe('/ui/js/external_nat/presentation.js') }}"></script>
+    <script src="{{ cache_safe('/ui/js/external_nat/protection.js') }}"></script>
     {% if section == 'settings' %}
         {{ partial('Clemon/ExternalNat/settings') }}
+        <script src="{{ cache_safe('/ui/js/external_nat/settings-editor.js') }}"></script>
         <script src="{{ cache_safe('/ui/js/external_nat/settings.js') }}"></script>
     {% elseif section == 'mappings' %}
         {{ partial('Clemon/ExternalNat/mappings') }}

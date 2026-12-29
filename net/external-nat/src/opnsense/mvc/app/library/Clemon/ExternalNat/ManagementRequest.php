@@ -24,7 +24,7 @@ final class ManagementRequest
                 if ((array)MappingRequest::decode($raw)) {
                     throw new \InvalidArgumentException();
                 }
-                return ManagementEvidence::verify($store);
+                return ManagementVerification::verify($store);
             }
             $operation = $action === 'verifyanchors' ? 'verifyAnchors' : $action;
             return (new ManagementService($store))->execute($operation, $raw);

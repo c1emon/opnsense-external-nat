@@ -42,7 +42,7 @@ $(function () {
                 }
             }
             if (ticket !== generation) return;
-            if (!/^(0|[1-9]\d*)$/.test(info.revision) || typeof info.revision !== 'string'
+            if (!ENat.validRevision(info.revision)
                 || typeof info.registerAnchors !== 'boolean') throw Error('Incomplete verification');
             revision = info.revision;
             $('#en-new').prop('hidden', true);

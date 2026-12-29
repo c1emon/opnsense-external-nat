@@ -475,14 +475,14 @@ final class StateStore
         return $this->firewallLocked(function ($lock) use ($revision, $available) {
             $state = $this->mappings();
             if ($state['revision'] !== $revision) {
-                throw new RuntimeException('Stale revision');
+                throw new PolicyConflict('StaleRevision', 'Stale revision');
             }
             if (!$state['registerAnchors']) {
                 if ($available && !$available()) {
-                    throw new \DomainException('External NAT anchor already present. Check ownership.');
+                    throw new PolicyConflict('AnchorOccupied', 'External NAT anchor already present. Check ownership.');
                 }
                 if (self::markers($lock)) {
-                    throw new RuntimeException('Unresolved protection');
+                    throw new PolicyConflict('GatewayProtected', 'Unresolved protection');
                 }
                 $signal = RestoreAudit::latest();
                 if ($signal && $signal !== $state['audit']) {
@@ -499,7 +499,7 @@ final class StateStore
                     }
                 }
                 if ($state['rollbackId'] || $state['incidents'] || $state['retiring'] || $state['emergencyDisabled'] || $this->disabling()) {
-                    throw new RuntimeException('Gateway protected');
+                    throw new PolicyConflict('GatewayProtected', 'Gateway protected');
                 }
                 $state['registerAnchors'] = true;
                 $this->saveMappings($state);

@@ -4,6 +4,7 @@ use Clemon\ExternalNat\StateStore;
 use Clemon\ExternalNat\Snapshot;
 use Clemon\ExternalNat\MappingService;
 use Clemon\ExternalNat\ManagementService;
+use Clemon\ExternalNat\PolicyConflict;
 use Clemon\ExternalNat\StaticPolicy;
 use Clemon\ExternalNat\RuntimeReader;
 use Clemon\ExternalNat\PfObservation;
@@ -68,6 +69,11 @@ try {
         && empty($confirmed['recalculation']['error']) ? 0 : 3);
 } catch (DomainException $error) {
     fwrite(STDERR, "Configuration rejected: " . $error->getMessage() . "\n");
+    // Keep the console exit status for stale or protected anchor registration.
+    if (($argv[1] ?? '') === 'enable-anchors' && $error instanceof PolicyConflict
+        && in_array($error->reason, ['StaleRevision', 'GatewayProtected'], true)) {
+        exit(1);
+    }
     exit(2);
 } catch (Throwable $error) {
     fwrite(STDERR, "Cannot confirm External NAT settings. Check storage, export and retry-withdrawals. Isolate if protection is uncertain.\n");

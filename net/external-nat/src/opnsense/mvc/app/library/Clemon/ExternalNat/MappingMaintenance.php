@@ -202,10 +202,10 @@ final class MappingMaintenance
             MappingRecovery::handoff($run);
         }
         if ($config['revision'] !== $run->state['revision']) {
-            throw new \DomainException('Stale revision');
+            throw new PolicyConflict('StaleRevision', 'Stale revision');
         }
         if ($run->state['records'] && $config['interface'] !== $run->state['interface']) {
-            throw new \DomainException('Clear declarations before changing interface');
+            throw new PolicyConflict('InterfaceInUse', 'Clear declarations before changing interface');
         }
         $raised = StaticSharing::checkChange($run->state, $config['sharing'])
             || $config['maxEndpoints'] > $run->state['maxEndpoints']
@@ -214,7 +214,7 @@ final class MappingMaintenance
             || $config['inspectionMinutes'] !== $run->state['inspectionMinutes'];
         if ($run->state['rollbackId'] && ($timingChanged || $raised || $config['interface'] !== $run->state['interface']
             || array_filter($config['rules'], fn($rule) => $rule['enabled'] && !in_array($rule, $run->state['rules'], true)))) {
-            throw new \DomainException('Rollback protection permits only confirmed reductions');
+            throw new PolicyConflict('RollbackProtected', 'Rollback protection permits only confirmed reductions');
         }
         $run->state = array_replace($run->state, $config);
         $affected = $stopped = $withdrawals = [];

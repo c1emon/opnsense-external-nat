@@ -69,81 +69,30 @@ window.ENat = (() => {
             state.compatibility || 'Unknown',
             state.health || 'Health unknown', ...constraints, 'Read ' + new Date().toLocaleTimeString()].join(' · '));
     }
-    // Emergency stop stays independent even when a maintenance request is waiting.
-    function syncControls() {
-        const stopping = $('#en-stop').prop('disabled') === true;
-        $('#en-setup').prop('inert', stopping || $('#en-maint fieldset').prop('disabled') === true);
-        $('#en-maint').prop('inert', stopping || $('#en-setup #en-check').prop('disabled') === true);
-    }
-    function archiveReceipt(result) {
-        if (!result.children().length || result.children('details').length) return;
-        const receipt = result.children().detach();
-        result.append($('<details>', {class: 'alert alert-warning'}).append(
-            $('<summary>').text('Historical receipt only. Protection may have changed. Refresh status.'), receipt));
-    }
-
-    return {api, notice, poll, header, syncControls, archiveReceipt};
+    return {api, notice, poll, header};
 })();
-
-$(function () {
-    $('#en-stop').on('click', async function () {
-        if (!confirm('Disable the entire gateway and withdraw all managed entries? Re-enabling will not restore stopped mappings.')) return;
-        this.disabled = true;
-        ENat.syncControls();
-        document.dispatchEvent(new Event('enat-stopping'));
-        const target = '#en-stop-result';
-        ENat.notice(target, 'warning', 'Emergency disable requested. Persistence and withdrawal are not yet confirmed.');
-        try {
-            const data = await ENat.api('maintenance/disable', {});
-            const persisted = data.accepted === true && data.protection?.emergencyDisabled === true;
-            const clear = persisted && data.protection.complete === true && Array.isArray(data.risks) && !data.risks.length;
-            ENat.notice(target, clear ? 'success' : 'warning', (persisted ? 'Disable persisted. ' : 'Disable unconfirmed. ')
-                + 'Stop marker published: ' + (data.markerPublished === true ? 'Yes' : data.markerPublished === false ? 'No' : 'Unknown')
-                + '. Withdrawal: ' + (clear ? 'No pending risks reported.' : 'Check remaining risks and isolate the gateway if needed.')
-                + (data.revision ? ' Revision ' + data.revision + '.' : ''));
-            for (const risk of data.risks || []) {
-                $(target).append($('<p>').text([risk.scope, risk.reason, ...(risk.mappingIds || [])].join(' · ')));
-            }
-        } catch (error) {
-            ENat.notice(target, 'danger', error.message + '. Disable outcome unknown. Check locally and isolate if necessary.');
-            try {
-                const state = await ENat.api('management/status');
-                const flag = value => value === true ? 'Yes' : value === false ? 'No' : 'Unknown';
-                $(target).append($('<p>').text('Read back · Disable pending: ' + flag(state.disabling)
-                    + ' · Disabled: ' + flag(state.emergencyDisabled) + ' · Withdrawal unconfirmed.'));
-            } catch {
-                $(target).append($('<p>').text('Status unavailable. Check the appliance console.'));
-            }
-        } finally {
-            this.disabled = false;
-            ENat.syncControls();
-            $('#en-gateway-summary').text('Protection may have changed. Refresh status.');
-            document.dispatchEvent(new Event('enat-disabled'));
-        }
-    });
-});
 
 // A dated summary for secondary pages. Let their initial read finish first.
 $(function () {
     const summary = $('#en-gateway-summary');
     if (!summary.length || $('#en-setup').length) return;
-    // This initial snapshot cannot describe protection after a disable request.
-    let stale = false;
-    $(document).on('enat-stopping enat-disabled', () => {
-        stale = true;
+    let generation = 0;
+    $(document).on('enat-stopping enat-disabled enat-verifying', () => {
+        generation++;
         summary.text('Protection may have changed. Refresh status.');
     });
-    async function readHeader() {
-        if (stale) return;
+    ENat.refreshHeader = () => readHeader(generation);
+    async function readHeader(ticket) {
+        if (ticket !== generation) return;
         try {
             const state = await ENat.api('management/status');
-            if (!stale) ENat.header(state);
+            if (ticket === generation) ENat.header(state);
         } catch {
-            if (!stale) summary.text('Gateway summary unavailable. Check Status before making changes.');
+            if (ticket === generation) summary.text('Gateway summary unavailable. Check Status before making changes.');
         }
     }
     setTimeout(() => {
-        if ($.active) $(document).one('ajaxStop', readHeader);
-        else readHeader();
+        if ($.active) $(document).one('ajaxStop', () => readHeader(0));
+        else readHeader(0);
     }, 0);
 });

@@ -135,6 +135,8 @@ $(function () {
     async function verify() {
         const version = protectionVersion;
         const start = performance.now();
+        document.dispatchEvent(new Event('enat-verifying'));
+        ENat.notice('#en-list-error', 'warning', 'Verification in progress. Displayed data is historical until refreshed.');
         try {
             const data = await ENat.api('management/verify', {});
             const complete = data.fresh === true && data.complete === true && !!data.checkedAt;
@@ -146,11 +148,15 @@ $(function () {
         } finally {
             $('#en-verified .alert').append(document.createTextNode(' · ' + ((performance.now() - start) / 1000).toFixed(1) + ' s'));
             if (version !== protectionVersion) ENat.archiveReceipt(verification);
+            // Status and mappings both take the same non-blocking gateway lock.
+            else await ENat.refreshHeader?.();
             $('#en-verify').prop('disabled', $('#en-stop').prop('disabled') === true);
         }
     }
 
+    let pending = false;
     const refresh = ENat.poll(30, async () => {
+        pending = true;
         const ticket = generation;
         const stale = () => ticket !== generation || document.hidden;
         if (verifyRequested) {
@@ -175,11 +181,15 @@ $(function () {
             if (!stale()) ENat.notice('#en-list-error', 'danger', 'Refresh failed. Any displayed data is historical. '
                 + (error.status === 409 ? 'Revision changed. Reload this page.' : error.message));
         } finally {
-            if (ticket === generation) pagination();
+            if (ticket === generation) {
+                pending = false;
+                pagination();
+            }
         }
     }, $('#en-auto')[0]);
 
     function reload() {
+        pending = true;
         generation++;
         refresh();
     }
@@ -209,13 +219,20 @@ $(function () {
         generation++;
         verifyRequested = false;
         ENat.archiveReceipt(verification);
+        ENat.notice('#en-list-error', 'warning', 'Emergency disable requested. Displayed data is historical. Refresh to update.');
         $('#en-verify').prop('disabled', event.type === 'enat-stopping');
-        if (event.type === 'enat-disabled') refresh();
+        if (event.type === 'enat-disabled' && !document.hidden) refresh();
     });
     document.addEventListener('visibilitychange', () => {
-        if (!document.hidden || !verifyRequested) return;
+        if (!document.hidden) return;
+        if (pending) {
+            generation++;
+            pending = false;
+            pagination();
+            ENat.notice('#en-list-error', 'warning', 'Refresh interrupted. Displayed data is historical and may not match the filters. Refresh to update.');
+        }
+        if (!verifyRequested) return;
         verifyRequested = false;
-        pagination();
         $('#en-verify').prop('disabled', $('#en-stop').prop('disabled') === true);
         ENat.notice('#en-verified', 'info', 'Verification canceled before it started because the page was hidden.');
     });

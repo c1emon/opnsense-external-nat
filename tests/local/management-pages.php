@@ -54,8 +54,9 @@ $home = (string)$menu->Services->ExternalNat['url'];
 verify($home === '/ui/external_nat');
 $acl = simplexml_load_file("$model/ACL/ACL.xml");
 $volt = file_get_contents("$base/views/Clemon/ExternalNat/index.volt");
-foreach (['status', 'mappings', 'settings', 'maintenance', 'setup', 'common'] as $resource) {
-    if ($resource !== 'common') {
+$pages = ['status', 'mappings', 'settings', 'maintenance', 'setup'];
+foreach (array_merge($pages, ['common', 'presentation', 'protection', 'settings-editor']) as $resource) {
+    if (in_array($resource, $pages, true)) {
         $partial = "Clemon/ExternalNat/$resource";
         verify(str_contains($volt, "partial('$partial')") && is_file("$base/views/$partial.volt"), $partial);
     }

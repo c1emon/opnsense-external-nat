@@ -29,9 +29,9 @@ final class RuntimeObservation
         return self::read($run, 'snapshot')['view'];
     }
 
-    public static function verify(MappingOperation $run, bool &$incident): bool
+    public static function verify(MappingOperation $run, bool &$incident): ?string
     {
-        return self::read($run, 'manual', $incident)['complete'];
+        return self::read($run, 'manual', $incident)['sampleId'];
     }
 
     /** Inspection already ran recovery. Never send its internal evidence gate on the wire. */
@@ -157,11 +157,12 @@ final class RuntimeObservation
         $verified = $known && $runtimeKnown;
         $view['changeToken'] = $run->store->hint->sample($run->state['revision'], 'runtime',
             $verified && !$projection['sharingBlocked'] ? MappingView::sample($view, $facts, $local, $pf) : null);
+        $sampleId = null;
         if ($view['changeToken'] !== null && !empty($pf['hooks'])) {
-            ManagementEvidence::publish($run->store, $run->state['revision'], $source, $view);
+            $sampleId = ManagementEvidence::publish($run->store, $run->state['revision'], $source, $view);
         }
         return ['view' => $view, 'facts' => $facts, 'allocationPending' => $projection['allocationPending'],
-            'complete' => $verified, 'independent' => $known && $projection['independent']
+            'sampleId' => $sampleId, 'complete' => $verified, 'independent' => $known && $projection['independent']
             && $view['protection']['complete'] && !$projection['sharingBlocked'] && !empty($pf['hooks'])];
     }
 }

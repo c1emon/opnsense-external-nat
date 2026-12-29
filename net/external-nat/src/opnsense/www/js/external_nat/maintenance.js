@@ -2,8 +2,7 @@ $(function () {
     const controls = $('#en-maint fieldset');
     const state = $('#en-state'), result = $('#en-action-result');
     const options = $('#en-options'), selected = $('#en-selected');
-    const yes = value => value === true ? 'Yes' : value === false ? 'No' : 'Unknown';
-    const valid = rev => typeof rev === 'string' && /^(0|[1-9][0-9]*)$/.test(rev);
+    const {yes, validRevision} = ENat;
     let revision, generation = 0, queued = false;
 
     function invalidate(message) {
@@ -46,7 +45,7 @@ $(function () {
         invalidate('Reading gateway status…');
         if (controls.prop('disabled')) { queued = true; return; }
         request('management/status', undefined, s => {
-            if (!valid(s.revision)) throw Error('Unknown revision');
+            if (!validRevision(s.revision)) throw Error('Unknown revision');
             ENat.header(s);
             revision = s.revision;
             $('#en-new').prop('hidden', true);
@@ -66,22 +65,18 @@ $(function () {
     }
 
     function execute(action, body, prompt) {
-        if (!valid(revision) || !confirm(prompt + '\nRevision ' + revision)) return;
+        if (!validRevision(revision) || !confirm(prompt + '\nRevision ' + revision)) return;
         invalidate('Refresh status before another action.');
         request('maintenance/' + action, body, data => {
             const p = data.protection;
-            const known = valid(data.revision) && Array.isArray(data.risks);
+            const known = validRevision(data.revision) && Array.isArray(data.risks);
             const clear = known && !data.risks.length;
             const accepted = data.accepted;
             ENat.notice(result, clear && accepted === true && p?.complete === true ? 'info' : 'warning',
-                action + ' · Accepted: ' + yes(accepted) + ' · Revision: ' + (valid(data.revision) ? data.revision : 'Unknown')
+                action + ' · Accepted: ' + yes(accepted) + ' · Revision: ' + (validRevision(data.revision) ? data.revision : 'Unknown')
                 + ' · Protection complete: ' + yes(p?.complete) + ' · Emergency disabled: ' + yes(p?.emergencyDisabled)
-                + ' · Retiring: ' + yes(p?.retiring) + ' · Withdrawal: ' + (clear ? 'No unresolved risks reported' : 'Unconfirmed') + '. Verify firewall state.'
-                + ' Remaining risks: ' + (known ? data.risks.length : 'Unknown'));
-            if (known) for (const risk of data.risks) {
-                result.append($('<p>').text([risk.scope, risk.reason, ...(risk.mappingIds || []),
-                    ...(risk.deviations || []).map(d => JSON.stringify(d))].join(' · ')));
-            }
+                + ' · Retiring: ' + yes(p?.retiring) + ' · Withdrawal: ' + (clear ? 'No unresolved risks reported' : 'Unconfirmed') + '. Verify firewall state.');
+            ENat.renderRisks(result, 'Remaining risks', data.risks);
         }, true);
     }
 
@@ -104,7 +99,7 @@ $(function () {
             const mapping = network(row.mapping);
             const mappingVersion = row.mappingVersion;
             if (data.revision !== revision || !/^[A-Za-z0-9_.-]{1,128}$/.test(mappingId)
-                || !valid(mappingVersion) || mappingVersion === '0' || mappingVersion !== item.mappingVersion
+                || !validRevision(mappingVersion) || mappingVersion === '0' || mappingVersion !== item.mappingVersion
                 || row.phase !== item.phase || !['Stopped', 'Deleting'].includes(row.phase)
                 || JSON.stringify(mapping) !== JSON.stringify(network(item.mapping))) throw Error('Identity or revision changed');
             const body = {expectedRevision: revision, mappingVersion, mapping};

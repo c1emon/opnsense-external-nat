@@ -16,6 +16,22 @@ const policy = {
 const impact = {affected: ['test-id'], stopped: ['test-id'], withdrawals: ['test-id'], rebindRequired: null};
 const snapshot = configuration => ({configuration, registerAnchors: true, usedMappings: 1, usedEndpoints: 2});
 
+test('read-only access displays the policy without enabling edits or writes', async t => {
+    const calls = [];
+    const page = await open(t, 'settings', path => {
+        calls.push(path);
+        return snapshot(policy);
+    }, {readOnly:true});
+    await page.waitForSelector('#en-rule-1');
+    assert.equal(await page.inputValue('#en-rule-1'), 'Direct');
+    assert.match(await page.innerText('#en-state'), /Read-only/);
+    for (const selector of ['#en-rule-1', '#en-interval', '#en-add', '#en-check']) {
+        assert.equal(await page.isDisabled(selector), true);
+    }
+    assert.equal(await page.locator('#en-review button').count(), 0);
+    assert.deepEqual(calls, ['settings/get']);
+});
+
 test('native text controls and grid columns fit the settings panels', async t => {
     const page = await open(t, 'settings', () => snapshot(policy));
     await page.waitForSelector('#en-rule-1');
@@ -38,7 +54,8 @@ test('policy editor preserves grants and explicit sharing, invalidates review an
         if (path === 'settings/commit') {
             current = {...body, revision: '8'};
             return {committed: true, revision: '8', ...impact, rebindRequired:true, withdrawalCheck:'Unconfirmed', risks: [{scope: 'Mappings', reason: 'PendingOperation',
-                mappingIds: ['test-id']}], recalculation: {error: 'EvidenceIncomplete'}};
+                mappingIds: ['test-id']}, {scope:'Gateway', reason:'PendingOperation', deviations:[{address:'<img src=x>'}]}],
+                recalculation: {error:'EvidenceIncomplete'}};
         }
     });
     await page.waitForSelector('#en-rule-1');
@@ -64,6 +81,9 @@ test('policy editor preserves grants and explicit sharing, invalidates review an
     assert.match(await page.innerText('#en-result'), /Committed.*8/);
     assert.match(await page.innerText('#en-result'), /PendingOperation/);
     assert.match(await page.innerText('#en-result'), /EvidenceIncomplete/);
+    await page.click('#en-result summary');
+    assert.match(await page.innerText('#en-result details pre'), /<img src=x>/);
+    assert.equal(await page.locator('#en-result img').count(), 0);
     assert.deepEqual(posts.map(p => p.path), ['settings/preflight', 'settings/preflight', 'settings/commit']);
     assert.deepEqual(posts[1].body, posts[2].body);
     assert.deepEqual(posts[2].body, {...policy, maxMappings: 0, stabilitySeconds: 120, inspectionMinutes: 5,
@@ -197,4 +217,11 @@ test('a second commit archives the previous success before the response arrives'
     release();
     await page.waitForSelector('#en-error table');
     assert.match(await page.textContent('#en-result details'), /Committed · Revision 8/);
+});
+
+test('a numeric policy revision never unlocks the editor', async t => {
+    const page = await open(t, 'settings', () => snapshot({...policy, revision:7}));
+    await page.waitForSelector('#en-error p:text("Unknown revision")');
+    assert.ok(await page.isDisabled('#en-interval'));
+    assert.ok(await page.isDisabled('#en-check'));
 });

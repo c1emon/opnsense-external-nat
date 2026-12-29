@@ -111,8 +111,7 @@ $(function () {
             panel('Saved PF observation', [
                 ['Sample time', time(s.checkedAt)], ['Source', value(s.source)],
                 ['Freshness', s.fresh === true ? 'Current at page refresh' : s.checkedAt ? 'Historical' : unknown],
-                ['Matching endpoints', count(runtime?.Match)], ['Missing endpoints', count(runtime?.Missing)],
-                ['Mismatched endpoints', count(runtime?.Mismatch)]
+                ['Matching endpoints', count(runtime?.Match)], ['Missing endpoints', count(runtime?.Missing)]
             ])
         ];
     }

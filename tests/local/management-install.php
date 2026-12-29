@@ -45,12 +45,17 @@ verify(!$init['registerAnchors'] && $init['configuration']['revision'] === '0'
     && $init['configuration']['stabilitySeconds'] === 60 && $init['configuration']['inspectionMinutes'] === 1);
 rejects(fn() => $manage->execute('initialize', '{"confirmNew":true}'));
 rejects(fn() => $manage->execute('reload', '{"revision":"0","confirmGlobal":true}'));
-rejects(fn() => $manage->execute('register', '{"revision":"0"}'));
+$register = fn() => ManagementRequest::execute($store, 'register', '{"revision":"0"}');
+verify($register()['error'] === ['status' => 409, 'code' => 'AnchorOccupied']);
 verify($manage->execute('verifyAnchors', '{}')['nameAvailable'] === false);
 RuntimeReader::$free = true;
 verify($manage->execute('verifyAnchors', '{}')['nameAvailable'] === true);
+$store->locked(static fn($lock) => [fwrite($lock, "\0")]);
+verify($register()['error'] === ['status' => 409, 'code' => 'GatewayProtected']);
+$store->locked(static fn($lock) => [ftruncate($lock, 0)]);
 $registered = $manage->execute('register', '{"revision":"0"}');
 verify($registered === ['revision' => '1', 'registerAnchors' => true]);
+verify($register()['error'] === ['status' => 409, 'code' => 'StaleRevision']);
 RuntimeReader::$free = false;
 verify($manage->execute('register', '{"revision":"1"}') === $registered);
 foreach (['{"revision":"1"}', '{"revision":"0","confirmGlobal":true}', '{"revision":"1","confirmGlobal":true,"extra":1}'] as $invalid) {

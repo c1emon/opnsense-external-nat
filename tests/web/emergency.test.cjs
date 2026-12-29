@@ -104,3 +104,18 @@ for (const delayed of ['settings/preflight', 'settings/commit', 'management/veri
         }
     });
 }
+
+test('disable shows gateway deviations as text and requires a valid revision for success', async t => {
+    let risks = [{scope:'Gateway', reason:'EvidenceIncomplete', deviations:[{address:'<img src=x>'}]}];
+    const page = await open(t, 'setup', () => ({accepted:true, revision:8,
+        protection:{emergencyDisabled:true, complete:true}, risks}), {emergency:true});
+    page.on('dialog', dialog => dialog.accept());
+    await page.click('#en-stop');
+    await page.click('#en-stop-result summary');
+    assert.match(await page.innerText('#en-stop-result details pre'), /<img src=x>/);
+    assert.equal(await page.locator('#en-stop-result img').count(), 0);
+    risks = [];
+    await page.click('#en-stop');
+    await page.waitForSelector('#en-stop-result .alert-warning:text("Revision unavailable")');
+    assert.equal(await page.locator('#en-stop-result details').count(), 0);
+});

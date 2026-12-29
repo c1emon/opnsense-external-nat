@@ -46,7 +46,7 @@ final class ManagementEvidence
     }
 
     /** Called only on complete samples under the operation lock with umask 0077. */
-    public static function publish(StateStore $store, string $revision, string $source, array $view): void
+    public static function publish(StateStore $store, string $revision, string $source, array $view): ?string
     {
         $file = $store->evidenceFile;
         $temp = $file . '.new';
@@ -61,8 +61,9 @@ final class ManagementEvidence
                 unset($endpoint);
                 $mappings[$id] = $row;
             }
-            $raw = json_encode(compact('revision', 'source', 'mappings') + ['token' => $view['changeToken'],
-                'checkedAt' => time(), 'sampleId' => (string)hrtime(true), 'tick' => intdiv(hrtime(true), 1000000000)], JSON_THROW_ON_ERROR);
+            $sampleId = (string)hrtime(true);
+            $raw = json_encode(compact('revision', 'source', 'mappings', 'sampleId') + ['token' => $view['changeToken'],
+                'checkedAt' => time(), 'tick' => intdiv(hrtime(true), 1000000000)], JSON_THROW_ON_ERROR);
             if (is_file($temp) || is_link($temp)) {
                 @unlink($temp);
             }
@@ -73,7 +74,7 @@ final class ManagementEvidence
                     fclose($handle);
                 }
                 if ($written && @rename($temp, $file)) {
-                    return;
+                    return $sampleId;
                 }
             }
         } catch (Throwable) {
@@ -88,40 +89,6 @@ final class ManagementEvidence
                 // A warning handler may promote filesystem errors to exceptions.
             }
         }
-    }
-
-    /** A manual sample never runs recovery, allocation writes or a post-reply rebind. */
-    public static function verify(StateStore $store): array
-    {
-        $incident = false;
-        $containment = 'None';
-        try {
-            $result = $store->firewallLocked(static function ($lock, $filter) use ($store, &$incident) {
-                $run = new MappingOperation($store, $lock, [], $filter);
-                $run->state = $store->operationState();
-                $revision = $run->state['revision'];
-                $run->blocked = (bool)StateStore::markers($lock);
-                $complete = RuntimeObservation::verify($run, $incident);
-                $fresh = $complete && $revision === $store->snapshot()['revision']
-                    && self::read($store, $run->state)['fresh'];
-                return ['checkedAt' => time(), 'fresh' => $fresh, 'complete' => $fresh, 'revision' => $revision];
-            });
-        } finally {
-            // Reacquire both locks and re-read responsibility before attempting containment.
-            if ($incident) {
-                $containment = 'Pending';
-                try {
-                    if (!(new MappingService($store))->retryWithdrawals()['risks']) {
-                        $containment = 'Confirmed';
-                    }
-                } catch (Throwable) {
-                    syslog(LOG_CRIT, 'External NAT verification containment pending. Isolate and retry.');
-                }
-                if ($containment === 'Pending') {
-                    $store->promptInspection();
-                }
-            }
-        }
-        return $result + compact('containment');
+        return null;
     }
 }

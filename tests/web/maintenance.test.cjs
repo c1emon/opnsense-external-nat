@@ -60,7 +60,10 @@ test('disable invalidates consent, retry reports risks, uncertain enable require
     const page = await open(t, 'maintenance', (path, body) => {
         if (path === 'management/status') return status;
         writes.push([path,body]);
-        if (path === 'maintenance/retry') return {revision:'7',risks:[{scope:'Mappings',reason:'PendingOperation',mappingIds:['old']}]};
+        if (path === 'maintenance/retry') return {revision:'07', risks:[
+            {scope:'Mappings',reason:'PendingOperation',mappingIds:['old']},
+            {scope:'Gateway',reason:'EvidenceIncomplete',mappingIds:[],deviations:[{address:'<img src=x>'}]}
+        ]};
         if (path === 'maintenance/enable') throw Object.assign(Error('Timeout'),{status:504});
         if (path === 'maintenance/retire') return {...response,protection:{...response.protection, retiring:true}};
     });
@@ -72,6 +75,10 @@ test('disable invalidates consent, retry reports risks, uncertain enable require
     await page.click('#en-retry');
     await page.waitForSelector('#en-maint fieldset:enabled');
     assert.match(await page.innerText('#en-action-result'),/PendingOperation · old/);
+    assert.match(await page.innerText('#en-action-result .alert-warning'),/Revision: Unknown/);
+    await page.click('#en-action-result summary');
+    assert.match(await page.innerText('#en-action-result details pre'), /<img src=x>/);
+    assert.equal(await page.locator('#en-action-result img').count(), 0);
     await page.click('#en-review');
     await page.click('#en-enable');
     await page.waitForSelector('#en-maint fieldset:enabled');

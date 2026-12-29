@@ -2,8 +2,22 @@
 namespace Clemon\ExternalNat;
 require __DIR__ . '/../support/sharing.php';
 
+function unlink(string $path): bool
+{
+    return $path !== ($GLOBALS['preserveEvidence'] ?? null) && \unlink($path);
+}
+
+function rename(string $from, string $to): bool
+{
+    if ($to === ($GLOBALS['preserveEvidence'] ?? null)) {
+        // Simulate both a failed publish and a successful rename followed by stale readback.
+        return $GLOBALS['renameResult'];
+    }
+    return \rename($from, $to);
+}
+
 $read = fn() => $store->locked(fn() => ManagementEvidence::read($store, $store->mappings()));
-$verify = fn() => ManagementEvidence::verify($store);
+$verify = fn() => ManagementVerification::verify($store);
 verify(!$read()['fresh']);
 applyBatch($store, $service, [example('create-delete')[1]->request->body->upsert[0]]);
 $state = $store->mappings();
@@ -19,6 +33,16 @@ $store->locked(function () use ($verify) {
 });
 
 $file = $store->evidenceFile;
+verify($reply['checkedAt'] === $sample['checkedAt']);
+$preserveEvidence = $file;
+foreach ([false, true] as $renameResult) {
+    $reply = $verify();
+    verify(!$reply['complete'] && !$reply['fresh'] && $reply['checkedAt'] === null);
+    verify($read() === $sample && $sample['fresh']);
+}
+unset($preserveEvidence);
+$reply = ManagementRequest::execute($store, 'verifyruntime', '{}');
+verify($reply['complete'] && $read()['sampleId'] !== $sample['sampleId']);
 $data = json_decode(file_get_contents($file), true);
 foreach ([['revision' => '0'], ['checkedAt' => time() + 60], ['tick' => $data['tick'] + 60],
     ['tick' => $data['tick'] - 130, 'checkedAt' => time() - 130]] as $changes) {

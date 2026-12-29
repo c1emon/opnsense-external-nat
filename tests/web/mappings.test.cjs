@@ -97,14 +97,99 @@ test('hiding the page cancels queued verification with auto refresh off', async 
     await visibility(false);
     assert.equal(await page.isEnabled('#en-verify'), true);
     assert.match(await page.textContent('#en-verified'), /canceled/);
+    assert.match(await page.textContent('#en-list-error'), /historical.*filters/);
     assert.equal(await page.isEnabled('#en-rows button'), true);
     await page.click('#en-refresh');
     await page.waitForFunction(() => !window.jQuery.active);
     assert.equal(lists, 3);
+    assert.equal(await page.textContent('#en-list-error'), '');
     assert.equal(checks, 0);
     await page.click('#en-verify');
     await page.waitForSelector('#en-verified .alert-info:text("Sample complete")');
     assert.equal(checks, 1);
+});
+
+test('a delayed filter result stays historical across a tab switch with polling off', async t => {
+    const delayed = Promise.withResolvers();
+    const calls = [];
+    const page = await open(t, 'mappings', (path, body) => {
+        assert.equal(path, 'management/mappings');
+        calls.push(body);
+        if (calls.length === 2) return delayed.promise;
+        return response(body.search ? [waiting] : [row]);
+    });
+    await page.waitForSelector('#en-rows button');
+    await page.uncheck('#en-auto');
+    await page.fill('#en-search', 'waiting');
+    await page.press('#en-search', 'Enter');
+    await page.waitForSelector('#en-rows button:disabled');
+    await page.evaluate(() => {
+        for (const value of [true, false]) {
+            Object.defineProperty(document, 'hidden', {value, configurable: true});
+            document.dispatchEvent(new Event('visibilitychange'));
+        }
+    });
+    delayed.resolve(response([stopped]));
+    await page.waitForFunction(() => !$.active);
+    assert.equal(calls.length, 2);
+    assert.match(await page.textContent('#en-list-error'), /historical.*filters/);
+    assert.match(await page.textContent('#en-rows'), /multi/);
+    await page.click('#en-refresh');
+    await page.waitForSelector('#en-rows button:text("waiting")');
+    assert.equal(await page.textContent('#en-list-error'), '');
+});
+
+test('verification invalidates the gateway summary and supersedes late status reads', {timeout:15000}, async t => {
+    const started = Promise.withResolvers(), old = Promise.withResolvers(), verification = Promise.withResolvers();
+    const nextStatus = Promise.withResolvers(), statusRequested = Promise.withResolvers();
+    let reads = 0, lists = 0;
+    const page = await open(t, 'mappings', path => {
+        if (path === 'management/mappings') {
+            lists++;
+            return response([row]);
+        }
+        if (path === 'management/verify') return verification.promise;
+        if (path === 'management/status') {
+            if (++reads === 1) {
+                started.resolve();
+                return old.promise;
+            }
+            statusRequested.resolve();
+            return nextStatus.promise;
+        }
+    }, {summary:true});
+    await started.promise;
+    await page.uncheck('#en-auto');
+    await page.click('#en-verify');
+    await page.waitForSelector('#en-gateway-summary:text("Protection may have changed")');
+    verification.resolve({...sample, complete:false, containment:'Pending'});
+    await page.waitForSelector('#en-verified .alert-warning:text("Pending")');
+    await statusRequested.promise;
+    assert.equal(lists, 1);
+    nextStatus.resolve({health:'Degraded', incidents:['Conflict']});
+    await page.waitForSelector('#en-gateway-summary:text("Incident")');
+    old.resolve({health:'Healthy'});
+    await page.waitForFunction(() => !$.active);
+    assert.equal(reads, 2);
+    assert.equal(lists, 2);
+    assert.match(await page.textContent('#en-gateway-summary'), /Degraded.*Incident/);
+});
+
+test('emergency disable while hidden leaves the old list marked historical', async t => {
+    const page = await open(t, 'mappings', () => response([row]));
+    await page.waitForSelector('#en-rows button');
+    await page.uncheck('#en-auto');
+    await page.evaluate(() => {
+        document.dispatchEvent(new Event('enat-stopping'));
+        Object.defineProperty(document, 'hidden', {value:true, configurable:true});
+        document.dispatchEvent(new Event('visibilitychange'));
+        document.dispatchEvent(new Event('enat-disabled'));
+        Object.defineProperty(document, 'hidden', {value:false, configurable:true});
+        document.dispatchEvent(new Event('visibilitychange'));
+    });
+    assert.match(await page.innerText('#en-list-error'), /historical/);
+    await page.click('#en-refresh');
+    await page.waitForSelector('#en-list-error:empty', {state:'attached'});
 });
 
 test('filters supersede delayed results, page and expansion survive polling, failures retain timestamp', async t => {

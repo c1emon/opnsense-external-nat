@@ -35,6 +35,7 @@ StaticAnchor::$onRead = static function () use (&$reads) { ++$reads; };
 $ok = $status();
 verify($ok['inspection']['intervalMinutes'] === 5);
 verify($ok['fresh'] && $ok['mounted'] && $ok['profiles'] && $ok['runtime']['Match'] === 1);
+verify(array_keys($ok['runtime']) === ['Match', 'Missing']);
 verify($ok['inspection']['lastSuccess'] !== null && $ok['inspection']['lastSuccess'] === $ok['inspection']['checkedAt']);
 verify(!array_intersect(['token', 'changeToken', 'sharing', 'records', 'rules'], array_keys($ok)));
 verify($ok['inspection']['fresh'] && $ok['health'] === 'Ready' && $ok['inspection']['pfUnavailable'] === false);

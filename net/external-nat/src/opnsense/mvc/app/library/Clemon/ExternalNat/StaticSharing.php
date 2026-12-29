@@ -219,7 +219,7 @@ final class StaticSharing
             }
         }
         if ($blocked) {
-            throw new \DomainException('Sharing in use by ' . implode(', ', $blocked));
+            throw new PolicyConflict('SharingInUse', 'Sharing in use by ' . implode(', ', $blocked));
         }
         return $raised;
     }

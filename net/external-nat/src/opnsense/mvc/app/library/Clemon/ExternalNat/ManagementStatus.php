@@ -13,8 +13,8 @@ final class ManagementStatus
                 ManagementEvidence::read($store, $state)];
         });
         $data = Snapshot::summary($state, $markers, $disabling, DeviceCapabilities::build());
-        [$header, $rows] = ManagementMappings::project($state, $markers, $disabling, $sample);
-        $runtime = $header['fresh'] ? ['Match' => 0, 'Mismatch' => 0, 'Missing' => 0] : null;
+        [$header, $rows] = ManagementProjection::project($state, $markers, $disabling, $sample);
+        $runtime = $header['fresh'] ? ['Match' => 0, 'Missing' => 0] : null;
         $risks = ['Withdraw' => 0, 'Deviation' => 0, 'Restricted' => 0, 'Waiting' => 0, 'Unknown' => 0];
         foreach ($rows as $row) {
             foreach ($row['risks'] as $risk) {
@@ -40,8 +40,8 @@ final class ManagementStatus
         }
         $inspection = [
             'intervalMinutes' => InspectionWorker::intervalMinutes($state),
-            'checkedAt' => ManagementMappings::timestamp($hint['checkedAt'] ?? null) ? $hint['checkedAt'] : null,
-            'lastSuccess' => ManagementMappings::timestamp($hint['lastSuccess'] ?? null) ? $hint['lastSuccess'] : null,
+            'checkedAt' => ManagementProjection::timestamp($hint['checkedAt'] ?? null) ? $hint['checkedAt'] : null,
+            'lastSuccess' => ManagementProjection::timestamp($hint['lastSuccess'] ?? null) ? $hint['lastSuccess'] : null,
             'failure' => isset($hint['failure']) ? 'EvidenceIncomplete' : null,
             'pfUnavailable' => !empty($hint['pfUnavailable']) ? true : ($header['fresh'] ? false : null),
         ];

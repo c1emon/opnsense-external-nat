@@ -21,8 +21,15 @@ async function open(t, name, dispatch, options = {}) {
         if (req.isNavigationRequest()) return route.fulfill({contentType:'text/html',body:'<!doctype html><main class="container-fluid"></main>'});
         if (!url.pathname.startsWith('/api/external_nat/')) return route.abort();
         try {
-            const body = req.postData() ? req.postDataJSON() : undefined;
-            const json = await dispatch(url.pathname.slice('/api/external_nat/'.length), body, url.searchParams);
+            const action = url.pathname.slice('/api/external_nat/'.length);
+            const get = ['settings/get', 'management/status'].includes(action);
+            const type = (req.headers()['content-type'] || '').toLowerCase().replaceAll(' ', '');
+            if (get ? req.method() !== 'GET' || req.postData() !== null
+                : req.method() !== 'POST' || !['application/json', 'application/json;charset=utf-8'].includes(type)) {
+                throw Error('Unexpected HTTP contract for ' + action);
+            }
+            const body = get ? undefined : JSON.parse(req.postData() ?? '');
+            const json = await dispatch(action, body, url.searchParams);
             if (json === undefined) throw Error('Unexpected route ' + url.pathname);
             await route.fulfill({json});
         } catch (e) {
@@ -38,10 +45,21 @@ async function open(t, name, dispatch, options = {}) {
         .filter(line => /id="en-stop(-result)?"/.test(line)).join('\n').replace(/\{\{ lang\._\('([^']+)'\) \}\}/g, '$1') : '';
     const summary = options.summary ? fragment('index').split('\n').find(line => line.includes('id="en-gateway-summary"')) : '';
     const html = emergency + summary + (options.fragments || [name]).map(fragment).join('\n');
-    await page.locator('main').evaluate((m,h) => { m.innerHTML=h; }, html);
-    for (const script of ['common', ...(options.scripts || [name])]) {
+    await page.locator('main').evaluate((main, {html, save, settings, maintain}) => {
+        main.id = 'enat';
+        Object.assign(main.dataset, {save, settings, maintain});
+        main.innerHTML = html;
+    }, {html, save: Number(name === 'settings' && !options.readOnly),
+        settings: Number(name === 'settings' || !!options.settings), maintain: Number(name === 'maintenance' || !!options.maintain)});
+    const scripts = options.scripts || [name];
+    // Use the template's dependency order even when testing a single partial.
+    const required = new Set(['common', 'presentation', 'protection', ...scripts]);
+    if (scripts.includes('settings')) required.add('settings-editor');
+    for (const [, script] of fragment('index').matchAll(/\/ui\/js\/external_nat\/([a-z-]+)\.js/g)) {
+        if (!required.delete(script)) continue;
         await page.addScriptTag({path:src+'/opnsense/www/js/external_nat/'+script+'.js'});
     }
+    if (required.size) throw Error('Missing template scripts: ' + [...required].join(', '));
     return page;
 }
 module.exports = {open};

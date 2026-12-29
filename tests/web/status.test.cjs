@@ -12,7 +12,7 @@ const sample = {
         failure:'EvidenceIncomplete', pfUnavailable:true},
     risks:{Withdraw:0, Unknown:0, Restricted:0, Waiting:0, Deviation:0}, orphanCount:0,
     incidents:[], fresh:true, mounted:true, checkedAt:1770000000, source:'Inspection',
-    runtime:{Match:2, Missing:1, Mismatch:0}, lastAccess:null, nextRetry:null
+    runtime:{Match:2, Missing:1}, lastAccess:null, nextRetry:null
 };
 const read = (page, label) => page.getByText(label, {exact:true}).locator('+ dd').innerText();
 
@@ -63,6 +63,7 @@ test('saved observations, API access, inspections and page refresh are independe
     assert.equal(await read(page,'Endpoints used / limit'),'3 / 24');
     assert.equal(await read(page,'Advertised profiles'),'IPv6/DNAT/TCP/Dynamic (multiple entries: Shared)');
     assert.equal(await read(page,'Matching endpoints'),'2');
+    assert.equal(await page.getByText('Mismatched endpoints', {exact:true}).count(), 0);
     assert.equal(await read(page,'Gateway API access'),'Unknown · Caller unknown');
     assert.equal(await read(page,'Inspection failure'),'EvidenceIncomplete');
     const last = await read(page,'Last successful inspection');
