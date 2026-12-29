@@ -16,7 +16,7 @@ function file_get_contents($path)
 $profile = (array)example('static-multiple-entries')[0]->response->body->profiles[0];
 $profiles = array_map(static fn($p) => (array)$p, example('static-sharing-profiles')[0]->response->body->profiles);
 $config = StateStore::configuration($store->mappings());
-verify($config['sharing'] === [] && VerifiedBuild::FULL_VERSION === null && VerifiedBuild::PROFILES === []);
+verify($config['sharing'] === []);
 $parse = fn($config) => StaticPolicy::parse(json_encode($config, JSON_THROW_ON_ERROR));
 $old = $config;
 unset($old['sharing']);

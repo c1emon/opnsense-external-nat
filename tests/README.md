@@ -16,7 +16,7 @@ docker run --rm --pull=never --network none --read-only --tmpfs /tmp:rw,nosuid,n
 
 本地回归使用真实临时 SQLite 数据库和设备替身。原生 PF、开机、ACL 与 HTTPS 需要[隔离来宾](p4/README.md)。
 
-[已接纳声明](local/record-profile.php)模拟当前支持集不再接纳 UDP、原授权配置仍可解析的情形。重读后核对旧标签，单独撤销 UDP，保留同端口 TCP，并拒绝重新创建 UDP。[模式校验](local/profile.php)分别检查静态 DNAT 异址和 Direct 同址同端口。默认候选仍关闭 Dynamic 资格。
+[已接纳声明](local/record-profile.php)模拟当前支持集不再接纳 UDP、原授权配置仍可解析的情形。重读后核对旧标签，单独撤销 UDP，保留同端口 TCP，并拒绝重新创建 UDP。[模式校验](local/profile.php)分别检查静态 DNAT 异址和 Direct 同址同端口。1.0.0 使用[候选资格矩阵](../docs/c7-compatibility.md#100-待验候选)。
 
 [5g-R1～R4](../docs/m4a5-r1-r4.md) 后禁网 PHP 回归共 77 次。新增注册、重载锁、批量让锁及 Dynamic 确认中断用例。模拟设备使用独立临时文件提供系统锁。
 
@@ -59,7 +59,7 @@ cc -Wall -Wextra -Werror -O2 tests/local/pppoe-probe.c net/external-nat/contrib/
 
 脚本共 59 次运行。[共用契约](local/multiple-entries-contract.php)和[批次仲裁](local/sharing-batch.php)使用逻辑额度 4、实际额度 3 的离线样例。[能力开关](local/sharing-policy.php)、[存储恢复](local/record-recovery.php)、[失去资格与恢复](local/sharing-cycle.php)和[PF 标签核对](local/sharing-pf.php)覆盖独立撤销和失败时保留责任。
 
-[平台资格](local/sharing-qualification.php)在测试进程内模拟版本变化、构建不匹配和版本不可读。使用连续两轮 `inspectCycle` 验证空 PF 下仅修复独立入口，使用 `dispatch` 验证删除核清后的等待排序及回执后重算。共享与跨仓测试通过[模拟构建](support/sharing.php)注入资格，能力响应和开放判断都使用插件的版本核对逻辑。
+[平台资格](local/sharing-qualification.php)在测试进程内模拟版本变化、构建不匹配和版本不可读。使用连续两轮 `inspectCycle` 验证空 PF 下仅修复独立入口，使用 `dispatch` 验证删除核清后的等待排序及回执后重算。历史共享测试通过[模拟构建](support/sharing.php)注入资格。当前跨仓测试直接加载候选 VerifiedBuild，能力响应和开放判断都使用插件的版本核对逻辑。
 
 [资格采集时序](local/sharing-sample.php)让版本在首次核对后变得不可读。两个等待项和一个新增项共享同一目标，核对单轮分配与视图的一致性、下一轮资格失效、接纳及重绑前复核，以及接纳后写入 PF 前失去资格时的清理。
 

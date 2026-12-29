@@ -4,7 +4,7 @@
 
 ## 当前实现与变更
 
-[DeviceCapabilities](../net/external-nat/src/opnsense/mvc/app/library/Clemon/ExternalNat/DeviceCapabilities.php) 读取产品标识、架构及版本。full 校验产品身份、架构、必要元数据和插件 VerifiedBuild 资格，平台版本不再参与等值准入。profiles、Dynamic 和共享沿用相同资格检查与各自的本地约束。默认 0.10.0 候选包仍为 Unsupported。
+[DeviceCapabilities](../net/external-nat/src/opnsense/mvc/app/library/Clemon/ExternalNat/DeviceCapabilities.php) 读取产品标识、架构及版本。full 校验产品身份、架构、必要元数据和插件 VerifiedBuild 资格，平台版本不再参与等值准入。profiles、Dynamic 和共享沿用相同资格检查与各自的本地约束。0.10.0 为历史实验版本。当前候选资格见下表。
 
 管理只读接口 management/status 的 platformBaseline 描述历史隔离环境。platformCoverage 取 baseline（版本与基线相同）、unlisted（版本未列入）、incompatible（产品或架构不匹配）或 unavailable（元数据读取失败）。baseline 不证明当前发行包、设备型号或安装环境已经通过测试。unavailable 时不沿用旧版本或资格，版本与兼容等级为空，profiles 及设备组合清空，仍可查看独立保护和维护信息。
 
@@ -16,6 +16,22 @@
 | 实际能力缺失、授权不足、保护未核清 | 显示受影响能力和恢复建议 | 按现有契约限制相关操作，保留待清理责任 |
 
 管理只读接口独立传递测试覆盖信息，Status 页面刷新时更新。Gateway API 不新增测试标志，不改变 Full、Unsupported、健康、profiles 和本地授权的含义。平台版本变化仍应刷新设备事实。准入、实际提交、自主恢复使用一致判据。保留原生加载协调、Anchor 登记和读回、接口地址资格、双额度、组合授权与失败保护。禁止从实验包直接复制全量资格。Controller 在 Unsupported 或兼容性未知时仅复查 capabilities，插件继续承担本地保护。
+
+## 1.0.0 待验候选
+
+[构建资格](../net/external-nat/src/opnsense/mvc/app/library/Clemon/ExternalNat/VerifiedBuild.php)按两仓 [M4A 最终矩阵](m4a-acceptance.md#资格矩阵)逐项设置。下表每行含 TCP 和 UDP 两个基本组合，列出的共享是本地可授权的上限。
+
+| 来源 | 模式 | 可授权的同目标共享 |
+| --- | --- | --- |
+| IPv4 Static | DNAT | TCP 可用 Addresses、Ports 和 Combined。UDP 无 |
+| IPv6 Static | DNAT | 无 |
+| IPv6 Direct | Firewall | 无 |
+| IPv4 Dynamic | DNAT | 无。每条声明仍须独立判定唯一合规地址 |
+| IPv6 Dynamic | DNAT | TCP 和 UDP 各自仅 Addresses |
+
+IPv4 Static TCP 的 Combined 资格涵盖两种纯组合。本地只授权 Addresses 和 Ports 时不允许混合。早期 IPv4 Dynamic TCP Ports 实验未纳入最终矩阵，本版不启用。
+
+核心产品 opnsense 与插件 os-external-nat 都须为 amd64，元数据可核实，插件版本须精确为 1.0.0。符合条件时 Full 表示候选的协议兼容等级。首次初始化未登记 Anchor、未授权、共享为空、两项额度为零，profiles 为空。已存在的 SQLite v11 会保留本地配置和责任，安装前须核实旧授权、实际设备与在途操作。切勿将旧实验库直接当作已验收配置。仅在获授权的隔离环境使用候选包。
 
 ## 验收与交付
 

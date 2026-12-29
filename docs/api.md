@@ -6,9 +6,11 @@
 
 [平台覆盖提示](c7-compatibility.md)只通过管理状态返回。Gateway API 的 platformVersion 仍报告实际版本。设备身份、插件构建、能力和本地授权继续独立核验。下文旧实验包的版本限定仅描述各阶段实测条件。
 
+1.0.0 的 Full 仅表示满足[候选构建资格](c7-compatibility.md#100-待验候选)的协议行为。下文 P4 的历史包判据不授予当前候选实机或生产资格。正式交付仍须使用实际 pkg 完成 M5A。
+
 ## P6 动态入口
 
-[M4A.5](m4a5.md) 沿用 v1-d2。Dynamic 仅适用于 DNAT。check、apply 和 observe 中的逻辑声明均省略 externalAddress。接纳回执证明声明已保存，实际地址、版本、提交和运行结果由 observe 逐址返回。无地址、歧义或仅等待稳定时不生成占位入口。接口查询和业务结果分开披露。候选包未启用 Dynamic。
+[M4A.5](m4a5.md) 沿用 v1-d2。Dynamic 仅适用于 DNAT。check、apply 和 observe 中的逻辑声明均省略 externalAddress。接纳回执证明声明已保存，实际地址、版本、提交和运行结果由 observe 逐址返回。无地址、歧义或仅等待稳定时不生成占位入口。接口查询和业务结果分开披露。该阶段的历史候选包未启用 Dynamic。
 
 对照 [dynamic-follow](../../external-nat-controller/contracts/gateway/v1/examples/dynamic-follow.json) 的两次同址观察。快速重拨后原入口仍匹配，保留 endpointVersion 和 appliedAt。确认退出并撤净后，同址重建换实际版本，成功时记录新时间。两种情况均保留 mappingVersion 和 baseRevision。等待与退出见[共同契约](../../external-nat-controller/docs/gateway-api.md#observe)。
 

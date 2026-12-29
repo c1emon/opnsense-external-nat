@@ -1,5 +1,6 @@
-External NAT Controller integration for an isolated OPNsense lab.
-Version 0.10.0 is an unqualified candidate. It advertises Unsupported
-and no profiles. Shared DNAT entries are disabled by default.
-Firewall ignores external CIDRs. Restrict
-direct access with target CIDRs and both port ranges.
+External NAT Controller integration for OPNsense.
+Supports IPv4 and IPv6 DNAT and direct IPv6 Firewall rules for TCP and UDP.
+Configure local authorization, mapping and endpoint limits, and firewall
+integration before granting access. Shared entries are disabled by default.
+Firewall ignores external CIDRs. Restrict direct access with target CIDRs
+and both port ranges.

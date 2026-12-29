@@ -16,7 +16,17 @@ if ($dynamic) {
         return \gmdate($format, $timestamp ?? (1767225600 + intdiv(InterfaceFacts::$monotonic, 1000)));
     }
 }
-require __DIR__ . '/sharing.php';
+// Simulate only the product files. The candidate supplies its own qualification matrix.
+function file_get_contents(string $file, ...$args): string|false
+{
+    if (!in_array($file, ['/usr/local/opnsense/version/core', '/usr/local/opnsense/version/external-nat'], true)) {
+        return \file_get_contents($file, ...$args);
+    }
+    $core = basename($file) === 'core';
+    return json_encode(['product_version' => $core ? '26.7' : '1.0.0',
+        'product_id' => $core ? 'opnsense' : 'os-external-nat', 'product_arch' => 'amd64'], JSON_THROW_ON_ERROR);
+}
+require __DIR__ . '/simulation.php';
 
 InterfaceFacts::$addresses = ['10.40.0.2'];
 InterfaceFacts::$addresses6 = ['fd40::2'];

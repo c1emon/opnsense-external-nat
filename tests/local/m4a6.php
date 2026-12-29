@@ -1,7 +1,7 @@
 <?php
 namespace Clemon\ExternalNat;
 
-require __DIR__ . '/../m4a6/VerifiedBuild.php';
+// Exercise the installed source gate, without the disposable device build override.
 require __DIR__ . '/../m4a6/fixture.php';
 require __DIR__ . '/../support/simulation.php';
 
