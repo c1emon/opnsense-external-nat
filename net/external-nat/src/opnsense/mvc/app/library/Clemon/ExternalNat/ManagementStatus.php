@@ -12,7 +12,15 @@ final class ManagementStatus
             return [$state, StateStore::markers($lock), $store->disabling(), $store->hint->get(),
                 ManagementEvidence::read($store, $state)];
         });
-        $data = Snapshot::summary($state, $markers, $disabling, DeviceCapabilities::build());
+        // Keep independent protection and maintenance facts visible on metadata failure.
+        try {
+            $build = DeviceCapabilities::build();
+        } catch (\RuntimeException) {
+            $build = null;
+        }
+        $platformCoverage = $build === null ? 'unavailable' : DeviceCapabilities::platformCoverage($build);
+        $platformBaseline = 'OPNsense ' . DeviceCapabilities::BASELINE_PLATFORM . ' CE Nano amd64';
+        $data = Snapshot::summary($state, $markers, $disabling, $build ?? []);
         [$header, $rows] = ManagementProjection::project($state, $markers, $disabling, $sample);
         $runtime = $header['fresh'] ? ['Match' => 0, 'Missing' => 0] : null;
         $risks = ['Withdraw' => 0, 'Deviation' => 0, 'Restricted' => 0, 'Waiting' => 0, 'Unknown' => 0];
@@ -48,7 +56,9 @@ final class ManagementStatus
         $inspection['fresh'] = !isset($hint['pendingInspection']) && $inspection['failure'] === null && $inspection['lastSuccess'] !== null
             && $inspection['lastSuccess'] === $inspection['checkedAt'] && is_int($hint['lastSuccessTick'] ?? null)
             && ManagementEvidence::timely(strtotime($inspection['lastSuccess']), $hint['lastSuccessTick'], $inspection['intervalMinutes']);
-        $capabilities = Snapshot::capabilities($data);
+        $capabilities = $build === null ? [
+            'pluginVersion' => null, 'platformVersion' => null, 'compatibility' => null, 'profiles' => [],
+        ] : Snapshot::capabilities($data);
         $deviceCombinations = $capabilities['compatibility'] === 'Full' ? VerifiedBuild::COMBINATIONS : [];
         $ready = $inspection['fresh'] && $header['fresh'] && !$risks['Unknown']
             && ($hint['ready'] ?? null) === true && $capabilities['profiles'];
@@ -60,7 +70,8 @@ final class ManagementStatus
         foreach ($data['incidents'] as $i => $event) {
             $data['incidents'][$i]['at'] = null;
         }
-        return $header + $capabilities + compact('inspection', 'risks', 'runtime', 'nextRetry', 'health', 'deviceCombinations') + [
+        return $header + $capabilities + compact('platformCoverage', 'platformBaseline',
+            'inspection', 'risks', 'runtime', 'nextRetry', 'health', 'deviceCombinations') + [
             // RuntimeObservation publishes only when both hooks are verified.
             'mounted' => $header['fresh'] ? true : null, 'orphanCount' => count($orphans),
         ] + array_intersect_key($data, array_flip(['maxMappings', 'maxEndpoints', 'usage', 'interface',

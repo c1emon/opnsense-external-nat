@@ -1,5 +1,7 @@
 # External NAT for OPNsense
 
+【平台】未列入[隔离测试范围](docs/c7-compatibility.md)的版本会在 Status 页面提示，运维人员自行评估。设备能力和构建资格单独核实。
+
 **交付**　[插件制品与发布草稿](docs/release.md)说明正式候选前置条件、FreeBSD 构建和人工批准流程。
 
 **生命周期**　[P8C 本机管理流程](docs/p8c.md)覆盖独立备份、同格式升级比对、隔离恢复准备、退役解绑和卸载前本机检查。[隔离设备复验](docs/p8c-device.md)限定通过，正式交付待联合验收。

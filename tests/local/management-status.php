@@ -15,8 +15,11 @@ verify($candidate['pluginVersion'] === 'candidate' && $candidate['compatibility'
     && !$candidate['profiles'] && $candidate['authorized']);
 verify($candidate['combinations'] && !$candidate['deviceCombinations'] && $candidate['health'] !== 'Ready');
 SimulatedBuild::$readable = false;
-rejects($status);
-verify(ManagementRequest::execute($store, 'status', '')['error'] === ['status' => 503, 'code' => 'EvidenceIncomplete']);
+$missing = ManagementRequest::execute($store, 'status', '');
+verify($missing['platformCoverage'] === 'unavailable' && $missing['compatibility'] === null
+    && $missing['pluginVersion'] === null && $missing['platformVersion'] === null
+    && !$missing['profiles'] && !$missing['deviceCombinations'] && $missing['health'] === 'Unknown'
+    && $missing['authorized'] && $missing['emergencyDisabled'] === false);
 SimulatedBuild::$readable = true;
 SimulatedBuild::$plugin = VerifiedBuild::FULL_VERSION;
 configure($store, $service, ['rules' => []]);
@@ -33,6 +36,19 @@ $writes = StaticAnchor::$writes;
 $reads = 0;
 StaticAnchor::$onRead = static function () use (&$reads) { ++$reads; };
 $ok = $status();
+verify($ok['platformCoverage'] === 'baseline' && $ok['platformBaseline'] === 'OPNsense 26.7 CE Nano amd64');
+SimulatedBuild::$platform = '27.1';
+$other = $status();
+verify($other['platformVersion'] === '27.1' && $other['platformCoverage'] === 'unlisted');
+foreach (['revision', 'health', 'compatibility', 'profiles', 'deviceCombinations', 'authorized'] as $field) {
+    verify($other[$field] == $ok[$field]);
+}
+SimulatedBuild::$architecture = 'arm64';
+$wrong = $status();
+verify($wrong['platformCoverage'] === 'incompatible' && $wrong['compatibility'] === 'Unsupported'
+    && !$wrong['profiles'] && $wrong['health'] !== 'Ready');
+SimulatedBuild::$architecture = 'amd64';
+SimulatedBuild::$platform = '26.7';
 verify($ok['inspection']['intervalMinutes'] === 5);
 verify($ok['fresh'] && $ok['mounted'] && $ok['profiles'] && $ok['runtime']['Match'] === 1);
 verify(array_keys($ok['runtime']) === ['Match', 'Missing']);

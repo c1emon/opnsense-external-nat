@@ -53,7 +53,17 @@ $(function () {
             const n = count(s.risks?.[key]);
             if (n !== 0) issue(key + ' · mappings: ' + n, hint, 'mappings?risk=' + key);
         }
-        if (s.compatibility !== 'Full') issue('Compatibility · ' + value(s.compatibility), 'Check the plugin and platform versions.');
+        if (s.platformCoverage === 'unlisted') {
+            issue('Untested OPNsense version · ' + value(s.platformVersion),
+                'Assess this version before use. Historical lab baseline: ' + value(s.platformBaseline) + '.');
+        } else if (s.platformCoverage === 'incompatible') {
+            issue('Incompatible product or architecture', 'Check the OPNsense and plugin identities and CPU architecture.', null, true);
+        } else if (s.platformCoverage === 'unavailable') {
+            issue('Product metadata unavailable', 'Check the OPNsense and plugin version files, then refresh.', null, true);
+        }
+        if (s.compatibility !== 'Full' && !['incompatible', 'unavailable'].includes(s.platformCoverage)) {
+            issue('Compatibility · ' + value(s.compatibility), 'Check the installed plugin build and product metadata.');
+        }
         if (s.authorized !== true) issue(s.authorized === false ? 'No local authorization' : 'Local authorization unknown', 'Review local policy.', settings);
         for (const [name, used, limit] of [
             ['Mapping', s.usage?.mappings, s.maxMappings], ['Endpoint', s.usage?.endpoints, s.maxEndpoints]
@@ -87,6 +97,13 @@ $(function () {
                 ['Health', value(s.health)],
                 ['Plugin', value(s.pluginVersion)], ['OPNsense', value(s.platformVersion)],
                 ['Compatibility', value(s.compatibility)], ['Revision', value(s.revision)],
+                ['Platform test coverage', ({
+                    baseline: 'Version matches the historical lab baseline',
+                    unlisted: 'Untested version', incompatible: 'Incompatible product or architecture',
+                    unavailable: 'Metadata unavailable'
+                })[s.platformCoverage] || unknown, true],
+                ['Historical lab baseline', value(s.platformBaseline)
+                    + '. Earlier isolated tests do not establish coverage for the installed package.', true],
                 ['Interface', value(s.interface)], ['Local authorization', flag(s.authorized, 'Granted', 'None')],
                 ['Anchor registration', flag(s.registerAnchors, 'On', 'Off')],
                 ['Observed attachment', s.fresh === true ? flag(s.mounted, 'Mounted', 'Not mounted') : unknown],

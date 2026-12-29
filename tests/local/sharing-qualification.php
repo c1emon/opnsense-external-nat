@@ -12,14 +12,26 @@ $apply = fn($ops = [], $remove = []) => applyBatch($store, $fresh(), $ops, $remo
 $observe = fn() => $fresh()->execute('observe', (object)[]);
 $inspect = fn() => $fresh()->inspectCycle();
 
-// The platform can change with no local commit. Even before another PF sample,
-// status must stop advertising the old token and discovery must close sharing.
+// Platform coverage can change without a local commit or loss of sharing.
 verify(array_column($apply([$a, $b, $c]), 'reason') === [null, null, null]);
 verify(is_string($observe()['changeToken']));
 $before = $store->mappings();
 $pairs = StaticAnchor::$live;
+$baseline = Snapshot::local($store);
+verify(DeviceCapabilities::platformCoverage($baseline) === 'baseline');
 SimulatedBuild::$platform = '26.8';
+$changed = Snapshot::local(simulatedStore($dir));
+verify(DeviceCapabilities::platformCoverage($changed) === 'unlisted');
+verify(Snapshot::capabilities($changed) === array_replace(Snapshot::capabilities($baseline), ['platformVersion' => '26.8']));
+verify($changed['changeToken'] === $baseline['changeToken'] && $changed['runtimeKnown']);
+unset(StaticAnchor::$live['@m-a']);
+$inspect();
+verify(StaticAnchor::$live == $pairs && $store->mappings() === $before);
+
+// An incompatible build must close sharing even before another PF sample.
+SimulatedBuild::$architecture = 'other';
 $snapshot = Snapshot::local($store);
+verify(DeviceCapabilities::platformCoverage($snapshot) === 'incompatible');
 $cap = Snapshot::capabilities($snapshot);
 verify($cap['compatibility'] === 'Unsupported' && !$cap['profiles']
     && $snapshot['changeToken'] === null && !$snapshot['runtimeKnown']);
@@ -65,13 +77,10 @@ $blocked = static function () use ($fresh, $apply, $d, $store, $before, $writes)
     verify($store->mappings() === $before && StaticAnchor::$writes === $writes + 1);
 };
 $blocked();
-SimulatedBuild::$platform = '26.7';
+SimulatedBuild::$architecture = 'amd64';
 SimulatedBuild::$plugin = 'unverified';
 $blocked();
 SimulatedBuild::$plugin = VerifiedBuild::FULL_VERSION;
-SimulatedBuild::$architecture = 'other';
-$blocked();
-SimulatedBuild::$architecture = 'amd64';
 SimulatedBuild::$readable = false;
 rejects(fn() => Snapshot::local($store));
 $blocked();
@@ -92,7 +101,7 @@ SimulatedBuild::$readable = true;
 configure($store, $service, ['maxEndpoints' => 1]);
 verify(array_column($apply([$b, $a]), 'reason') === ['CapacityExceeded', null]);
 $waiting = $store->mappings()['records']['@m-b'];
-SimulatedBuild::$platform = '26.8';
+SimulatedBuild::$plugin = 'unverified';
 configure($store, $service, ['maxEndpoints' => 2]);
 $fresh()->execute('rebind', (object)[]);
 verify(array_keys(StaticAnchor::$live) === ['@m-a'] && $store->mappings()['records']['@m-b'] === $waiting);

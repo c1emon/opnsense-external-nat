@@ -147,3 +147,35 @@ test('an earlier status response cannot overwrite an emergency stop', async t =>
     await page.waitForSelector('#en-status-data dl');
     assert.match(await page.innerText('#en-gateway-summary'), /Degraded · Disabled · Read/);
 });
+
+test('refresh distinguishes historical coverage, untested versions, incompatibility and missing metadata', async t => {
+    const baseline = {...sample, platformVersion:'26.7', platformCoverage:'baseline',
+        platformBaseline:'OPNsense 26.7 CE Nano amd64'};
+    let current = baseline;
+    const page = await open(t, 'status', () => current);
+    const alerts = page.locator('.list-group');
+    await page.getByText('Version matches the historical lab baseline').waitFor();
+    assert.match(await read(page,'Historical lab baseline'), /26\.7 CE Nano amd64.*do not establish coverage/);
+    current = {...baseline, platformVersion:'27.1', platformCoverage:'unlisted'};
+    await page.click('#en-refresh');
+    await alerts.getByText('Untested OPNsense version · 27.1').waitFor();
+    assert.match(await alerts.innerText(), /Assess this version before use.*26\.7 CE Nano amd64/);
+    assert.equal(await read(page,'Compatibility'), 'Full');
+    assert.equal(await read(page,'OPNsense'), '27.1');
+    assert.match(await read(page,'Advertised profiles'), /Shared/);
+    current = {...current, platformCoverage:'incompatible', compatibility:'Unsupported', profiles:[], deviceCombinations:[]};
+    await page.click('#en-refresh');
+    await alerts.getByText('Incompatible product or architecture').waitFor();
+    assert.doesNotMatch(await alerts.innerText(), /Untested/);
+    current = {...current, platformCoverage:'unavailable', compatibility:null, platformVersion:null, pluginVersion:null};
+    await page.click('#en-refresh');
+    await alerts.getByText('Product metadata unavailable').waitFor();
+    assert.equal(await read(page,'Compatibility'), 'Unknown');
+    assert.equal(await read(page,'OPNsense'), 'Unknown');
+    assert.equal(await read(page,'Advertised profiles'), 'None');
+    assert.doesNotMatch(await page.innerText('#en-gateway-summary'), /27\.1|Full|Unsupported/);
+    current = baseline;
+    await page.click('#en-refresh');
+    await page.getByText('Version matches the historical lab baseline').waitFor();
+    assert.doesNotMatch(await alerts.innerText(), /Untested|Incompatible|metadata unavailable/);
+});

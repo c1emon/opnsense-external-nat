@@ -2,6 +2,10 @@
 
 **目标修订 v1-d2**　同级仓库的 [Gateway API](../../external-nat-controller/docs/gateway-api.md) 和[共用 JSON 样例](../../external-nat-controller/contracts/gateway/v1/examples/README.md)是唯一协议来源。P2 基线为 Controller `57be50b`。[M4A 验收](m4a-acceptance.md)采用 Controller `b2fe227` 的契约与样例。后续联验和发布时双方记录同一契约提交。线上仍用 `apiVersion: "v1"`，修订号不参与版本协商或网关 revision。本文说明 OPNsense 绑定及分阶段支持范围。不接受旧草案请求。
 
+## C7.8 平台信息
+
+[平台覆盖提示](c7-compatibility.md)只通过管理状态返回。Gateway API 的 platformVersion 仍报告实际版本。设备身份、插件构建、能力和本地授权继续独立核验。下文旧实验包的版本限定仅描述各阶段实测条件。
+
 ## P6 动态入口
 
 [M4A.5](m4a5.md) 沿用 v1-d2。Dynamic 仅适用于 DNAT。check、apply 和 observe 中的逻辑声明均省略 externalAddress。接纳回执证明声明已保存，实际地址、版本、提交和运行结果由 observe 逐址返回。无地址、歧义或仅等待稳定时不生成占位入口。接口查询和业务结果分开披露。候选包未启用 Dynamic。

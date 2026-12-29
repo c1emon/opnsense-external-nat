@@ -2,7 +2,7 @@
 
 namespace Clemon\ExternalNat;
 
-/** Requalify the platform, plugin and combinations together before widening these gates. */
+/** Requalify the plugin and combinations before widening these gates. Platform coverage is reported separately. */
 final class VerifiedBuild
 {
     public const FULL_VERSION = null;

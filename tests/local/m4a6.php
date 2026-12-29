@@ -10,11 +10,41 @@ function file_get_contents(string $file, ...$args): string|false
     if (!in_array($file, ['/usr/local/opnsense/version/core', '/usr/local/opnsense/version/external-nat'], true)) {
         return \file_get_contents($file, ...$args);
     }
-    $core = basename($file) === 'core';
-    return json_encode(['product_version' => $core ? '26.7' : VerifiedBuild::FULL_VERSION,
-        'product_id' => $core ? 'opnsense' : 'os-external-nat', 'product_arch' => 'amd64'], JSON_THROW_ON_ERROR);
+    global $products;
+    return json_encode($products[basename($file)], JSON_THROW_ON_ERROR);
 }
 
+$products = [
+    'core' => ['product_version' => '26.7', 'product_id' => 'opnsense', 'product_arch' => 'amd64'],
+    'external-nat' => ['product_version' => VerifiedBuild::FULL_VERSION, 'product_id' => 'os-external-nat', 'product_arch' => 'amd64'],
+];
+$dynamic = ['family' => 'IPv4', 'mode' => 'DNAT', 'protocol' => 'TCP', 'addressType' => 'Dynamic'];
+$enabled = ['registerAnchors' => true];
+verify(DeviceCapabilities::dynamic($enabled, $dynamic));
+$products['core']['product_version'] = '26.7.1';
+$build = DeviceCapabilities::build();
+verify(array_keys($build) === ['verifiedBuild', 'platformVersion', 'pluginVersion']);
+verify(DeviceCapabilities::platformCoverage($build) === 'unlisted' && DeviceCapabilities::dynamic($enabled, $dynamic));
+verify(!DeviceCapabilities::dynamic(['registerAnchors' => false], $dynamic));
+verify(!DeviceCapabilities::profiles($build, false, VerifiedBuild::COMBINATIONS, []));
+foreach (['core' => 'product_id', 'external-nat' => 'product_arch'] as $name => $field) {
+    $original = $products[$name];
+    $products[$name][$field] = 'other';
+    verify(DeviceCapabilities::platformCoverage(DeviceCapabilities::build()) === 'incompatible');
+    verify(!DeviceCapabilities::dynamic($enabled, $dynamic));
+    unset($products[$name][$field]);
+    rejects(fn() => DeviceCapabilities::build());
+    verify(!DeviceCapabilities::dynamic($enabled, $dynamic));
+    $products[$name] = $original;
+}
+foreach ([null, [], 27, '', ' ', "26.7\n"] as $bad) {
+    $products['core']['product_version'] = $bad;
+    rejects(fn() => DeviceCapabilities::build());
+    verify(!DeviceCapabilities::full(['platformVersion' => $bad] + $build));
+    verify(!DeviceCapabilities::dynamic($enabled, $dynamic));
+}
+// Exercise admission, address changes, restart and revocation on an unlisted platform.
+$products['core']['product_version'] = '26.7.1';
 InterfaceFacts::$addresses6 = ['fd40::2'];
 $policy = static function ($mode) use ($store, $service): void {
     configure($store, $service, labPolicy($mode));
