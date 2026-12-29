@@ -6,7 +6,7 @@ if (PHP_SAPI !== 'cli' || trim(shell_exec('sysctl -n security.jail.jailed')) !==
     exit(2);
 }
 $listeners = [];
-foreach (range(30000, 30057) as $port) {
+foreach (range(30000, 30507) as $port) {
     $listeners[$port] = stream_socket_server("tcp://10.92.0.40:$port");
     if (!$listeners[$port]) {
         exit(1);

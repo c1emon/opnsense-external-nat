@@ -13,7 +13,7 @@ foreach ([0, 1, 2] as $i) {
     verify(str_contains(shell_exec("ifconfig vtnet$i"), "ether 52:54:00:00:77:0$i"));
 }
 verify($argc === 5 && in_array($argv[2], ['static', 'dynamic', 'mixed'], true)
-    && in_array($argv[3], ['0', '10', '50'], true) && preg_match('/^[1-8]$/D', $argv[4]));
+    && in_array($argv[3], ['0', '10', '50', '100', '500'], true) && preg_match('/^[1-8]$/D', $argv[4]));
 classes(require __DIR__ . '/native.php');
 verify(DeviceCapabilities::full(DeviceCapabilities::build()) && count(VerifiedBuild::COMBINATIONS) === 10);
 $store = new StateStore();
@@ -35,8 +35,9 @@ $types = match ($scenario) {
     'mixed' => ['Dynamic', 'Static'],
 };
 $policy = ['maxMappings' => $total, 'maxEndpoints' => $total, 'sharing' => [],
-    'rules' => [['addressTypes' => $types, 'externalCIDRs' => ['10.40.0.2/32'], 'externalPorts' => ['20000-20057'],
-        'targetCIDRs' => ['10.92.0.40/32'], 'targetPorts' => ['30000-30057']] + rule()]];
+    'rules' => [['addressTypes' => $types, 'externalCIDRs' => ['10.40.0.2/32'],
+        'externalPorts' => ['20000-' . (20000 + $total - 1)], 'targetCIDRs' => ['10.92.0.40/32'],
+        'targetPorts' => ['30000-' . (30000 + $total - 1)]] + rule()]];
 $entries = [];
 for ($i = 0; $i < $total; ++$i) {
     $type = $types[$i % count($types)];
@@ -128,12 +129,12 @@ if (in_array($action, ['seed', 'create'], true)) {
     verify($exit === 0);
     $ports = [];
     foreach ($listeners as $line) {
-        if (preg_match('/\s10\.92\.0\.40:(300[0-5][0-9])\s/', $line, $match)) {
+        if (preg_match('/\s10\.92\.0\.40:(30[0-4][0-9]{2}|3050[0-7])\s/', $line, $match)) {
             $ports[] = (int)$match[1];
         }
     }
     sort($ports);
-    verify($ports === range(30000, 30057), 'Incomplete TCP4 backend');
+    verify($ports === range(30000, 30507), 'Incomplete TCP4 backend');
 }
 if ($scenario !== 'static' && in_array($action, ['warm', 'seed', 'check', 'create'], true)) {
     if ($action === 'warm') {
