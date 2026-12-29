@@ -57,7 +57,7 @@ M1.4 的 0.3.4 实验包按 v1-d1 初版 `42d4ef6` 实现静态 IPv4 TCP DNAT �
 | 辅助程序 | `external-nat-ifprobe` |
 | 操作锁 | `/var/run/external-nat.lock` |
 | API 和 UI | `/api/external_nat/`、`/ui/external_nat` |
-| ACL | `page-external-nat-read`、`page-external-nat-write`、`page-external-nat-settings` |
+| ACL | `page-external-nat-read`、`page-external-nat-write`、`page-external-nat-view`、`page-external-nat-policy`、`page-external-nat-emergency`、`page-external-nat-operations` |
 | 防火墙钩子 | `external_nat.inc`、`external_nat_firewall` |
 | PF Anchor（0.2.2 起） | `external-nat` |
 
@@ -65,7 +65,7 @@ M1.4 的 0.3.4 实验包按 v1-d1 初版 `42d4ef6` 实现静态 IPv4 TCP DNAT �
 
 ## Controller 基线与研究记录
 
-与 `external-nat-controller` 平级检出时，可从以下文档了解接入契约及已有实验。两个项目独立发布。
+与 `external-nat-controller` 平级检出时，可从以下文档了解接入契约及已有实验。首版两端联合发布，各自独立安装。
 
 - `../external-nat-controller/docs/opnsense-plugin-draft.md` 保留早期插件草案，当前插件需求见本仓库正式需求。
 - `../external-nat-controller/docs/opnsense.md` 定义 Controller 的正式接入契约。

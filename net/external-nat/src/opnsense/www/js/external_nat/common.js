@@ -24,7 +24,40 @@ window.ENat = (() => {
     function notice(element, kind, message) {
         $(element).empty().append($('<div>', {class: 'alert alert-' + kind}).text(message));
     }
-    return {api, notice};
+    // Coalesce user refreshes during a request. Timer starts after completion.
+    function poll(seconds, refresh, checkbox) {
+        const toggle = $(checkbox);
+        let timer, running = false, queued = false;
+        function enabled() { return !document.hidden && toggle.prop('checked'); }
+        function schedule() {
+            clearTimeout(timer);
+            if (enabled() && !running) timer = setTimeout(update, seconds * 1000);
+        }
+        async function update() {
+            clearTimeout(timer);
+            if (running) {
+                queued = true;
+                return;
+            }
+            running = true;
+            try {
+                do {
+                    queued = false;
+                    await refresh();
+                } while (queued && !document.hidden);
+            } finally {
+                running = false;
+                schedule();
+            }
+        }
+        const resume = () => enabled() ? update() : clearTimeout(timer);
+        toggle.on('change', resume);
+        document.addEventListener('visibilitychange', resume);
+        if (!document.hidden) Promise.resolve().then(update);
+        return update;
+    }
+
+    return {api, notice, poll};
 })();
 
 $(function () {

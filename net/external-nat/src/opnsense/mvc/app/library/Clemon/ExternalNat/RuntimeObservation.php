@@ -4,7 +4,7 @@ namespace Clemon\ExternalNat;
 
 use Throwable;
 
-/** Keep console reads separate from the two paths allowed to enforce findings. */
+/** Keep console reads separate from observations allowed to enforce findings. */
 final class RuntimeObservation
 {
     public static function observe(MappingOperation $run): array
@@ -21,12 +21,17 @@ final class RuntimeObservation
             $run->blocked = true;
             $run->state = $run->store->mappings(true);
         }
-        return self::report($run, $facts, $local, enforce: true)['view'];
+        return self::report($run, $facts, $local, 'observe')['view'];
     }
 
     public static function snapshot(MappingOperation $run): array
     {
-        return self::read($run, inspection: false)['view'];
+        return self::read($run, 'snapshot')['view'];
+    }
+
+    public static function verify(MappingOperation $run, bool &$incident): bool
+    {
+        return self::read($run, 'manual', $incident)['complete'];
     }
 
     /** Inspection already ran recovery. Never send its internal evidence gate on the wire. */
@@ -35,7 +40,7 @@ final class RuntimeObservation
         // Recovery has already sampled PF and invalidated stale hints. Only the
         // final report below can issue a new token during this inspection.
         $previous = $poll === null ? null : $run->store->hint->token($run->state['revision']);
-        $report = self::read($run, inspection: true);
+        $report = self::read($run, 'inspection');
         $view = $report['view'];
         $steady = $previous !== null && $previous === $view['changeToken'] && !$report['allocationPending']
             && OperationFacts::bindingSample($poll) === OperationFacts::bindingSample($report['facts'])
@@ -64,7 +69,7 @@ final class RuntimeObservation
         return true;
     }
 
-    private static function read(MappingOperation $run, bool $inspection): array
+    private static function read(MappingOperation $run, string $source, bool &$incident = false): array
     {
         $facts = $local = null;
         try {
@@ -77,15 +82,32 @@ final class RuntimeObservation
         } catch (Throwable) {
             // A known local target remains actionable even without ingress data.
         }
-        return self::report($run, $facts, $local, enforce: $inspection);
+        return self::report($run, $facts, $local, $source, $incident);
     }
 
-    private static function report(MappingOperation $run, ?array $facts, ?array $local, bool $enforce): array
+    private static function report(MappingOperation $run, ?array $facts, ?array $local, string $source,
+        bool &$incident = false): array
     {
         $pf = null;
         try {
             $pf = OperationFacts::samplePf($run);
-            if ($enforce) {
+        } catch (Throwable) {
+            $run->blocked = true;
+            $run->state = $run->store->mappings(true);
+        }
+        try {
+            if ($source === 'manual') {
+                try {
+                    IncidentRecorder::captureIncident($run, $pf, !StateStore::markers($run->lock),
+                        observation: true, local: $local ?? []);
+                } catch (Throwable $error) {
+                    $incident = true;
+                    if ($run->saveFailed) {
+                        $run->containDrift(false, null);
+                    }
+                    throw $error;
+                }
+            } elseif ($pf !== null && $source !== 'snapshot') {
                 try {
                     IncidentRecorder::captureIncident($run, $pf, observation: true);
                 } catch (Throwable) {
@@ -135,6 +157,9 @@ final class RuntimeObservation
         $verified = $known && $runtimeKnown;
         $view['changeToken'] = $run->store->hint->sample($run->state['revision'], 'runtime',
             $verified && !$projection['sharingBlocked'] ? MappingView::sample($view, $facts, $local, $pf) : null);
+        if ($view['changeToken'] !== null && !empty($pf['hooks'])) {
+            ManagementEvidence::publish($run->store, $run->state['revision'], $source, $view);
+        }
         return ['view' => $view, 'facts' => $facts, 'allocationPending' => $projection['allocationPending'],
             'complete' => $verified, 'independent' => $known && $projection['independent']
             && $view['protection']['complete'] && !$projection['sharingBlocked'] && !empty($pf['hooks'])];

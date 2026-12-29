@@ -14,6 +14,11 @@ class IndexController extends \OPNsense\Base\IndexController
         $this->page('status');
     }
 
+    public function mappingsAction()
+    {
+        $this->page('mappings');
+    }
+
     public function settingsAction()
     {
         $this->page('settings');

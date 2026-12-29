@@ -20,6 +20,10 @@
         <name>Services: External NAT: Management View</name>
         <patterns>
             <pattern>ui/external_nat</pattern>
+            <pattern>ui/external_nat/index/mappings</pattern>
+            <pattern>api/external_nat/management/mappings</pattern>
+            <pattern>api/external_nat/management/detail</pattern>
+            <pattern>api/external_nat/management/verify</pattern>
             <pattern>ui/external_nat/index/settings</pattern>
             <pattern>ui/external_nat/index/maintenance</pattern>
         </patterns>

@@ -48,13 +48,27 @@ final class IncidentRecorder
     }
 
     /** Store a positive finding before a later sample can lose it. */
-    public static function captureIncident(MappingOperation $run, array $pf, bool $save = true, ?array $tasks = null, bool $allowKnown = false,
-        bool $detectResidual = true, bool $observation = false): void
+    public static function captureIncident(MappingOperation $run, ?array $pf, bool $save = true, ?array $tasks = null, bool $allowKnown = false,
+        bool $detectResidual = true, bool $observation = false, array $local = []): void
     {
         $before = $run->state;
         $changes = $batch = [];
-        $orphanChange = $tasks === null && self::rememberOrphans($run, $pf, $batch);
-        foreach ($pf['reports'] as $key => $report) {
+        // Local ownership is independent of PF availability and of having any attempted endpoint.
+        if ($observation && $local) {
+            foreach ($run->state['records'] as $key => $row) {
+                if (($tasks !== null && !isset($tasks[$key])) || !in_array($row['phase'], ['Active', 'Paused'], true)
+                    || !in_array($row['entry']['targetAddress'], $local, true)) {
+                    continue;
+                }
+                $row['phase'] = 'Stopped';
+                $row['reason'] = 'LocalDenied';
+                $row['withdraw'] = $row['endpointVersion'] !== null;
+                $changes[$key] = MappingRecovery::restriction($row);
+                $run->state['records'][$key] = $row;
+            }
+        }
+        $orphanChange = $pf !== null && $tasks === null && self::rememberOrphans($run, $pf, $batch);
+        foreach ($pf['reports'] ?? [] as $key => $report) {
             $row = $run->state['records'][$key];
             $rules = $report['runtime']['rules'];
             if ($tasks !== null && !isset($tasks[$key])) {

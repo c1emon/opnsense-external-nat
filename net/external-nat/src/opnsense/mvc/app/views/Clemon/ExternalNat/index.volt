@@ -8,6 +8,7 @@
     <div id="en-stop-result" role="alert"></div>
     <ul class="nav nav-tabs">
         <li {% if section == 'status' %}class="active"{% endif %}><a href="/ui/external_nat">{{ lang._('Status') }}</a></li>
+        <li {% if section == 'mappings' %}class="active"{% endif %}><a href="/ui/external_nat/index/mappings">{{ lang._('Mappings') }}</a></li>
         {% if canSettings %}
         <li {% if section == 'settings' %}class="active"{% endif %}><a href="/ui/external_nat/index/settings">{{ lang._('Settings') }}</a></li>
         {% endif %}
@@ -15,13 +16,16 @@
         <li {% if section == 'maintenance' %}class="active"{% endif %}><a href="/ui/external_nat/index/maintenance">{{ lang._('Maintenance') }}</a></li>
         {% endif %}
     </ul>
-    <script src="{{ cache_safe('/js/external_nat/common.js') }}"></script>
+    <script src="{{ cache_safe('/ui/js/external_nat/common.js') }}"></script>
     {% if section == 'settings' %}
         {{ partial('Clemon/ExternalNat/settings') }}
-        <script src="{{ cache_safe('/js/external_nat/settings.js') }}"></script>
+        <script src="{{ cache_safe('/ui/js/external_nat/settings.js') }}"></script>
+    {% elseif section == 'mappings' %}
+        {{ partial('Clemon/ExternalNat/mappings') }}
+        <script src="{{ cache_safe('/ui/js/external_nat/mappings.js') }}"></script>
     {% elseif section == 'maintenance' %}
         {{ partial('Clemon/ExternalNat/setup') }}
-        <script src="{{ cache_safe('/js/external_nat/setup.js') }}"></script>
+        <script src="{{ cache_safe('/ui/js/external_nat/setup.js') }}"></script>
     {% else %}
         <h3>{{ lang._('Gateway') }}</h3>
         <p>{{ lang._('Use Maintenance to check the firewall integration and Settings to manage local authorization.') }}</p>

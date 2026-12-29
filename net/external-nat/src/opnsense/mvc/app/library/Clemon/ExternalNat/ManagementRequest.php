@@ -4,7 +4,8 @@ namespace Clemon\ExternalNat;
 
 final class ManagementRequest
 {
-    public const ACTIONS = ['settings', 'preflight', 'commit', 'initialize', 'register', 'reload', 'verifyanchors'];
+    public const ACTIONS = ['settings', 'preflight', 'commit', 'initialize', 'register', 'reload', 'verifyanchors',
+        'mappings', 'detail', 'verifyruntime'];
     public const LIMIT = 262144;
 
     public static function execute(StateStore $store, string $action, string $raw): array
@@ -12,6 +13,15 @@ final class ManagementRequest
         try {
             if (!in_array($action, self::ACTIONS, true) || strlen($raw) > self::LIMIT) {
                 throw new \InvalidArgumentException();
+            }
+            if ($action === 'mappings' || $action === 'detail') {
+                return ManagementMappings::query($store, $action, $raw);
+            }
+            if ($action === 'verifyruntime') {
+                if ((array)MappingRequest::decode($raw)) {
+                    throw new \InvalidArgumentException();
+                }
+                return ManagementEvidence::verify($store);
             }
             $operation = $action === 'verifyanchors' ? 'verifyAnchors' : $action;
             return (new ManagementService($store))->execute($operation, $raw);

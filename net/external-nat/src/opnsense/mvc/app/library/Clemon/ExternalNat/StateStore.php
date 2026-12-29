@@ -9,6 +9,7 @@ use SQLite3;
 final class StateStore
 {
     public readonly RuntimeHint $hint;
+    public readonly string $evidenceFile;
     public readonly AddressStability $stability;
     private const SCHEMA_VERSION = 11;
     private const TABLES = [
@@ -48,6 +49,7 @@ final class StateStore
         private readonly string $filterFile = FilterLock::PATH
     ) {
         $this->hint = new RuntimeHint($lockFile . '.hint');
+        $this->evidenceFile = $lockFile . '.evidence';
         $this->stability = new AddressStability($lockFile . '.stability');
     }
 

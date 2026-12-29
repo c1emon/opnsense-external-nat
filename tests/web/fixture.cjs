@@ -37,7 +37,7 @@ async function open(t, name, dispatch, options = {}) {
     const html = (options.fragments || [name]).map(fragment).join('\n');
     await page.locator('main').evaluate((m,h) => { m.innerHTML=h; }, html);
     for (const script of ['common', ...(options.scripts || [name])]) {
-        await page.addScriptTag({path:src+'/www/js/external_nat/'+script+'.js'});
+        await page.addScriptTag({path:src+'/opnsense/www/js/external_nat/'+script+'.js'});
     }
     return page;
 }

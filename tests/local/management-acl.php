@@ -86,3 +86,23 @@ verify($settings->status === 405);
 $settings = new Api\SettingsController($basePath . 'settings/get', '');
 verify($settings->getAction()['test'] === 'settings');
 verify(MappingChannel::$calls === 2);
+
+require "$base/controllers/Clemon/ExternalNat/Api/ManagementController.php";
+$api = new Api\ManagementController($basePath . 'management/mappings');
+verify($api->mappingsAction()['error']['code'] === 'LocalDenied');
+ACL::$paths = array_keys($paths, 'page-external-nat-view');
+ACL::$readOnly = true;
+verify($api->mappingsAction()['test'] === 'mappings');
+verify($api->verifyAction()['error']['code'] === 'LocalDenied');
+$api->path = $basePath . 'management/verify';
+verify($api->verifyAction()['test'] === 'verifyruntime');
+$api->body = str_repeat(' ', ManagementRequest::LIMIT + 1);
+$api->verifyAction();
+verify($api->status === 413 && MappingChannel::$calls === 4);
+
+// Every fixed management operation must be packaged under its exact configd name.
+$configd = file_get_contents("$base/../../service/conf/actions.d/actions_external-nat.conf");
+foreach (ManagementRequest::ACTIONS as $action) {
+    verify(substr_count($configd, "[$action]\n") === 1);
+    verify(str_contains($configd, "mapping.php $action\nparameters:%s\ntype:script\n"));
+}
