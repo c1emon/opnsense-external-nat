@@ -8,6 +8,8 @@
 
 **开发分支**　[M4A.5](docs/m4a5.md) 已完成动态发现与自主跟随的本地及跨仓验证。[5g-R5](docs/m4a5-r5.md) 已验证 PPPoE 同址重拨自主恢复和重载协调。结合[第二轮记录](docs/m4a5-retest.md)，5g 在隔离固定后端范围通过。快速换址撤旧前的两条旧 IPv4 新流到达原固定后端，按现行判据不再单独阻断。默认设备资格保持关闭，[5h 正式 LB 联测](docs/m4a5-h.md)通过，未发布新包。P7.2 起只使用新建的 SQLite v11 库，拒绝其他格式，不自动迁移或重建。
 
+**首版目标**　1.0.0 按[兼容策略](docs/c7-compatibility.md)标明已测环境。未测平台版本仅提示，实际能力和本地授权仍须核实。
+
 **当前进度**　[0.10.0 候选版](docs/m4a4.md)已实现静态 DNAT 多地址、多端口、双额度和按入口独立撤销。共享默认关闭。候选版报告 `Unsupported`，`profiles` 为空，本地配置不能授予设备资格。[4h 固定设备和 4i 正式 LB 联测](docs/m4a4-device.md)使用同版本的独立实验包，已验证 IPv4 TCP 静态 DNAT 共享和独立 UDP 恢复。
 
 **已验证的 IPv6 直连基线**　[0.9.0 最终实验包](docs/m4a3-device.md)通过隔离来宾与正式 LB v0.4.0 联测。限定 OPNsense 26.7 CE amd64，按本地授权公布四项静态单入口 DNAT 和两项 [IPv6 Firewall 直连](docs/m4a3.md)。同版候选报告 `Unsupported`，profiles 为空。仅用于实验。

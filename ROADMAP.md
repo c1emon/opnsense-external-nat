@@ -2,7 +2,7 @@
 
 **2026-12-28 · [P5、P6 单网关隔离验收](docs/m4a-acceptance.md)限定通过。** 静态 IPv4 单入口 TCP 和 UDP 的 [0.7.0 最终实验包](docs/m4a1-device.md)已通过隔离来宾资格复核。 [0.6.7 最终实验包](docs/p4-validation.md#p46-隔离复验)在 OPNsense 26.7 CE amd64 隔离来宾通过静态单入口 Full 资格验证。历史 [M1 静态契约一致性](docs/m1-validation.md)使用 0.4.5 分测，不外推到新包。[M2 静态 IPv4 隔离联验](tests/m2/README.md)已通过，[M3 设备预验证与联测](docs/m3-device.md)已覆盖单网关管理失联期间的控制器重启和 IPv4 TCP 同址交接，未扩展 Full 资格范围。
 
-**首版正式交付**　Controller 配合一台 OPNsense 网关。按 P7 管理界面、P8B 真实 Controller 经 HTTPS 测定容量、P8C 备份与生命周期、C7 Controller 交付、M5A 联合验收、Release 发布推进。OpenWrt（M4B）、多网关及跨网关交接、PF 深度调优暂缓，保留为后续路线。Controller 高可用（HA）、部署形式、CLI 范围和首版版本号尚未确定。
+**首版正式交付**　Controller 配合一台 OPNsense 网关。按 P7 管理界面、P8B 真实 Controller 经 HTTPS 测定容量、P8C 备份与生命周期、C7 Controller 交付、M5A 联合验收、Release 发布推进。OpenWrt（M4B）、多网关及跨网关交接、PF 深度调优暂缓，保留为后续路线。两端首版目标为 1.0.0。集群内默认双副本，VM 默认单实例，两者均支持单实例和主备。交付运维 CLI。见[C7.1 平台兼容策略](docs/c7-compatibility.md)。
 
 ## 开发与验收分工
 
@@ -22,7 +22,11 @@
 | P5 双栈与多入口 | [单入口](docs/m4a3-device.md)及[多入口](docs/m4a4-device.md)在 [M4A 范围](docs/m4a-acceptance.md)限定通过 | 验证各静态能力组合的共存、切换和独立撤销 |
 | P6 动态地址自主跟随 | [5g 固定后端](docs/m4a5-r5.md)和 [5h 正式 LB](docs/m4a5-h.md) 通过，[M4A 验收](docs/m4a-acceptance.md)后默认资格仍关闭 | 断联时可在原授权内首次开放、换址、撤销和处理地址重现 |
 | P7 管理界面 | [本地回归](docs/p7-local.md)完成，[P7.8A 原生界面](docs/p7-8a-device.md)及 [P7.8B 联合验收](docs/p7-8b-device.md)限定通过 | 管理员可配置策略、查看运行状态并维护设备，受管账户不能越权 |
-| P8 性能与正式交付 | [P8A 优化及回归](docs/p8a6.md#6f-性能评估与收尾)已完成。正式定额与交付待验收 | 有容量实测、独立安装包、兼容范围和可执行的升级退役流程 |
+| P8 性能与正式交付 | [P8A 优化及回归](docs/p8a6.md#6f-性能评估与收尾)已完成。[P8B HTTPS](docs/p8b-device.md) 与 [P8C 生命周期](docs/p8c-device.md) 限定通过，正式包待验收 | 有容量实测、独立安装包、兼容范围和可执行的升级退役流程 |
+
+## 首版兼容性
+
+按[平台测试范围与设备能力](docs/c7-compatibility.md)分离未测试版本提示与实际资格。C7.1 完成设计审查，候选包资格尚未改变。
 
 ## 联合验收节点
 
@@ -35,7 +39,7 @@
 | M3 故障与保护 | C4、C5 | P3、P4 | 单网关失联、控制器重启后不越权重开，不提前释放端点 |
 | M4A 双栈与动态地址 | C6 | P5、P6 | 各组合独立变更、撤销，断联跟随不超授权 |
 | M4B 跨平台（暂缓） | C6 | OpenWrt 独立插件 | 同一客户端与样例在两平台得出一致业务结论 |
-| M5A 首版联合验收 | C7 | OPNsense P7、P8 | 单网关下按选定部署形式验证安装、运行、维护、升级和退役 |
+| M5A 首版联合验收 | C7 | OPNsense P7、P8 | 单网关下分别验证集群内与 VM 安装、主备接管、维护、升级和退役 |
 
 ## P1 基础执行能力
 
