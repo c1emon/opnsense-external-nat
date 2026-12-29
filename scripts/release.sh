@@ -36,7 +36,9 @@ test "$(uname -s)-$(uname -m)" = FreeBSD-amd64 || fail 'Requires a FreeBSD amd64
 test -z "${ENAT_DISPOSABLE_LAB:-}" || fail 'Lab environment'
 test ! -e "$plugin/work" && test ! -e dist || fail 'Dirty package directory'
 cp -R "${OPNSENSE_PLUGINS:?}/Mk" "$OPNSENSE_PLUGINS/Templates" .
-(cd "$plugin" && make check && make package)
+# Use the upstream source-archive fallback even if the guest has Git installed.
+# This checkout belongs to the plugin, not to the upstream plugins repository.
+(cd "$plugin" && make GIT=/nonexistent check && make GIT=/nonexistent package)
 pkgfile="$plugin/work/pkg/$expected"
 test -s "$pkgfile" && test ! -L "$pkgfile" || fail 'Missing or linked package'
 mkdir dist

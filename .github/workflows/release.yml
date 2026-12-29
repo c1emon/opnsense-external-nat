@@ -25,13 +25,13 @@ jobs:
         with:
           repository: c1emon/external-nat-controller
           ref: 1eea71cbad3b68a78a43eb40e44ea7ca528e15fd
-          token: ${{ secrets.CONTROLLER_FIXTURES_TOKEN }}
           persist-credentials: false
           path: controller
           sparse-checkout: contracts/gateway/v1/examples
       - name: Run offline regression and validate release source
         run: |
           set -eu
+          sh tests/verify-dist.sh
           docker pull php:8.3-cli-alpine
           docker run --rm --pull=never --network none --read-only --tmpfs /tmp:rw,nosuid,nodev \
             --cap-drop ALL --security-opt no-new-privileges \
@@ -42,38 +42,83 @@ jobs:
 
   package:
     needs: regression
-    runs-on: [self-hosted, freebsd, x64, opnsense-plugins]
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    outputs:
+      checksum: ${{ steps.verify.outputs.checksum }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: opnsense/plugins
+          ref: 79dbe8caaa0445850861a360923566638a10ec7f # stable/26.7
+          persist-credentials: false
+          path: upstream
+          sparse-checkout: |
+            Mk
+            Templates
+      - name: Build the plugin in a temporary FreeBSD guest
+        uses: vmactions/freebsd-vm@6039daf7922cbb2e6f15e364505b13e777a06c45 # v1.6.2
+        with:
+          release: '15.1'
+          arch: x86_64
+          sync: rsync
+          copyback: 'true'
+          envs: VERSION
+          prepare: |
+            set -eu
+            export ASSUME_ALWAYS_YES=yes
+            pkg install -y jq php85 php85-sqlite3
+          run: |
+            set -eu
+            test "$(freebsd-version -u | cut -d- -f1)" = 15.1
+            php -r 'exit(PHP_MAJOR_VERSION === 8 && PHP_MINOR_VERSION === 5 && extension_loaded("sqlite3") ? 0 : 1);'
+            export OPNSENSE_PLUGINS="$PWD/upstream"
+            sh scripts/release.sh build "$VERSION"
+            jq -e '.deps | has("php85-sqlite3")' manifest.json >/dev/null
+      - name: Verify returned package
+        id: verify
+        run: |
+          digest=$(sh scripts/verify-dist.sh "$VERSION" dist)
+          echo "checksum=$digest" >> "$GITHUB_OUTPUT"
+          echo "SHA256 of SHA256SUMS: $digest" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: plugin-package
+          path: dist/
+          if-no-files-found: error
+          compression-level: 0
+
+  draft:
+    needs: package
+    runs-on: ubuntu-latest
     environment: plugin-draft
     permissions:
       contents: write
-    defaults:
-      run:
-        shell: sh
     steps:
-      - name: Fetch the exact tested revision into a fresh directory
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: plugin-package
+          path: dist
+      - name: Verify the exact files before upload
         env:
-          GH_TOKEN: ${{ github.token }}
+          CHECKSUM: ${{ needs.package.outputs.checksum }}
         run: |
-          set -eu
-          root=$(mktemp -d "$RUNNER_TEMP/plugin.XXXXXXXX")
-          cd "$root"
-          mkdir source
-          # shellcheck disable=SC2016
-          zsh -lic 'gh api "repos/$GITHUB_REPOSITORY/tarball/$GITHUB_SHA"' > source.tar.gz
-          tar -xzf source.tar.gz -C source --strip-components 1
-          echo "BUILD_ROOT=$root/source" >> "$GITHUB_ENV"
-      - name: Build and verify package
-        run: |
-          set -eu
-          cd "$BUILD_ROOT"
-          sh scripts/release.sh build "$VERSION"
+          sh scripts/verify-dist.sh "$VERSION" dist "$CHECKSUM"
+          sudo apt-get update
+          sudo apt-get install -y zsh
       - name: Create draft only
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
           set -eu
-          cd "$BUILD_ROOT/dist"
+          cd dist
           tag="v$VERSION"
           # shellcheck disable=SC2016
           zsh -lic 'gh api "repos/$GH_REPO/git/matching-refs/tags/v$VERSION"' > ../refs.json
