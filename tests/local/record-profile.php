@@ -29,6 +29,19 @@ final class StaticProfile
     {
         return $rule['enabled'];
     }
+
+    public static function combinations(array $rules): array
+    {
+        return self::ruleKeys($rules[0]);
+    }
+
+    public static function profiles(array $enabled, array $verified): array
+    {
+        return array_map(static function ($tuple) {
+            [$family, $mode, $protocol, $addressType] = explode('/', $tuple);
+            return compact('family', 'mode', 'protocol', 'addressType') + ['multipleExternalEntries' => []];
+        }, array_intersect($enabled, $verified));
+    }
 }
 
 require __DIR__ . '/../support/simulation.php';

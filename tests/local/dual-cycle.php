@@ -67,7 +67,7 @@ InterfaceFacts::$addresses6 = ['fd40::2'];
 $ready = $store->mappings();
 ksort($ready['records']);
 $pf = StaticAnchor::read($ready['records']);
-$sharing = new StaticSharing();
+$sharing = DeviceCapabilities::sharing($ready);
 $projection = MappingView::project($ready, $pf, InterfaceFacts::current('wan'), RuntimeReader::localAddresses(), [], false, time(), $sharing);
 verify($projection['mappings'][0]['endpoints'][0]['runtime']['result'] === 'Match');
 foreach (array_slice($projection['mappings'], 2) as $waiting) {

@@ -2,11 +2,11 @@
 
 【平台】未列入[隔离测试范围](docs/c7-compatibility.md)的版本会在 Status 页面提示，运维人员自行评估。设备能力和构建资格单独核实。
 
-**交付**　[插件制品与发布草稿](docs/release.md)说明正式候选前置条件、FreeBSD 构建和人工批准流程。
+**交付**　从独立 pkg 部署请按[首次安装](docs/p8c.md#首次安装)操作。[插件制品与发布草稿](docs/release.md)说明正式候选前置条件、FreeBSD 构建和人工批准流程。
 
 **生命周期**　[P8C 本机管理流程](docs/p8c.md)覆盖独立备份、同格式升级比对、隔离恢复准备、退役解绑和卸载前本机检查。[隔离设备复验](docs/p8c-device.md)限定通过，候选交接见 [M5A](docs/m5a.md)。
 
-**验收状态**　[M4A 单网关隔离验收](docs/m4a-acceptance.md)限定通过。[1.0.0 候选](docs/c7-compatibility.md)已在隔离设备构建并通过 [M5A 最低方案](docs/m5a.md)限定验收，未发布。
+**验收状态**　[M4A 单网关隔离验收](docs/m4a-acceptance.md)限定通过。[1.0.0 候选](docs/c7-compatibility.md)已在隔离设备构建并通过 [M5A 最低方案](docs/m5a.md)限定验收。后续修复尚未重新打包实测，未发布。
 
 **性能验证**　[P8A 性能优化与回归](docs/p8a6.md#6f-性能评估与收尾)已完成。[隔离设备测量](docs/p8a6-device.md)覆盖 IPv4 TCP DNAT 最多 508 个静态入口。首版沿用 [P8B](docs/p8b-device.md) 请求限制，额度默认 0/0，实验峰值不作为生产容量。
 

@@ -2,6 +2,10 @@
 
 2026-12-29，**最低方案限定通过**。配对 [Controller 8c9bd07 运行代码](../../external-nat-controller/docs/m5a.md)，仅在一次性隔离实验室验证。未发布。
 
+**复审后变更**　后续的独立映射资格检查、未注册空库恢复和退役保护仅做本地验证。下列包摘要和实测结果只对应原候选。须另行授权并用新包复验相关设备路径及 Controller 交接。
+
+复审后本地回归通过禁网 PHP 8.3 容器 109 次运行、P8C 命令行检查及 48 项 Web 测试。PF 和设备环境使用替身。调整后的 P4.3 来宾脚本仅做语法检查。
+
 ## 构建与参数
 
 - 插件 49b1a8d，官方 plugins 79dbe8caaa0445850861a360923566638a10ec7f。OPNsense 26.7 CE Nano amd64 KVM，FreeBSD 15.1-RELEASE-p1。运行 scripts/release.sh build 1.0.0，通过 make check、打包、安装和 pkg 校验。使用原始 VerifiedBuild，隔离夹具适配版本及 VNET 后端，不替换包内资格文件。

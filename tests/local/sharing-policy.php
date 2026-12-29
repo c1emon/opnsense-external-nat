@@ -3,15 +3,7 @@ namespace Clemon\ExternalNat;
 
 require __DIR__ . '/../support/simulation.php';
 
-function file_get_contents($path)
-{
-    if (dirname($path) !== '/usr/local/opnsense/version') {
-        return \file_get_contents($path);
-    }
-    $core = basename($path) === 'core';
-    return json_encode(['product_version' => $core ? '26.7' : '0.10.0',
-        'product_id' => $core ? 'opnsense' : 'os-external-nat', 'product_arch' => 'amd64'], JSON_THROW_ON_ERROR);
-}
+SimulatedBuild::$plugin = '0.10.0';
 
 $profile = (array)example('static-multiple-entries')[0]->response->body->profiles[0];
 $profiles = array_map(static fn($p) => (array)$p, example('static-sharing-profiles')[0]->response->body->profiles);
@@ -56,7 +48,10 @@ $peer = (object)['intent' => 'Create', 'mapping' => (object)(['mappingId' => 'm-
 verify(array_column(applyBatch($store, $service, [$op, $peer])['results'], 'reason')
     === ['EntryConflict', 'EntryConflict']);
 verify(!$store->mappings()['records']);
+verify(applyBatch($store, $service, [$op])['results'][0]['reason'] === 'UnsupportedProfile');
+SimulatedBuild::$plugin = VerifiedBuild::FULL_VERSION;
 verify(applyBatch($store, $service, [$op])['results'][0]['outcome'] === 'Accepted');
+SimulatedBuild::$plugin = '0.10.0';
 $state = $store->mappings();
 $row = $state['records']['@m-a'];
 foreach (['m-b' => ['externalAddress' => '10.40.0.3'], 'm-c' => ['externalPort' => 8445]] as $id => $change) {

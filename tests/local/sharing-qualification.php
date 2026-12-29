@@ -109,6 +109,7 @@ configure($store, $service, ['maxEndpoints' => 1]);
 
 // Verified deletion makes B a single owner again. It outranks Z, but cannot
 // open inside the remote batch. X may not reuse A's ingress in the same batch.
+SimulatedBuild::$plugin = VerifiedBuild::FULL_VERSION;
 $c->mapping->mappingId = 'm-z';
 $reuse = (object)['intent' => 'Create', 'mapping' => (object)([
     'mappingId' => 'm-x', 'targetAddress' => '10.92.0.42',

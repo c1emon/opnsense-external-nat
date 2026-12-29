@@ -3,11 +3,32 @@ const assert = require('node:assert/strict');
 const {open} = require('./fixture.cjs');
 
 const status = {revision:'7', pending:false, disabling:false, emergencyDisabled:true, retiring:false,
-    saveFailed:false, policyUnreadable:false, risks:{Withdraw:0}, orphanCount:0};
+    saveFailed:false, policyUnreadable:false, risks:{Withdraw:0}, orphanCount:0, incidents:[], rollbackId:null};
 const response = {accepted:true, revision:'8', protection:{complete:true, emergencyDisabled:true, retiring:false}, risks:[]};
 const mapping = {mappingId:'m'.repeat(128), family:'IPv4', protocol:'TCP', mode:'DNAT', addressType:'Dynamic',
     interface:'wan', externalPort:8010, targetAddress:'192.0.2.3', targetPort:80};
 const row = {phase:'Stopped', mappingVersion:'2', mapping:{...mapping, externalAddress:'', metadata:{owner:'<img>'}}};
+
+test('retirement needs confirmed absence of device events and rollback after each refresh', async t => {
+    let current = status;
+    const page = await open(t, 'maintenance', path => {
+        assert.equal(path, 'management/status');
+        return current;
+    });
+    await page.check('#en-retire-consent');
+    for (const change of [{incidents:[{eventId:'pending'}]}, {rollbackId:'old'}, {incidents:null}, {rollbackId:undefined}]) {
+        current = {...status, ...change};
+        await page.click('#en-review');
+        await page.waitForSelector('#en-maint fieldset:enabled');
+        assert.match(await page.innerText('#en-state'), /Permanent retirement disables Resume/);
+        assert.ok(await page.isDisabled('#en-retire-consent'));
+        assert.ok(await page.isDisabled('#en-retire'));
+    }
+    current = status;
+    await page.click('#en-review');
+    await page.waitForSelector('#en-retire-consent:enabled');
+    assert.ok(await page.isDisabled('#en-retire'));
+});
 
 test('cleanup binds a single reread declaration, isolation consent and revision on mobile', async t => {
     const writes = [];

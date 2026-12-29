@@ -25,9 +25,9 @@ final class MappingOpening
                     throw new RuntimeException('Drift during open');
                 }
             }
-            self::assertOpen($run, $wanted, $pf);
+            self::assertOpen($run, $wanted, $pf, $key);
             StaticAnchor::load($wanted, $run->lock, $executed, $run->store->disabling(...), $run->filterLock);
-            self::assertOpen($run, $wanted, IncidentRecorder::verifyLoaded($run, $wanted));
+            self::assertOpen($run, $wanted, IncidentRecorder::verifyLoaded($run, $wanted), $key);
             $run->state['records'][$key]['result'] = 'Succeeded';
             unset($run->state['records'][$key]['retry']);
             $run->state['records'][$key]['appliedAt'] = gmdate('c');
@@ -118,7 +118,7 @@ final class MappingOpening
         // A cleanup read can still verify the entire child inventory while both
         // parents are absent. It can authorize withdrawal only, never success.
         $pf = IncidentRecorder::verifyLoaded($run, $records, cleanup: $dynamic);
-        if (self::assertOpen($run, $records, $pf, confirmDynamic: $dynamic)) {
+        if (self::assertOpen($run, $records, $pf, $key, confirmDynamic: $dynamic)) {
             return true;
         }
         // The exit was journaled under this lock. Release the confirmation guard
@@ -133,14 +133,21 @@ final class MappingOpening
     }
 
     /** False denotes only confirmed address exits after a successful save and exact PF readback. */
-    private static function assertOpen(MappingOperation $run, array $records, array $pf, bool $confirmDynamic = false): bool
+    private static function assertOpen(
+        MappingOperation $run, array $records, array $pf, ?string $opening = null, bool $confirmDynamic = false
+    ): bool
     {
         $detached = $confirmDynamic && !empty($pf['detached']) && !$pf['hooks'];
         if (($run->outage && !$detached) || MappingRecovery::refreshProtection($run) || StateStore::markers($run->lock)) {
             throw new RuntimeException('Recovery blocked');
         }
         $facts = OperationFacts::opening($run, $pf);
-        $blocked = DeviceCapabilities::sharing($run->state)->blocked($run->state['records']);
+        $sharing = DeviceCapabilities::sharing($run->state);
+        // An independent repair retains its successful version. Only new attempts require fresh qualification.
+        if ($opening !== null && !$sharing->supports($records[$opening]['entry'])) {
+            throw new RuntimeException('Unqualified opening');
+        }
+        $blocked = $sharing->blocked($run->state['records']);
         $exiting = false;
         if ($confirmDynamic) {
             foreach ($records as $id => $row) {

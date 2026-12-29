@@ -79,3 +79,65 @@ verify($store->requestDisable());
 verify($manage->execute('verifyAnchors', '{}')['anchors'] === 'Unknown');
 rejects($reload);
 verify(NativeReload::$calls === 1);
+
+// Orphans or rollback protection still block enable even with both hooks absent.
+$guarded = simulatedStore(sys_get_temp_dir() . '/enat-' . bin2hex(random_bytes(8)));
+$guarded->initialize();
+$guard = new MappingService($guarded);
+foreach ([
+    ['orphans' => [['address' => null, 'externalPort' => null, 'protocol' => 'TCP', 'targetAddress' => '10.0.0.1',
+        'targetPort' => 443, 'endpointVersion' => null, 'withdrawal' => 'Unknown']]],
+    ['orphans' => [], 'audit' => str_repeat('a', 64), 'rollbackId' => str_repeat('b', 32)],
+] as $change) {
+    $state = $guarded->locked(fn() => $guarded->saveMappings(array_replace(
+        $guarded->mappings(), ['emergencyDisabled' => true], $change
+    )));
+    $round = 0;
+    rejects(fn() => $guard->maintenance('enable', json_encode(['expectedRevision' => $state['revision']])));
+    verify($guarded->mappings() === $state && !$round);
+}
+
+// A disabled, never-registered database cannot be registered until enable succeeds.
+$root = sys_get_temp_dir() . '/enat-' . bin2hex(random_bytes(8));
+verify(mkdir($root, 0700));
+$fresh = simulatedStore("$root/fresh");
+$fresh->initialize();
+$meta = LifecycleBackup::create($fresh, "$root/backup");
+$prepared = LifecycleRestore::prepare("$root/backup", "$root/recovery", $meta['revision']);
+verify(!$prepared['installed'] && $prepared['emergencyDisabled']);
+$restored = simulatedStore("$root/recovery/ready");
+LifecycleRestore::resetEvidence($restored, $prepared['revision']);
+$disabled = (new MappingService($fresh))->maintenance('disable', '{}');
+verify($disabled['accepted'] && $fresh->mappings()['emergencyDisabled']);
+foreach ([$fresh, $restored] as $empty) {
+    $service = new MappingService($empty);
+    $setup = new ManagementSetup($empty);
+    $before = $empty->mappings();
+    verify(!$before['registerAnchors'] && $before['emergencyDisabled'] && !$before['records']);
+    rejects(fn() => $setup->execute('register', ['revision' => $before['revision']]));
+    $enable = fn() => $service->maintenance('enable', json_encode(['expectedRevision' => $before['revision']]));
+    $scoped = 0;
+    foreach (['disabled', 'occupied', 'same', 'partial', 'filter', 'unstable', 'truncated', 'failed', 'unreadable'] as $mode) {
+        $round = 0;
+        try {
+            $enable();
+            verify(false, $mode);
+        } catch (\DomainException $e) {
+            verify($e->getMessage() === 'PendingOperation' && $empty->mappings() === $before, $mode);
+        }
+    }
+    $mode = 'absent';
+    $round = 0;
+    $reply = $enable();
+    verify($reply['accepted'] && !$reply['risks'] && !$reply['protection']['emergencyDisabled']);
+    verify(!$scoped && $round === 2 && !$empty->mappings()['registerAnchors']);
+    verify($setup->execute('register', ['revision' => $reply['revision']])['registerAnchors']);
+    $disabled = $service->maintenance('disable', '{}');
+    rejects(fn() => $service->maintenance('enable', json_encode(['expectedRevision' => $disabled['revision']])));
+    verify($empty->mappings()['emergencyDisabled'] && $scoped > 0);
+    $retired = $service->maintenance('retire', json_encode([
+        'expectedRevision' => $disabled['revision'], 'confirmRetire' => true,
+    ]));
+    verify($retired['accepted'] && $empty->mappings()['retiring']);
+}
+verify(NativeReload::$calls === 1);

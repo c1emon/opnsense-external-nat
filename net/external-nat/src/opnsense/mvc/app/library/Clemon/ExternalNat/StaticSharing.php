@@ -20,6 +20,12 @@ final class StaticSharing
         $this->settings = $settings;
     }
 
+    /** A qualified single-owner profile has an empty list of sharing modes. */
+    public function supports(array $entry): bool
+    {
+        return isset($this->settings[self::key($entry)]);
+    }
+
     public static function key(array $entry): string
     {
         return implode('/', [$entry['family'], $entry['mode'], $entry['protocol'], $entry['addressType']]);

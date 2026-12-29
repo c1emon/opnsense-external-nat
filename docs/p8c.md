@@ -1,6 +1,28 @@
 # P8C 单网关生命周期操作
 
-适用当前开发版 SQLite v11。面向本机 root 控制台。所有命令均由管理员执行，未增加 HTTP、configd 或 Controller 权限。默认包设备资格保持关闭。先阅读[要求](requirements.md)及 [P8B 批中快照记录](p8b-device.md)。设备测试与生产接入分别授权。
+适用 SQLite v11。命令由网关本机 root 执行，Controller 不具备本地管理权限。先阅读[构建资格](c7-compatibility.md)及 [P8B 批中快照记录](p8b-device.md)。
+
+**升级前注意**　1.0.0 核实产品身份、amd64 架构和构建资格后可以报告 Full。未测试的平台版本仅提示。已有 SQLite v11 会保留授权、额度、声明和保护状态，启动或巡检可能按原授权恢复业务。不能把停止 Controller、换包或旧实验包的 Unsupported 当成设备停用。先核对旧库和在途责任，在维护窗口按[同格式升级](#同格式升级)执行。
+
+## 首次安装
+
+仅适用于确认无历史部署和清理责任的新网关。若存储目录 `/usr/local/var/external-nat` 已存在、原有存储丢失或无法确定来源，隔离并按[历史恢复](#历史恢复)核查，不得重新初始化。以下以 1.0.0 为例，使用受信来源的同版 pkg 和 SHA256SUMS。先确认 FreeBSD ABI、产品架构和依赖，在设备本机核对摘要与清单中该文件对应的值，一致后才安装。
+
+```sh
+sha256 -q os-external-nat-1.0.0.pkg
+```
+
+```sh
+pkg add ./os-external-nat-1.0.0.pkg
+pkg query '%v' os-external-nat
+pkg check -s os-external-nat
+```
+
+1. 确认包版本和文件校验通过。管理员使用 Management View、Management Maintenance 和 Management Settings 权限打开 **Services → External NAT → Maintenance**。独立 SQLite 不包含在原生配置备份内。
+2. 在 **New installation only** 确认全新部署，点击 **Initialize storage**。核实 revision 0、未注册、零额度和空授权。状态未知时先复查，禁止反复建库。
+3. 点击 **Verify integration**。确认专用名称未被占用、无保护阻塞，再点 **Register anchors** 并重新核对。仅在明确挂载偏差时，由管理员确认维护窗口和其他待生效规则后使用 **Reload firewall**。这会重载全局防火墙。超时或忙时先复核，不能盲目重发。
+4. 再次核对，要求 PF hooks 为 Verified，确认 rdr 和 filter 调用点、空锚及每分钟巡检正常。随后在 Settings 按需配置 WAN、允许规则、共享与双额度，预检、提交并回读。未授权前不开放入口。
+5. 为 Controller 单独创建仅有 Gateway Read 和 Gateway Write 的 API 账号，按配对 Controller 仓库 `external-nat-controller/docs/operations.md` 的「接入验证」核实 HTTPS、实际能力、授权和转发路径。管理与紧急停用权限不得授给 Controller。
 
 ## 备份及校验
 
@@ -33,10 +55,12 @@ php "$admin" verify-backup "$base/pre-upgrade"
 4. 保持隔离，执行 `printf '%s' '{}' | php "$admin" emergency-disable` 并独立核实停用、逐项限制及撤销。读取当前 revision 后运行 `php "$admin" reset-restore-evidence "$revision"`，同时作废先前的地址连续性与管理观察缓存。重新巡检并独立检查 PF。存在未决风险时只继续核查和撤销，禁止沿用旧的稳定时间。
 5. 重新核实管理员权限、API 身份、接口、授权和额度。对照集群当前身份、日志、VIP、版本与实际入口逐项复核。仅恢复受控管理链路，保持业务网络隔离。Deleting 和已退役项只清理。确认无遗漏后由管理员明确解除停用。仍获授权的声明由 Controller 显式 Restore，动态地址重新积累稳定证据。核对正反向新连接和真实目的端后再解除剩余隔离。不得凭缺库或入口暂时不可达提前释放 VIP。
 
+未注册调用点的空库也可能因恢复或紧急停用处于停用状态。确认没有历史业务、事件、回退和未决风险后，先在 Maintenance 解除停用，再按[首次安装](#首次安装)从 Verify integration 开始注册，跳过初始化。解除时必须确认 PF 已启用，连续两次检查均证明调用点和专用锚完全缺席。已有记录、单侧残留、读取失败或结果不一致时停止，保持隔离。
+
 ## 永久退役与卸载
 
-- 提前处理已有暂停事件与历史回退，先留存备份和清理责任清单。永久退役后 Resume 被拒绝。如果此后产生新的未决事件，当前版本将阻止卸载，须保留隔离、证据和数据库升级处理，严禁手改库、重建库或强行卸载。
-- 集群侧 Retire 与网关侧永久退役各自执行，协调停止新分配并保留原身份清理通道。网关走 Maintenance 的永久确认或本机 retire，确认 retiring 已持久化。逐项撤销和核实，待集群日志、旧请求、Claim 和 VIP 责任全部核清并完成交接。核对所有受管声明、孤儿规则、事件和其他风险均为空。最后停掉旧写者并撤销其连接权限。人工确认交接无法由单机命令代替。
+- 停止申请来源，冻结整台网关。先核清旧主、在途操作、历史回退和已有设备暂停事件，保留备份和责任清单。设备事件须在永久退役前修复并通过 Controller 协调解除，确认两侧回执。证据不足时保持隔离。永久退役后 Resume 被拒绝。若此后产生新的未决事件，保留隔离、证据和数据库，禁止强行卸载。
+- 按配对 Controller 仓库 `external-nat-controller/docs/operations.md` 的「停机与退役」保留原身份清理通道。先重新核实设备状态，再通过 Maintenance 的永久确认或本机 retire 启动设备退役，确认 retiring 已持久化。逐项撤销和核实，待集群日志、旧请求、Claim 和 VIP 责任全部核清。正常网关由 Controller 自动完成退役，仅剩控制器侧暂停事件时还须显式提交 Retire。核对所有受管声明、孤儿规则、事件和其他风险均为空。最后停掉旧写者并撤销其连接权限。人工确认交接无法由单机命令代替。
 - 通过 status 取得最新 revision。以下操作会清空本地授权与额度、停止注册调用点，必要时发起 **全局原生防火墙重载**。须有相应维护授权并确保没有并发的系统规则变更。
 
 ```sh

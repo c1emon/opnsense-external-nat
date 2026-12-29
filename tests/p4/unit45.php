@@ -85,6 +85,7 @@ rejects(fn() => verifyLab45Build($current, lab45ExpectedBuild(['--candidate=0.8.
 rejects(fn() => verifyLab45Build($prequalification, lab45ExpectedBuild(['--full=0.8.0'])));
 verifyLab45Build(['pluginVersion' => '0.7.0'] + $qualified, lab45ExpectedBuild(['--full=0.7.0']));
 verifyLab45Build(['pluginVersion' => '0.7.0'] + $candidate, lab45ExpectedBuild(['--candidate=0.7.0']));
+$products['external-nat']['product_version'] = VerifiedBuild::FULL_VERSION;
 $status = fn() => Snapshot::status(Snapshot::local($store));
 $observe = fn() => $service->execute('observe', (object)[]);
 $op = example('create-delete')[1]->request->body->upsert[0];

@@ -110,6 +110,8 @@ P3 仍报告 protection.complete=false。已证实的严重违规按共同契约
 | cleanup | cleanup-orphan | `{expectedRevision,mappingVersion,mapping}`，一次一个，mapping 为原 ID 和全部不可变网络字段，拒绝通配和 metadata |
 | retire | retire | `{expectedRevision,confirmRetire:true}`，明确不可逆退役 |
 
+未注册调用点的空库解除紧急停用时，须独立确认 PF 运行且两次读取均无专用锚和调用点。首次退役前须核清设备事件和回退保护，并复核已注册范围。存在阻塞时先核实现场，必要时单独紧急停用。永久退役后不再接受 Resume。详见[生命周期操作](p8c.md)。
+
 维护结果分列当前可确认的 revision、保护状态、是否持久接纳及未决风险。未确认字段用 null，不能把停用请求已发布、限制已保存、规则已撤净混成一次成功。输入错误、版本冲突和权限拒绝分别按 400、409、403 处理。锁忙或执行结果无法表达时报 503，停用标记仍可能生效，先查询再决定后续动作。CLI 失败或仍有风险用非零退出码。通过现有 status、observe 或管理员本地查询核实，不增加业务编辑接口。
 
 确认原生配置自动回退后，管理员 HTTPS 仍由当前原生认证和 ACL 判定，各动作继续核对自身前置。旧凭据风险由管理员隔离核实。解除回退仍只用本地 acknowledge-rollback。Controller 不得调用维护动作，维护接口不接受 Restore、Resume 或释放 VIP 指令。

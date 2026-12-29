@@ -37,7 +37,13 @@ verify(callApi('maintenance', 'maintenance/cleanup', $body)['accepted']);
 verify(!$store->mappings()['records']);
 callApi('maintenance', 'maintenance/cleanup', $body, 409);
 verify(callApi('maintenance', 'maintenance/enable', current())['accepted']);
-verify($store->mappings()['rollbackId'] !== null);
+$rollback = $store->mappings()['rollbackId'];
+verify($rollback !== null);
+$body = current();
+$body->confirmRetire = true;
+callApi('maintenance', 'maintenance/retire', $body, 409);
+verify(!$store->mappings()['retiring']);
+verify($service->acknowledgeRollback($body->expectedRevision, $rollback)['acknowledged'] === $rollback);
 $history = file_get_contents('/usr/local/var/external-nat/state.sqlite');
 function retire(): void
 {

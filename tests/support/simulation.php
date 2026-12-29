@@ -5,6 +5,34 @@ namespace Clemon\ExternalNat;
 require __DIR__ . '/common.php';
 require_once __DIR__ . '/../../net/external-nat/src/opnsense/mvc/app/library/Clemon/ExternalNat/autoload.php';
 
+// Supply only product files. Keep the packaged qualification matrix unless a test overrides it.
+if (!function_exists(__NAMESPACE__ . '\\file_get_contents')) {
+    final class SimulatedBuild
+    {
+        public static string $platform = '26.7';
+        public static string $plugin = VerifiedBuild::FULL_VERSION;
+        public static string $architecture = 'amd64';
+        public static bool $readable = true;
+        public static int $samples = 0;
+        public static int $readableThrough = PHP_INT_MAX;
+    }
+
+    function file_get_contents(string $filename, ...$args): string|false
+    {
+        if (!in_array($filename, ['/usr/local/opnsense/version/core', '/usr/local/opnsense/version/external-nat'], true)) {
+            return \file_get_contents($filename, ...$args);
+        }
+        $core = basename($filename) === 'core';
+        if ($core && ++SimulatedBuild::$samples > SimulatedBuild::$readableThrough) {
+            return false;
+        }
+        return !SimulatedBuild::$readable ? false : json_encode([
+            'product_version' => $core ? SimulatedBuild::$platform : SimulatedBuild::$plugin,
+            'product_id' => $core ? 'opnsense' : 'os-external-nat', 'product_arch' => SimulatedBuild::$architecture,
+        ], JSON_THROW_ON_ERROR);
+    }
+}
+
 class InterfaceFacts
 {
     use InterfaceSample;
@@ -55,6 +83,11 @@ class RuntimeReader
     public static int $failOn = 0;
     public static bool $readable = true;
     public static array $local = ['192.168.1.1'];
+
+    public static function mountAbsent(): bool
+    {
+        return false; // The simulated gateway starts registered and mounted.
+    }
 
     public static function localAddresses(): array
     {

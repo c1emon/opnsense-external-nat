@@ -26,6 +26,9 @@ final class MappingMaintenance
         if ($action === 'cleanup') {
             self::cleanup($run, $body);
         } elseif ($action === 'retire') {
+            if (!$run->state['retiring']) {
+                self::checkRetirement($run);
+            }
             MappingRecovery::stopAll($run, 'retiring');
         } elseif ($action === 'enable') {
             try {
@@ -50,6 +53,31 @@ final class MappingMaintenance
                 'retire' => $run->state['retiring'],
                 'cleanup' => true,
             }, 'protection' => $run->protection(), 'risks' => $run->risks()];
+    }
+
+    /** Resume closes permanently on retirement. Capture and contain drift before committing that flag. */
+    private static function checkRetirement(MappingOperation $run): void
+    {
+        if ($run->state['incidents'] || $run->state['rollbackId']) {
+            throw new \DomainException('PendingOperation');
+        }
+        if (!$run->state['registerAnchors']) {
+            return;
+        }
+        try {
+            // A registered but never mounted child rejects scoped reads on FreeBSD.
+            if ($run->state['records'] || $run->state['orphans'] || !RuntimeReader::mountAbsent()) {
+                IncidentRecorder::inspectAndContain($run, cleanup: true);
+            }
+        } catch (Throwable) {
+            $run->store->promptInspection();
+            throw new \DomainException('PendingOperation');
+        } finally {
+            if ($run->store->disabling()) {
+                MappingRecovery::handoff($run);
+                throw new \DomainException('RevisionConflict');
+            }
+        }
     }
 
     private static function cleanup(MappingOperation $run, object $body): void
@@ -102,15 +130,29 @@ final class MappingMaintenance
                 !in_array($row['phase'], ['Stopped', 'Deleting'], true))) {
             throw new \DomainException('PendingOperation');
         }
-        $pf = OperationFacts::samplePf($run, true);
-        try {
-            IncidentRecorder::captureIncident($run, $pf);
-        } catch (Throwable) {
-            $run->store->promptInspection();
-            throw new \DomainException('PendingOperation');
+        if (!$run->state['registerAnchors']) {
+            // Before registration FreeBSD rejects reads scoped to the absent child.
+            // Never accept a mounted anchor here, even when it appears empty.
+            if ($run->state['records'] || $run->state['incidents'] || $run->state['rollbackId']
+                || $run->state['retiring']) {
+                throw new \DomainException('PendingOperation');
+            }
+            try {
+                $clear = RuntimeReader::mountAbsent();
+            } catch (Throwable) {
+                $clear = false;
+            }
+        } else {
+            $pf = OperationFacts::samplePf($run, true);
+            try {
+                IncidentRecorder::captureIncident($run, $pf);
+            } catch (Throwable) {
+                $run->store->promptInspection();
+                throw new \DomainException('PendingOperation');
+            }
+            $clear = $pf['complete'] && !array_filter($pf['reports'], static fn($r) => $r['runtime']['rules']);
         }
-        if (!$pf['complete'] || array_filter($pf['reports'], static fn($r) => $r['runtime']['rules'])
-            || $run->store->disabling()) {
+        if (!$clear || $run->store->disabling()) {
             throw new \DomainException('PendingOperation');
         }
         $run->state['emergencyDisabled'] = false;

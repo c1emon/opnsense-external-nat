@@ -146,7 +146,9 @@ final class StaticAllocation
         $candidates = array_diff_key($new, $denied);
         ksort($candidates, SORT_STRING);
         foreach ($candidates as $id => $entry) {
-            if ($room > 0) {
+            if (!$sharing->supports($entry)) {
+                $denied[$id] = 'UnsupportedProfile';
+            } elseif ($room > 0) {
                 if ($entry['addressType'] !== 'Dynamic') {
                     $eligible[$id] = $entry;
                 } else {
@@ -161,6 +163,10 @@ final class StaticAllocation
             if (!self::waiting($row, ($early[$id] ?? null) === $row, $now)) {
                 continue;
             }
+            if (!$sharing->supports($row['entry'])) {
+                // Losing permission to open a new version does not erase the current PF observation.
+                $blocked[$id] = true;
+            }
             $reason = isset($blocked[$id]) ? 'EvidenceIncomplete' : self::eligibility($state, $row['entry'], $facts);
             if ($reason === null) {
                 $eligible[$id] = $row['entry'];
@@ -170,6 +176,10 @@ final class StaticAllocation
         }
         // A stopped declaration still owns its logical slot and ingress reservation.
         foreach ($restore as $id => $entry) {
+            if (!$sharing->supports($entry)) {
+                $denied[$id] = 'UnsupportedProfile';
+                continue;
+            }
             if ($entry['addressType'] === 'Dynamic') {
                 $projected['records'][$id] = ['entry' => $entry, 'phase' => 'Active', 'reason' => null, 'endpointVersion' => null];
                 continue;

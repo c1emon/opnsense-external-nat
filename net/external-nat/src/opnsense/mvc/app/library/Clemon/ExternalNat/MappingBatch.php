@@ -17,6 +17,7 @@ final class MappingBatch
     {
         $run = $this->run;
         $results = [];
+        $sharing = DeviceCapabilities::sharing($run->state);
         try {
             $local = OperationFacts::localAddresses($run);
         } catch (Throwable) {
@@ -28,7 +29,7 @@ final class MappingBatch
                 continue;
             }
             $reason = StaticPolicy::denial($item, $run->state);
-            if (!$reason && $item->addressType === 'Dynamic' && !DeviceCapabilities::dynamic($run->state, (array)$item)) {
+            if (!$reason && !$sharing->supports((array)$item)) {
                 $reason = 'UnsupportedProfile';
             }
             if (!$reason && $local === null) {
@@ -217,6 +218,9 @@ final class MappingBatch
         $blocked = $sharing->blocked($owners);
         if (isset($blocked[$key])) {
             return $this->result($id, $intent, 'Rejected', 'EntryConflict');
+        }
+        if (!$sharing->supports((array)$item)) {
+            return $this->result($id, $intent, 'Rejected', 'UnsupportedProfile');
         }
         $wait = StaticAllocation::eligibility($run->state, (array)$item, $facts);
         if (in_array($wait, ['LinkDown', 'NoAddress'], true)) {

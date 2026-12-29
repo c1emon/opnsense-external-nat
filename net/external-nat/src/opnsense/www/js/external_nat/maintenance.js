@@ -59,7 +59,12 @@ $(function () {
             const disabled = s.emergencyDisabled === true && s.disabling === false && s.saveFailed === false;
             $('#en-find button').prop('disabled', !disabled);
             $('#en-enable').prop('disabled', !disabled || s.pending !== false || s.retiring !== false || s.policyUnreadable !== false);
-            $('#en-retire-consent').prop('disabled', s.retiring !== false || s.disabling !== false);
+            const eventsClear = Array.isArray(s.incidents) && s.incidents.length === 0 && s.rollbackId === null;
+            if (!eventsClear && !s.retiring) {
+                state.append($('<p class="text-danger">').text(
+                    'Verify and resolve all device incidents and rollback protection before retirement. Permanent retirement disables Resume.'));
+            }
+            $('#en-retire-consent').prop('disabled', !eventsClear || s.retiring !== false || s.disabling !== false);
             $('#en-retry').prop('disabled', false);
         });
     }
