@@ -21,6 +21,19 @@ docker run --rm --pull=never --network none --read-only --tmpfs /tmp:rw,nosuid,n
 | 性能 | [离线采样](p8a1/README.md)单独运行，普通回归不设墙钟耗时门槛 |
 | 生命周期 | 另执行 `sh tests/p8c/run.sh`，通过禁网容器检查安装路径。禁止在设备上直接运行内部脚本 console.sh |
 
+## 多 Anchor 共存定向复验
+
+日常回归自动执行 [anchor-coexistence.php](local/anchor-coexistence.php) 和 [anchor-conflicts.php](local/anchor-conflicts.php)。前者使用合成主表检查挂载、双读与缺席，后者覆盖直接转换、受管混合映射的分配、修复、冲突停撤及删除。[管理验证](local/management-install.php)与[页面测试](web/setup.test.cjs)另查计数和重载保护。
+
+2026-12-31 在 Incus dev 的 lab-host 内用 KVM 创建临时 OPNsense 26.7 Nano amd64 来宾，FreeBSD 15.1-RELEASE-p1、PHP 8.5.8。镜像按 [M3 已记录摘要](m3/lab#L25)核验。QEMU 网络命名空间只有回环，两张虚拟网卡各接隔离的受限用户网络。通过只读介质载入提交 `1e692a6` 的插件库，串口运行一次性夹具。仅在该来宾加载合成主表，调用 RuntimeReader、PfObservation、StaticAnchor 和 DnatConflict 核实真实 PF。
+
+- 分别用无邻居、前置、后置及通配邻居验证挂载、验空、静态 IPv4 UDP DNAT 与 IPv6 TCP Firewall（Direct）混合加载、双读 Match、范围内 Clear、独立调用计数和撤销。
+- 后置独立 Anchor 内保留外部地址、协议和端口均与受管入口相同的 UDP 转换及独立过滤规则。插件加载和撤销前后该 Anchor 的转换及过滤清单一致。
+- 主表直接 DNAT 冲突、IPv6 直连原入口被占及其他入口转换至直连目标均返回 AdminConflict。重复 RDR 调用和后续普通过滤规则均未通过挂载核验。
+- 最终 31 项断言通过，PF 启用，自有 RDR 和过滤清单均为空。来宾关机，临时磁盘及介质已清理。
+
+本次未安装发行包、运行 miniupnpd 或通过 OPNsense 原生回调生成主表。未测业务流量、真实 HTTPS、Controller、Claim 或生产环境。历史 [M5A 结论](../docs/m5a.md)仅适用于其原有制品。
+
 ## PPPoE 离线复验
 
 [C 夹具](local/pppoe-probe.c)仅使用合成的 netgraph 回包。使用匹配的头文件编译，不访问内核接口。
