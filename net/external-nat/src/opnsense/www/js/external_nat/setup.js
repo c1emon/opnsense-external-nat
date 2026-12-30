@@ -6,7 +6,7 @@ $(function () {
         revision = null;
         $('#en-register,#en-apply,#en-init').prop('disabled', true);
         $('#en-fresh').prop('checked', false);
-        $('#en-revision,#en-registration,#en-hooks,#en-interface-name,#en-protected,#en-availability').text('Unknown');
+        $('#en-revision,#en-registration,#en-hooks,#en-independent,#en-interface-name,#en-protected,#en-availability').text('Unknown');
     }
     async function run(action, body) {
         const ticket = ++generation;
@@ -49,6 +49,11 @@ $(function () {
             $('#en-revision').text(revision);
             $('#en-registration').text(info.registerAnchors ? 'Registered' : 'Not registered');
             $('#en-hooks').text(info.anchors || 'Unknown');
+            const verified = info.registerAnchors && info.anchors === 'Verified';
+            const calls = info.independentCalls;
+            $('#en-independent').text(verified && calls &&
+                [calls.rdr, calls.filter].every(n => Number.isSafeInteger(n) && n >= 0)
+                ? calls.rdr + ' RDR, ' + calls.filter + ' filter' : 'Not verified');
             $('#en-interface-name').text(info.interface || 'Unknown');
             $('#en-protected').text(info.protected === false ? 'No active block' : 'Blocked or unknown');
             $('#en-availability').text(info.registerAnchors ? 'Reserved' :
@@ -56,10 +61,9 @@ $(function () {
             $('#en-register').prop('disabled', info.registerAnchors || info.nameAvailable !== true || info.protected !== false);
             $('#en-apply').prop('disabled', !info.registerAnchors || info.anchors !== 'Mismatch' || info.protected !== false);
             document.dispatchEvent(new Event('enat-setup'));
-            const verified = info.registerAnchors && info.anchors === 'Verified';
-            notice(result, verified ? 'success' : 'warning', message + (verified ? 'Firewall integration verified.'
+            notice(result, verified ? 'success' : 'warning', message + (verified ? 'Both External NAT hooks and managed rules verified.'
                 : info.registerAnchors ? 'Mount not verified. Confirm ownership and outstanding changes before any global reload.'
-                : 'Reserve both external-nat anchors before registration. Registration does not reload the firewall.'));
+                : 'Reserve the external-nat anchor and its tags before registration. Registration does not reload the firewall.'));
         } catch (err) {
             if (ticket !== generation) return;
             if (action === 'reload' && err.status === 409 && ['AlreadyMounted', 'MountUnconfirmed'].includes(err.message)) {

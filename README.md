@@ -40,6 +40,8 @@ flowchart LR
 
 ### 1. Prepare the gateway
 
+> **Development branch only.** Independent plugin anchors can share the native tail. Before upgrading, review pending mappings, dynamic port reservations and VIPs across plugins. Previously blocked mappings may resume on inspection. A redirect from another plugin can match an IPv6 Firewall pass rule. Verify other writers separately, including after withdrawal. See the [upgrade checks](docs/p8c.md).
+
 Use an isolated gateway with a route to the Service VIP. Reserve the `external-nat` anchor and the intended WAN port. Check for conflicts with management services, existing NAT rules and other rule writers. Arrange a maintenance window for changes to the main firewall ruleset.
 
 Download [os-external-nat-1.0.0.pkg](https://github.com/c1emon/opnsense-external-nat/releases/download/v1.0.0/os-external-nat-1.0.0.pkg) and [SHA256SUMS](https://github.com/c1emon/opnsense-external-nat/releases/download/v1.0.0/SHA256SUMS). Follow the [first installation procedure](docs/p8c.md#首次安装) to check the package, install it and verify the installed files. The controller's Helm chart deploys the Kubernetes components separately.

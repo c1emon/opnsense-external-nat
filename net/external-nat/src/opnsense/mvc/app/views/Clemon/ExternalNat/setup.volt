@@ -19,7 +19,10 @@
                 <dt>Anchor name</dt><dd id="en-availability">Unknown</dd>
                 <dt>Registration</dt><dd id="en-registration">Unknown</dd>
                 <dt>PF hooks</dt><dd id="en-hooks">Not checked</dd>
+                <dt>Independent calls</dt><dd id="en-independent">Not checked</dd>
             </dl>
+            <p class="help-block">Counts cover standard independent RDR and filter calls. Review their rules separately.
+                Reserve WAN ports and VIPs across plugins. A redirect to an IPv6 Firewall target can use its pass rule.</p>
             <button type="button" class="btn btn-default" id="en-check">Verify integration</button>
             <button type="button" class="btn btn-default" id="en-register" disabled>Register anchors</button>
             <button type="button" class="btn btn-primary" id="en-apply" disabled>Reload firewall…</button>

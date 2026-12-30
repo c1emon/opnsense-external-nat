@@ -126,6 +126,7 @@ final class ManagementSetup
         }
         return ['revision' => $state['revision'], 'registerAnchors' => $state['registerAnchors'],
             'interface' => $state['interface'], 'protected' => $this->protectedGateway($state, $lock),
-            'nameAvailable' => $nameAvailable, 'anchors' => $anchors];
+            'nameAvailable' => $nameAvailable, 'anchors' => $anchors,
+            'independentCalls' => $anchors === 'Verified' ? ($pf['independentCalls'] ?? null) : null];
     }
 }

@@ -8,6 +8,7 @@ class RuntimeReader
 {
     public static bool $free = false;
     public static bool $mounted = true;
+    public static bool $neighbors = false;
     public static string $children = '';
     public static function nameAvailable(): bool
     {
@@ -16,7 +17,9 @@ class RuntimeReader
 
     public static function pf(): array
     {
-        return ['nat' => "rdr-anchor \"external-nat\" all\n", 'filter' => self::$mounted ? "anchor \"external-nat\" all\n" : "",
+        return ['nat' => "rdr-anchor \"external-nat\" all\n" . (self::$neighbors ? "rdr-anchor \"peer\" all\n" : ''),
+            'filter' => (self::$mounted ? "anchor \"external-nat\" all\n" : '')
+                . (self::$neighbors ? "anchor \"peer\" all\nanchor \"second/*\" all\n" : ''),
             'rdrRules' => '', 'filterRules' => '', 'children' => self::$children];
     }
 }
@@ -62,11 +65,16 @@ foreach (['{"revision":"1"}', '{"revision":"0","confirmGlobal":true}', '{"revisi
     rejects(fn() => $manage->execute('reload', $invalid));
 }
 $reload = fn() => $manage->execute('reload', '{"revision":"1","confirmGlobal":true}');
-verify($manage->execute('verifyAnchors', '{}')['anchors'] === 'Verified');
+$check = $manage->execute('verifyAnchors', '{}');
+verify($check['anchors'] === 'Verified' && $check['independentCalls'] === ['rdr' => 0, 'filter' => 0]);
+RuntimeReader::$neighbors = true;
+$check = $manage->execute('verifyAnchors', '{}');
+verify($check['anchors'] === 'Verified' && $check['independentCalls'] === ['rdr' => 1, 'filter' => 2]);
 $requestReload = fn() => ManagementRequest::execute($store, 'reload', '{"revision":"1","confirmGlobal":true}');
 verify($requestReload()['error'] === ['status' => 409, 'code' => 'AlreadyMounted']);
 RuntimeReader::$mounted = false;
-verify($manage->execute('verifyAnchors', '{}')['anchors'] === 'Mismatch');
+$check = $manage->execute('verifyAnchors', '{}');
+verify($check['anchors'] === 'Mismatch' && $check['independentCalls'] === null);
 RuntimeReader::$children = "nested\n";
 verify($manage->execute('verifyAnchors', '{}')['anchors'] === 'Unknown');
 verify($requestReload()['error'] === ['status' => 409, 'code' => 'MountUnconfirmed']);

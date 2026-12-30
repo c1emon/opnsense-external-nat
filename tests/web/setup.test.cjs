@@ -40,10 +40,29 @@ test('fresh setup requires consent, separate registration, reload and verificati
     assert.equal(reloads,1);
 });
 
+test('independent calls are informational and counts expire on failed verification', async t => {
+    let success = true;
+    const page = await open(t,'setup', () => {
+        if (!success) throw Object.assign(Error('EvidenceIncomplete'), {status:503});
+        return {revision:'4',registerAnchors:true,protected:false,anchors:'Verified',independentCalls:{rdr:1,filter:2}};
+    });
+    await page.click('#en-check');
+    await page.waitForSelector('#en-independent:text("1 RDR, 2 filter")');
+    assert(await page.isDisabled('#en-apply'));
+    assert.match(await page.innerText('#en-setup-result'), /managed rules verified/);
+    success = false;
+    await page.click('#en-check');
+    await page.waitForSelector('#en-setup-result .alert-danger');
+    assert.equal(await page.innerText('#en-independent'), 'Unknown');
+    assert(await page.isDisabled('#en-apply'));
+});
+
 test('unknown registration evidence is never a reload invitation', async t => {
-    const page = await open(t,'setup', () => ({revision:'4',registerAnchors:true,protected:false,anchors:'Unknown'}));
+    const page = await open(t,'setup', () => ({revision:'4',registerAnchors:true,protected:false,anchors:'Unknown',
+        independentCalls:{rdr:1,filter:2}}));
     await page.click('#en-check');
     await page.waitForSelector('#en-revision:text("4")');
+    assert.equal(await page.innerText('#en-independent'), 'Not verified');
     assert(await page.isDisabled('#en-apply'));
 });
 

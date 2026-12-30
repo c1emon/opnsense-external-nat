@@ -27,6 +27,14 @@ final class StaticAnchor
         }
         $pf = self::reconcile($records, $sets);
         $pf['removable'] = $hooks && $pf['removable'];
+        // Management verification uses the shrink-safe read. Count calls in that
+        // same verified snapshot without exposing names or reading other anchors.
+        if ($cleanup && $hooks) {
+            $pf['independentCalls'] = [
+                'rdr' => count(array_filter($sets['nat'], static fn($line) => PfObservation::independentCall($line) === 'rdr-anchor')),
+                'filter' => count(array_filter($sets['filter'], static fn($line) => PfObservation::independentCall($line) === 'anchor')),
+            ];
+        }
         return $pf + [
             'hooks' => $hooks,
             'detached' => !$hooks && PfObservation::bothHooksAbsent($sets),
