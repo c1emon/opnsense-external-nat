@@ -2,7 +2,7 @@
 
 namespace Clemon\ExternalNat;
 
-/** Earlier translations for a single static endpoint with unrestricted sources. */
+/** Main rules visible to a managed endpoint. Independent anchor contents are operator-managed. */
 final class DnatConflict
 {
     public static function forEntry(array $lines, string $device, array $entry): string
@@ -27,6 +27,11 @@ final class DnatConflict
         $result = 'Clear';
         foreach ($lines as $line) {
             if (preg_match('/^(?:no )?(?:nat|nat-anchor) /', $line)) {
+                continue;
+            }
+            // Skip only the call, never later evidence. Direct filters still need
+            // both the pre-translation and post-translation checks below.
+            if (str_starts_with($line, 'rdr-anchor ') && PfObservation::independentCall($line) === 'rdr-anchor') {
                 continue;
             }
             if (preg_match('/^(?:no )?binat(?: on [a-zA-Z0-9_.-]+)? (inet6?) /', $line, $binat)

@@ -4,6 +4,12 @@
 
 历史记录中的 v1-d2 是定版前的文档修订。P2 基线为 Controller `57be50b`。[M4A 验收](m4a-acceptance.md)采用 Controller `b2fe227` 的契约与样例。后续联验和发布时双方记录同一契约提交。线上仍用 `apiVersion: "v1"`，修订号不参与版本协商或网关 revision。本文说明 OPNsense 绑定及分阶段支持范围。不接受旧草案请求。
 
+## 多 Anchor 环境的证据范围（开发分支）
+
+沿用 Gateway API v1 与 SQLite v11。接纳、同版提交与运行 Match 分别核实，均不证明实际公网可达。observe 的 coverage 仍描述受管声明、运行及风险。内部冲突检查仅覆盖主规则可见的相关转换，独立 Anchor 内部规则由管理员协调。IPv6 Firewall 检查主规则直接转换的原入口和转换后目标，独立插件的重定向也可能命中该目标放行规则。
+
+WithdrawalVerified 只针对已核实的受管撤销。其他规则仍可能接收新连接。清理和 Claim 交接继续核对原身份、完整观察、迟到请求及可恢复风险。管理页提供的独立调用统计不参与 Gateway API 健康或能力判定。
+
 ## C7.8 平台信息
 
 [平台覆盖提示](c7-compatibility.md)只通过管理状态返回。Gateway API 的 platformVersion 仍报告实际版本。设备身份、插件构建、能力和本地授权继续独立核验。下文旧实验包的版本限定仅描述各阶段实测条件。

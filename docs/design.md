@@ -277,7 +277,9 @@ M1.3 分两次读取每类 PF 清单。单项失败或两次不一致时，整�
 
 **管理员 DNAT 占用。** 加载前后及完整观察时，检查预留范围内先于专用调用点生效的直接 rdr。按入接口、族、协议、外部地址、端口及可判定的来源条件识别明确重叠。冲突报 AdminConflict，拒绝新增，已运行项停止并撤销插件规则，保留占用，冲突消除后须显式恢复。不改管理员规则。草稿和过滤拒绝不算 DNAT 冲突。
 
-首版不推演任意防火墙路径。别名、嵌套调用或复杂条件无法排除冲突时，报告 EvidenceIncomplete，按[统一风险范围](../../external-nat-controller/docs/gateway-api.md#observe)限制受影响的新增及恢复。独立入口和安全撤销继续。
+Static、Dynamic 及 IPv6 Firewall 共用上述独立调用识别。扫描主转换清单时仅跳过规范独立 RDR 调用本身，继续查找明确冲突。内部 Clear 和 coverage.conflicts 限于该检查范围。别名、非规范调用、BINAT 或复杂条件无法排除冲突时，报告 EvidenceIncomplete，按[统一风险范围](../../external-nat-controller/docs/gateway-api.md#observe)限制受影响的新增及恢复。独立入口和安全撤销继续。
+
+Firewall 的 label 用于识别规则，不限制数据包的来源转换。过滤时看到的是[转换后的地址与端口](https://github.com/opnsense/src/blob/stable/26.7/share/man/man5/pf.conf.5#L1352-L1355)。对主规则直接 RDR 检查原入口及转换后目标任一重叠。对独立 Anchor 内的转换，管理员须同时预留原入口和目标，不能从 Match 推断所有命中流量都未经转换。
 
 | 观察 | 处置 |
 | --- | --- |
