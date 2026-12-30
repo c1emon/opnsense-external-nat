@@ -1,6 +1,6 @@
 # External NAT 插件路线图
 
-首版目标为 **1.0.0**，配对 [External NAT Controller](https://github.com/c1emon/external-nat-controller)。插件独立安装，使用 Gateway API v1-d2 和 SQLite v11。原候选已在隔离环境完成限定验收，后续修复待复验，未正式发布。
+首版目标为 **1.0.0**，配对 [External NAT Controller](https://github.com/c1emon/external-nat-controller)。插件独立安装，使用 Gateway API v1-d2 和 SQLite v11。两仓 1.0.0 发布草稿已在隔离环境完成定向补验，结论限定于实测范围，未正式发布。
 
 ## 插件开发阶段
 
@@ -24,7 +24,7 @@
 | [M2](tests/m2/README.md) | 静态 IPv4 TCP 经网关转发、撤销和再申请 |
 | [M3](docs/m3-device.md) | 失联恢复、旧主保护和真实 LB 同址交接 |
 | [M4A](docs/m4a-acceptance.md) | 单网关双栈、共享、动态跟随及故障隔离，限定通过 |
-| [M5A](docs/m5a.md) | 配对候选包、两种 Controller 部署与生命周期，最低方案限定通过 |
+| [M5A](docs/m5a.md) | 配对候选包、两种 Controller 部署与生命周期，1.0.0 草稿定向补验限定通过 |
 
 ## 发布前
 

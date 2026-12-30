@@ -32,7 +32,7 @@ flowchart LR
 ## Quick start
 
 > [!IMPORTANT]
-> Version 1.0.0 is in preparation. The [isolated acceptance run](docs/m5a.md) used OPNsense 26.7 CE Nano amd64 and an earlier pair of candidate builds. Other platform versions are untested. The UI flags them for review. Product identity, architecture, build eligibility and actual device capabilities are checked separately.
+> Version 1.0.0 is in preparation. The [isolated acceptance run](docs/m5a.md) used OPNsense 26.7 CE Nano amd64 and the paired 1.0.0 draft artifacts. Other platform versions are untested. The UI flags them for review. Product identity, architecture, build eligibility and actual device capabilities are checked separately.
 
 ### 1. Prepare the gateway
 
