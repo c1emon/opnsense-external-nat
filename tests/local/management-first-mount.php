@@ -52,6 +52,7 @@ function proc_open($command, $spec, &$pipes, $cwd, $env)
             default => "other\n",
         },
         ['-Psn'] => match ($mode) {
+            'similar' => "rdr-anchor \"external-nat-old\" all\n",
             'partial' => "rdr-anchor \"external-nat\" all\n",
             'unstable' => "rule $round\n",
             'truncated' => 'rule',

@@ -61,7 +61,8 @@ final class PfObservation
         }
         foreach (['nat', 'filter'] as $group) {
             foreach ($sets[$group] as $line) {
-                if (trim($line) === '' || str_contains($line, 'external-nat')) {
+                if (self::unsafeReference($line)
+                    || (str_contains($line, 'external-nat') && self::independentCall($line) === null)) {
                     return false;
                 }
             }
@@ -163,20 +164,45 @@ final class PfObservation
         return self::report($result, $rules, $complete, $owned, $conflict, $hooks);
     }
 
+    /** Only canonical, unconditional, top-level calls into a separate namespace. */
+    public static function independentCall(string $line): ?string
+    {
+        if (!preg_match('~^((?:nat-|rdr-|binat-)?anchor) "([A-Za-z0-9][A-Za-z0-9_.-]*)(?:/\*)?" all$~D', $line, $m)
+            || $m[2] === 'external-nat') {
+            return null;
+        }
+        return $m[1];
+    }
+
+    private static function unsafeReference(string $line): bool
+    {
+        // Inspect visible nested calls too. A root wildcard can include our reserved name.
+        return trim($line) === ''
+            || preg_match('~^\h*(?:no\h+)?(?:\w+-)?anchor\h+"?(?:/|\.\.?/)*(?:external-nat|\*)(?:/|"|\h|$)~', $line) !== 0;
+    }
+
     private static function tail(array $lines, string $hook): bool
     {
         $found = false;
+        $binat = false;
+        $kind = $hook === self::RDR ? 'rdr-anchor' : 'anchor';
         foreach ($lines as $line) {
             if (!$found && $line === $hook) {
                 $found = true;
                 continue;
             }
-            if (trim($line) === '' ||
-                preg_match('~^\h*(?:\w+-)?anchor\h+"?(?:/|(?:\.\./)+)?external-nat(?:/|"|\h|$)~', $line)) {
+            if (self::unsafeReference($line)) {
                 return false;
             }
             // pfctl -Psn lists BINAT after the whole RDR stage.
-            if ($found && ($hook !== self::RDR || !preg_match('/^(?:no )?binat(?:-anchor)? /', $line))) {
+            if ($hook === self::RDR && preg_match('/^(?:no )?binat(?:-anchor)? /', $line)) {
+                if (!$found) {
+                    return false;
+                }
+                $binat = true;
+                continue;
+            }
+            if ($found && ($binat || self::independentCall($line) !== $kind)) {
                 return false;
             }
         }

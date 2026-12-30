@@ -256,6 +256,8 @@ observe 一次列出全部受管声明和未决风险，地址与本地预检按
 
 读回时检查主规则中直接可见的额外调用，包括内联块中的缩进、绝对路径和以 `../` 开头的相对引用，以及专用范围中的子 Anchor。首版不递归检查其他独立 Anchor。验空成功只说明在检查范围内满足挂载条件。[pfctl 转换清单](https://github.com/opnsense/src/blob/stable/26.7/sbin/pfctl/pfctl.c#L1432-L1443)按 NAT、RDR、BINAT 输出。rdr 尾部允许后续 BINAT 阶段，仍须检查额外调用及可能的地址冲突。
 
+**多 Anchor 共存。** 保持 [原生注册](https://github.com/opnsense/core/blob/26.7/src/opnsense/mvc/app/library/OPNsense/Firewall/Plugin.php#L212-L239) 的 `0, tail`。双读保留原始顺序，每个自有调用必须精确出现一次。PF 文本不能证明注册者身份，按可见结构核实位置。自身之后同阶段只接受无条件的顶层同类调用，形式为 `rdr-anchor "name" all` 或 `anchor "name" all`，也接受 `name/*`。独立名称以 ASCII 字母或数字开头，其余仅允许字母、数字及 `_.-`，排除专用名。后续普通规则、条件调用、quick、内联块、模糊路径和 BINAT 后又出现 RDR 均不通过。根通配可能包含专用范围，挂载与缺席核实均拒绝。相似名称如 `external-nat-old` 的规范独立调用不算自有引用。
+
 ### 从运行清单构造下一批
 
 - 每个实际入口单独生成规则。M1 使用一条精确 rdr 和一条过滤规则，后者限制入接口、方向、地址族、协议、转换后目标和对应 tagged 条件。首版优先每个入口独立标签和过滤规则，避免删除共享目标的一项时误删其他项。Firewall 只生成直连过滤。

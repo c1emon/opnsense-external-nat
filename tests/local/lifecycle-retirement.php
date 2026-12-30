@@ -78,7 +78,10 @@ foreach ([['filter' => ''], ['nat' => ''], ['children' => "child\n"], ['filterRu
     rejects($detach);
 }
 verify($store->mappings() === $before && NativeReload::$calls === 0);
-RuntimeReader::$change = [];
+RuntimeReader::$change = [
+    'nat' => "rdr-anchor \"external-nat\" all\nrdr-anchor \"neighbor\" all\n",
+    'filter' => "anchor \"external-nat\" all\nanchor \"neighbor\" all\n",
+];
 rejects($detach); // Lost acknowledgement after commit.
 $after = $store->mappings();
 verify($after['revision'] !== $revision && !$after['registerAnchors'] && NativeReload::$calls === 1);
