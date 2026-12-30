@@ -1,5 +1,6 @@
 **Pending M5A and manual approval.** Complete the fields below for the attached package and remove this notice before publication. Earlier candidate results do not cover a rebuilt package.
 
+- Gateway API v1 (stable) — [shared contract commit]
 - Paired External NAT Controller and deployment method — [version, revision and deployment]
 - Tested gateway — [OPNsense edition and version, architecture and FreeBSD ABI]
 - Joint acceptance — [package SHA-256, evidence link, verified scenarios and limitations]

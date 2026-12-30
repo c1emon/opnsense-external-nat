@@ -2,12 +2,12 @@
 
 2026-12-30，[插件 1.0.0](https://github.com/c1emon/opnsense-external-nat/releases/tag/v1.0.0) 正式发布，配对 [Controller 1.0.0](https://github.com/c1emon/external-nat-controller/releases/tag/v1.0.0)，使用 Gateway API v1-d2。公开下载的插件包和 SHA256SUMS 与 [M5A 定向补验](m5a.md)制品一致。
 
-插件在本仓独立发布。仅接受无前导零的稳定版本 X.Y.Z，主版本至少为 1，不转换 RC、后缀或 pkg revision。M5A 使用带最终版本号的草稿包。
+[Gateway API v1](api.md) 已定版。Controller 单独升级时可继续配对现有插件包，按实际提交与包摘要核验兼容性。插件在本仓独立发布。仅接受无前导零的稳定版本 X.Y.Z，主版本至少为 1，不转换 RC、后缀或 pkg revision。M5A 使用带最终版本号的草稿包。
 
 ## 一次性准备
 
 - 默认分支合入经审核的发布源码。单独评审 [平台能力与资格](c7-compatibility.md)、正式额度、Makefile 和 pkg-descr。发布脚本不修改版本，不复制实验资格，不授予 Full。[版本一致性测试](../tests/local/bootstrap.php)与[候选资格测试](../tests/local/candidate.php)必须同时通过。换版时保留旧版元数据与不匹配产品的拒绝用例。
-- 在 GitHub 托管的 Ubuntu Runner 上启用 Actions。公开仓库按提交检出，使用默认只读权限，无需自托管 Runner 或跨仓令牌。Controller 样例固定到 `1eea71c`，实际联合验收配对单独记录。
+- 在 GitHub 托管的 Ubuntu Runner 上启用 Actions。公开仓库按提交检出，使用默认只读权限，无需自托管 Runner 或跨仓令牌。工作流固定读取 Controller `1eea71c` 的样例，其 JSON 与 [v1 定版提交](api.md) 一致。发布时分别记录契约提交和实际联合验收配对，勿将样例来源当作已测 Controller 版本。
 - 为 `plugin-draft` 环境设置受保护的默认分支限制。只有独立草稿作业需要 `contents: write`。创建草稿的步骤通过交互式 zsh 使用本次作业的内置令牌。工作流没有公开发布步骤。
 
 ## 生成与批准

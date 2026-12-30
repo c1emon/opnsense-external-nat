@@ -2,6 +2,8 @@
 
 2026-12-30，[External NAT Controller 1.0.0](https://github.com/c1emon/external-nat-controller/releases/tag/v1.0.0) 与 [OPNsense 插件 1.0.0](https://github.com/c1emon/opnsense-external-nat/releases/tag/v1.0.0) 正式发布。插件独立安装，使用 Gateway API v1-d2 和 SQLite v11。
 
+[Gateway API v1](docs/api.md) 已定版，与上述 v1-d2 线上协议一致。两端独立发版，定版本身无需更换插件包或迁移 SQLite。新配对的测试范围以对应发行说明为准。
+
 ## 插件开发阶段
 
 | 阶段 | 核心流程 | 说明 |

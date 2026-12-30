@@ -2,7 +2,7 @@
 
 ## 本地回归
 
-在仓库根目录运行。使用一次性无网络 root 容器，PHP 8.3 CLI 含 SQLite3 和 SimpleXML。宿主仅只读提供插件、测试和同级 Controller 的 v1-d2 样例。临时库和锁在容器内。
+在仓库根目录运行。使用一次性无网络 root 容器，PHP 8.3 CLI 含 SQLite3 和 SimpleXML。宿主仅只读提供插件、测试和同级 Controller 的 [Gateway API v1 样例](../docs/api.md)。临时库和锁在容器内。
 
 ```sh
 docker run --rm --pull=never --network none --read-only --tmpfs /tmp:rw,nosuid,nodev \

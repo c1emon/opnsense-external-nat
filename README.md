@@ -4,6 +4,8 @@ Publish Kubernetes Services through one OPNsense gateway. This plugin receives m
 
 **Stable release** · [External NAT Controller 1.0.0](https://github.com/c1emon/external-nat-controller/releases/tag/v1.0.0) · [OPNsense plugin 1.0.0](https://github.com/c1emon/opnsense-external-nat/releases/tag/v1.0.0)
 
+The plugin and controller communicate over [Gateway API v1](docs/api.md) (stable). Both 1.0.0 releases already use this protocol. No plugin reinstall or database migration is needed to adopt the stable specification. The two projects release independently. Check the tested pairing in the release notes before upgrading.
+
 ## Why use it?
 
 A gateway administrator can allow a team to expose HTTPS on a specific WAN port without giving the controller access to general firewall settings. The team manages its `NATMapping` in Kubernetes. The administrator controls the interface, allowed destinations, ports, sharing and capacity in OPNsense.
@@ -14,7 +16,7 @@ The plugin supports IPv4 and IPv6 DNAT over TCP and UDP, plus direct IPv6 firewa
 
 ```mermaid
 flowchart TB
-    ctl["External NAT Controller"] -->|"Gateway API over HTTPS"| plugin["External NAT plugin"]
+    ctl["External NAT Controller"] -->|"Gateway API v1 over HTTPS"| plugin["External NAT plugin"]
     admin["OPNsense administrator"] -->|"Local policy and limits"| plugin
     wan["Interface addresses"] --> plugin
     plugin <-->|"Mappings and recovery state"| db["SQLite"]
@@ -92,5 +94,5 @@ Plugin sources live in [net/external-nat](net/external-nat). Check out the contr
 The detailed guides are in Chinese. For local links between projects, check out both repositories side by side.
 
 - [Web interface and permissions](docs/p7.md) · [Platform and build eligibility](docs/c7-compatibility.md)
-- [Gateway API](docs/api.md) · [Policy and recovery design](docs/design.md) · [Requirements](docs/requirements.md)
+- [Gateway API v1 (Stable)](docs/api.md) · [Policy and recovery design](docs/design.md) · [Requirements](docs/requirements.md)
 - [Performance and capacity](docs/p8b-device.md) · [Release guide](docs/release.md) · [Roadmap and validation](ROADMAP.md)

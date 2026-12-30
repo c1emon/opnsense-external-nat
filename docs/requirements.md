@@ -4,7 +4,7 @@
 
 首版为 OPNsense 提供受限的入站映射管理。按[平台兼容策略](c7-compatibility.md)列明实际测试版本。未测版本在 Web UI 提示，允许运维人员自行决定安装使用，无额外确认或强制降级。设备实际能力、构建、保护及授权独立核实。
 
-按同级 Controller [统一契约 v1-d2](../../external-nat-controller/docs/gateway-api.md)（`57be50b`）、[业务设计](../../external-nat-controller/docs/gateway-adapter-design.md)及[验收](../../external-nat-controller/docs/acceptance.md)对齐。本文规定目标行为。各阶段实测边界见[路线图](../ROADMAP.md)。
+按 [Gateway API v1 定版契约](api.md)、[业务设计](../../external-nat-controller/docs/gateway-adapter-design.md)及[验收](../../external-nat-controller/docs/acceptance.md)对齐。本文规定目标行为。各阶段实测边界见[路线图](../ROADMAP.md)。
 
 P3 只维护已接纳的单入口 Static IPv4 TCP DNAT。[自主运行规则](#p3-自主运行规则)的隔离验证范围见 [P3 集成记录](p3-validation.md)。
 

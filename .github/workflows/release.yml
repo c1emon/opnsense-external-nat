@@ -126,7 +126,7 @@ jobs:
           # shellcheck disable=SC2016
           zsh -lic 'gh api --paginate --slurp "repos/$GH_REPO/releases?per_page=100"' > ../releases.json
           jq -e --arg tag "$tag" 'all(.[][]; .tag_name != $tag)' ../releases.json >/dev/null
-          printf 'Plugin %s at %s, Gateway API v1-d2.\n\n' "$VERSION" "$GITHUB_SHA" > ../notes.md
+          printf 'Plugin %s at %s, Gateway API v1 (Stable).\n\n' "$VERSION" "$GITHUB_SHA" > ../notes.md
           sed "s|/blob/main/|/blob/$GITHUB_SHA/|g" ../docs/release-notes.md >> ../notes.md
           # shellcheck disable=SC2016
           zsh -lic 'gh release create "v$VERSION" --draft --target "$GITHUB_SHA" --title "os-external-nat $VERSION" --notes-file ../notes.md "os-external-nat-$VERSION.pkg" SHA256SUMS'

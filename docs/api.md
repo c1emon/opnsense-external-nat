@@ -1,6 +1,8 @@
 # OPNsense 的 Gateway API v1 接入
 
-**目标修订 v1-d2**　同级仓库的 [Gateway API](../../external-nat-controller/docs/gateway-api.md) 和[共用 JSON 样例](../../external-nat-controller/contracts/gateway/v1/examples/README.md)是唯一协议来源。P2 基线为 Controller `57be50b`。[M4A 验收](m4a-acceptance.md)采用 Controller `b2fe227` 的契约与样例。后续联验和发布时双方记录同一契约提交。线上仍用 `apiVersion: "v1"`，修订号不参与版本协商或网关 revision。本文说明 OPNsense 绑定及分阶段支持范围。不接受旧草案请求。
+**Gateway API v1（Stable）**。双方以 Controller 提交 `f993a8e04e46499668cffcdb8cef836fcb0897e0` 的[定版契约](https://github.com/c1emon/external-nat-controller/blob/f993a8e04e46499668cffcdb8cef836fcb0897e0/docs/gateway-api.md)和[共用 JSON 样例](https://github.com/c1emon/external-nat-controller/blob/f993a8e04e46499668cffcdb8cef836fcb0897e0/contracts/gateway/v1/examples/README.md)为基线。插件 1.0.0 已使用相同的线上协议，定版无需更新插件或迁移 SQLite。
+
+历史记录中的 v1-d2 是定版前的文档修订。P2 基线为 Controller `57be50b`。[M4A 验收](m4a-acceptance.md)采用 Controller `b2fe227` 的契约与样例。后续联验和发布时双方记录同一契约提交。线上仍用 `apiVersion: "v1"`，修订号不参与版本协商或网关 revision。本文说明 OPNsense 绑定及分阶段支持范围。不接受旧草案请求。
 
 ## C7.8 平台信息
 
@@ -93,7 +95,7 @@ P3 仍报告 protection.complete=false。已证实的严重违规按共同契约
 
 0.6.7 的[验证记录](p4-validation.md#p46-隔离复验)区分来宾和模拟测试。受管操作沿用 [apply 和 resume](../../external-nat-controller/docs/gateway-api.md#apply-和-resume)。仅在五条读取路径均已授权时报告 Read。Write 路径清单包括 apply、resume，apply 支持 Restore。只有 apply、resume 均已授权且未受 user-config-readonly 限制时，capabilities 才可报告 Write。两条动作均须执行写入权限检查。两者均核对 expectedRevision，过期且整批未执行返回 409。原生 ACL、MVC、固定 configd 动作、MappingChannel 请求和回执校验须同时覆盖。resume 单独校验 eventId、outcome 和 protection，不能套用 apply 的 results。
 
-- **Restore** 只对已核清的 Stopped 接纳。网络参数改变报 IdMismatch，不存在报 NotFound，不能借 Restore 修改 metadata。版本校验通过后，对已恢复的相同声明返回 Unchanged 和已有逻辑版本，effects 为空，不重复开放。Deleting 不可恢复。紧急停用或退役期间也禁止 Update。混合批次中独立删除仍优先，不能因某项拒绝回滚已完成清理。
+- **Restore** 只对已核清的 Stopped 接纳。网络参数改变报 IdMismatch，不存在报 NotFound，不能借 Restore 修改 metadata。版本校验通过且操作未被保护或执行条件阻断时，对已恢复的相同声明返回 Unchanged 和已有逻辑版本，effects 为空，不重复开放。Deleting 不可恢复。紧急停用或退役期间也禁止 Update。混合批次中独立删除仍优先，不能因某项拒绝回滚已完成清理。
 - **回执** 按[版本规则](../../external-nat-controller/docs/gateway-api.md#apply-回执的逻辑版本)和[等待规则](requirements.md#p4-本地安全保护)区分持久接纳与开放。等待时返回 Accepted 及 CapacityExceeded、LinkDown 或 NoAddress，effects 仅列 MappingSaved 和 RevisionAdvanced。容量等待按地址列 waiting，断链或无地址用声明级原因。没有新尝试就不列新 endpoint。仅 Accepted 关联新逻辑版本，接纳不明返回 Unknown 和可确认旧版本或 null。
 - **resume** 请求为 `{expectedRevision,eventId}`。成功传输的业务结果在响应体共同字段 apiVersion、revision 之外返回 `{eventId,outcome,protection}`。200 必须回显请求事件 ID，revision 非空且不小于 expectedRevision。仅在独立回读确认版本严格推进、protection.complete=true 且 incidents 不含指定事件时才报 Resolved。未知 ID 或条件不符报 Rejected。提交不明或提交后并发停用使保护无法完整确认时报 Unknown。无法提供合法响应时按共同传输错误处理。响应丢失须重读完整保护，按原 ID 核清，不能把缺失的部分视图当作解除或重发旧请求。
 - **观察** status 与 observe 在同一版本和同一保护事实下返回一致的 `{complete,emergencyDisabled,retiring,incidents}`。事件 ID 唯一，每项只公开 eventId、reason、mappingIds。按区分大小写的原字符串去重，无法关联时返回空数组。设备仍逐项保留证据，删除声明后仍可查询事件。限制已经确认时 complete 可为 true。开关不可读返回 null 并置 complete=false。易失停用请求未接续或登记不明时不得报保护完整或 Ready，按实列 PendingOperation 或 SaveFailed。关联偏差归入对应声明，无 ID 的风险用 Gateway 和空 mappingIds。证据不全时分别降低相关 coverage，保留已知偏差、事件及最后可信阶段。
