@@ -1,6 +1,6 @@
 # External NAT 插件路线图
 
-首版目标为 **1.0.0**，配对 [External NAT Controller](https://github.com/c1emon/external-nat-controller)。插件独立安装，使用 Gateway API v1-d2 和 SQLite v11。两仓 1.0.0 发布草稿已在隔离环境完成定向补验，结论限定于实测范围，未正式发布。
+2026-12-30，[External NAT Controller 1.0.0](https://github.com/c1emon/external-nat-controller/releases/tag/v1.0.0) 与 [OPNsense 插件 1.0.0](https://github.com/c1emon/opnsense-external-nat/releases/tag/v1.0.0) 正式发布。插件独立安装，使用 Gateway API v1-d2 和 SQLite v11。
 
 ## 插件开发阶段
 
@@ -24,10 +24,10 @@
 | [M2](tests/m2/README.md) | 静态 IPv4 TCP 经网关转发、撤销和再申请 |
 | [M3](docs/m3-device.md) | 失联恢复、旧主保护和真实 LB 同址交接 |
 | [M4A](docs/m4a-acceptance.md) | 单网关双栈、共享、动态跟随及故障隔离，限定通过 |
-| [M5A](docs/m5a.md) | 配对候选包、两种 Controller 部署与生命周期，1.0.0 草稿定向补验限定通过 |
+| [M5A](docs/m5a.md) | 配对制品、两种 Controller 部署与生命周期，1.0.0 定向补验限定通过 |
 
-## 发布前
+## 正式发布与后续工作
 
-按[平台与构建资格](docs/c7-compatibility.md)核对设备条件和测试范围，按[发布手册](docs/release.md)在兼容 FreeBSD 环境生成插件包和校验信息。使用与 Controller 配对的最终制品复验改动路径，核对版本、已知限制和恢复步骤，经人工批准后发布。
+已发布插件包和 SHA256 校验文件，详见[发布记录](docs/release.md)。实测平台为 OPNsense 26.7 CE Nano amd64。其他版本允许安装，实际可用功能仍取决于[平台与构建资格](docs/c7-compatibility.md)。
 
 [本地回归](tests/README.md)使用设备替身。真实 PF、原生权限、业务流量和退役交接需要另行授权的隔离环境。多网关、跨网关交接和进一步的 PF 深度优化后置。

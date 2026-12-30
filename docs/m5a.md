@@ -1,6 +1,6 @@
 # M5A 插件候选联合验收
 
-2026-12-29，**原候选在一次性隔离实验室按最低方案限定通过，未发布。** 配对 [Controller 8c9bd07](../../external-nat-controller/docs/m5a.md)。12 月 29 日仅覆盖同版换包和同格式恢复，当时未验证跨版本迁移、其他平台、生产容量或远程草稿制品。草稿实测见[最终制品定向补验](#最终制品定向补验)。
+2026-12-29，**原候选在一次性隔离实验室按最低方案限定通过。** 配对 [Controller 8c9bd07](https://github.com/c1emon/external-nat-controller/blob/main/docs/m5a.md)。12 月 29 日仅覆盖同版换包和同格式恢复，当时未验证跨版本迁移、其他平台、生产容量或远程草稿制品。草稿实测见[最终制品定向补验](#最终制品定向补验)。
 
 ## 候选基线
 
@@ -17,7 +17,7 @@
 
 ## 最终制品定向补验
 
-**2026-12-30，1.0.0 草稿在一次性隔离环境限定通过，未发布。** 使用 [Actions 52635485295](https://github.com/c1emon/opnsense-external-nat/actions/runs/52635485295) 草稿 503164404（`a038648`），配对 [Controller 5fb8a39](https://github.com/c1emon/external-nat-controller/actions/runs/52635476214) 草稿 503184479。附件与 Actions 产物一致。
+**2026-12-30，1.0.0 草稿在一次性隔离环境限定通过，[正式版](release.md)沿用同一插件包。** 使用 [Actions 52635485295](https://github.com/c1emon/opnsense-external-nat/actions/runs/52635485295) 草稿 503164404（`a038648`），配对 [Controller 5fb8a39](https://github.com/c1emon/external-nat-controller/actions/runs/52635476214) 草稿 503184479。附件与 Actions 产物一致。
 
 | 对象 | SHA256 |
 | --- | --- |
@@ -31,4 +31,4 @@
 4. 两项 Claim 保护下停写、隔离，同版换包保留 revision 82、声明和两条转发规则。准备停用副本 83，活动库停用至 84。停巡检、双锁下核对两库声明、版本、限制及空锚，保留旧目录再换入副本。重新停用并重置证据至 86。核实 Controller 不可用项及保护仍在，显式解除后恢复两项 Ready，再接通测试 WAN 核对实收。
 5. 全局冻结，清理期间保留 Claim 并核清写者。永久退役 93 → 95，六条路径阻断。新任期核清至 98，集群侧完成交接。撤账号、去挂载至 99。首次操作未确认，读回注册已关闭，旧锚名称仍在，verify-uninstall 返回 RemovalUnconfirmed。未重复重载或强清连接。名称消失后两次核实 localRemovalVerified，集群侧另证交接。备份比对后仅卸载插件，确认 PF 启用，名称、调用点和定时项消失，SQLite 保留，六条路径仍阻断。
 
-[Controller 侧记录](../../external-nat-controller/docs/m5a.md)涵盖两种部署、Claim 交接及证据限制。Incus 使用内存 Store，实际转发由独立 VNET 后端验证。临时环境已清理。仅证明同版本换包、v11 同格式恢复和上述平台范围。未触发原生 XML 损坏，未回滚已退役设备，未重跑完整界面权限矩阵、真实 OVN 或生产容量测试。
+[Controller 侧记录](https://github.com/c1emon/external-nat-controller/blob/main/docs/m5a.md)涵盖两种部署、Claim 交接及证据限制。Incus 使用内存 Store，实际转发由独立 VNET 后端验证。临时环境已清理。仅证明同版本换包、v11 同格式恢复和上述平台范围。未触发原生 XML 损坏，未回滚已退役设备，未重跑完整界面权限矩阵、真实 OVN 或生产容量测试。

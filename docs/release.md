@@ -1,6 +1,8 @@
 # 插件构建与发布
 
-插件在本仓独立发布。当前候选源码 1.0.0，已完成[草稿制品 M5A 定向补验](m5a.md)，发布前须确认草稿仍与实测制品一致，协议 v1-d2。仅接受无前导零的稳定版本 X.Y.Z，主版本至少为 1，不转换 RC、后缀或 pkg revision。M5A 使用带最终版本号的草稿包。
+2026-12-30，[插件 1.0.0](https://github.com/c1emon/opnsense-external-nat/releases/tag/v1.0.0) 正式发布，配对 [Controller 1.0.0](https://github.com/c1emon/external-nat-controller/releases/tag/v1.0.0)，使用 Gateway API v1-d2。公开下载的插件包和 SHA256SUMS 与 [M5A 定向补验](m5a.md)制品一致。
+
+插件在本仓独立发布。仅接受无前导零的稳定版本 X.Y.Z，主版本至少为 1，不转换 RC、后缀或 pkg revision。M5A 使用带最终版本号的草稿包。
 
 ## 一次性准备
 

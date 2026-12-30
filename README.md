@@ -2,6 +2,8 @@
 
 Publish Kubernetes Services through one OPNsense gateway. This plugin receives mappings from [External NAT Controller](https://github.com/c1emon/external-nat-controller), checks them against local policy and manages the corresponding Packet Filter (PF) rules.
 
+**Stable release** · [External NAT Controller 1.0.0](https://github.com/c1emon/external-nat-controller/releases/tag/v1.0.0) · [OPNsense plugin 1.0.0](https://github.com/c1emon/opnsense-external-nat/releases/tag/v1.0.0)
+
 ## Why use it?
 
 A gateway administrator can allow a team to expose HTTPS on a specific WAN port without giving the controller access to general firewall settings. The team manages its `NATMapping` in Kubernetes. The administrator controls the interface, allowed destinations, ports, sharing and capacity in OPNsense.
@@ -32,13 +34,13 @@ flowchart LR
 ## Quick start
 
 > [!IMPORTANT]
-> Version 1.0.0 is in preparation. The [isolated acceptance run](docs/m5a.md) used OPNsense 26.7 CE Nano amd64 and the paired 1.0.0 draft artifacts. Other platform versions are untested. The UI flags them for review. Product identity, architecture, build eligibility and actual device capabilities are checked separately.
+> The [isolated acceptance run](docs/m5a.md) covered plugin and controller version 1.0.0 on a single OPNsense 26.7 CE Nano amd64 gateway. Other platform versions are untested. The UI flags them for review. Product identity, architecture, build eligibility and actual device capabilities are checked separately.
 
 ### 1. Prepare the gateway
 
 Use an isolated gateway with a route to the Service VIP. Reserve the `external-nat` anchor and the intended WAN port. Check for conflicts with management services, existing NAT rules and other rule writers. Arrange a maintenance window for changes to the main firewall ruleset.
 
-Obtain the matching `os-external-nat` package and trusted checksums using the [build and release guide](docs/release.md). Follow the [first installation procedure](docs/p8c.md#首次安装) to check the package, install it and verify the installed files. The controller's Helm chart deploys the Kubernetes components separately.
+Download [os-external-nat-1.0.0.pkg](https://github.com/c1emon/opnsense-external-nat/releases/download/v1.0.0/os-external-nat-1.0.0.pkg) and [SHA256SUMS](https://github.com/c1emon/opnsense-external-nat/releases/download/v1.0.0/SHA256SUMS). Follow the [first installation procedure](docs/p8c.md#首次安装) to check the package, install it and verify the installed files. The controller's Helm chart deploys the Kubernetes components separately.
 
 ### 2. Initialize a new installation
 
