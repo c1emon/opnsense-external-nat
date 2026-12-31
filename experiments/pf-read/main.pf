@@ -1,0 +1,16 @@
+# Synthetic rules for the disposable two-NIC guest only.
+nat-anchor "peer"
+nat on vtnet1 inet from 10.42.0.0/24 to any -> 192.0.2.20
+binat on vtnet1 inet from 10.41.0.5 to any -> 192.0.2.15
+rdr on vtnet1 inet proto udp from any to 192.0.2.10 port 40123 -> 10.40.0.2 port 8123
+rdr on vtnet1 inet6 proto tcp from any to 2001:db8::10 port 40443 -> 2001:db8:1::2 port 8443
+rdr-anchor "ftp-proxy/*"
+rdr-anchor "external-nat"
+rdr-anchor "peer"
+block all
+anchor {
+    anchor "*"
+}
+anchor "ftp-proxy/*"
+anchor "external-nat"
+anchor "peer"

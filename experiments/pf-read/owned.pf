@@ -1,0 +1,5 @@
+rdr on vtnet1 inet proto tcp from any to 192.0.2.20 port 45000 tag enat_0123456789abcdef -> 10.40.0.3 port 443
+rdr on vtnet1 inet6 proto udp from any to 2001:db8::20 port 45001 tag enat_0123456789abcdee -> 2001:db8:1::3 port 8443
+pass in quick on vtnet1 inet proto tcp from any to 10.40.0.3 port 443 flags S/SA keep state label "enat_0123456789abcdef" tagged enat_0123456789abcdef
+pass in quick on vtnet1 inet6 proto udp from any to 2001:db8:1::3 port 8443 keep state label "enat_0123456789abcdee" tagged enat_0123456789abcdee
+pass in quick on vtnet1 inet6 proto tcp from any to 2001:db8:1::4 port 9443 flags S/SA keep state label "enat_fw_1123456789abcdef"

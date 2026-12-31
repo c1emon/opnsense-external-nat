@@ -1,0 +1,9 @@
+# Probe non-literal addresses, a port range and policy routing separately.
+table <testnets> const { 10.40.0.0/24 }
+block all
+pass in quick on vtnet1 route-to (vtnet0 10.40.0.1) inet proto tcp from ! <testnets> to (vtnet1) port 40000:40100 flags S/SA keep state
+anchor {
+    anchor {
+        anchor "*"
+    }
+}

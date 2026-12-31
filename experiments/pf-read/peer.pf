@@ -1,0 +1,2 @@
+rdr on vtnet1 inet proto tcp from any to 192.0.2.20 port 45000 -> 10.40.0.99 port 8888
+pass in quick on vtnet1 inet proto tcp from any to 10.40.0.99 port 8888

@@ -1,0 +1,12 @@
+block all
+anchor "*"
+anchor "/*"
+anchor {
+    anchor "../peer"
+    anchor "/peer"
+    anchor "../*"
+    anchor {
+        anchor "../*"
+        anchor "*"
+    }
+}

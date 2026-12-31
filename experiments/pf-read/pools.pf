@@ -1,0 +1,3 @@
+binat on vtnet1 inet6 from 2001:db8:2::/64 to any -> 2001:db8:3::/64
+rdr on vtnet1 inet proto tcp from any to 192.0.2.101 port 40000 -> { 10.1.0.2, 10.1.0.3 } port 443 round-robin
+block all
