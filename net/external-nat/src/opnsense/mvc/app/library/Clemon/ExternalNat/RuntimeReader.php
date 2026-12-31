@@ -34,6 +34,9 @@ final class RuntimeReader
     public static function nameAvailable(): bool
     {
         $anchors = self::read(['/sbin/pfctl', '-s', 'Anchors'], true);
+        if (PfObservation::lines($anchors) === null) {
+            throw new RuntimeException('Incomplete anchor list');
+        }
         return self::nameUnused($anchors);
     }
 

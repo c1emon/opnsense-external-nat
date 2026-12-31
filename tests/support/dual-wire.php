@@ -23,7 +23,7 @@ function file_get_contents(string $file, ...$args): string|false
         return \file_get_contents($file, ...$args);
     }
     $core = basename($file) === 'core';
-    return json_encode(['product_version' => $core ? '26.7' : '1.0.0',
+    return json_encode(['product_version' => $core ? '26.7' : '1.0.1',
         'product_id' => $core ? 'opnsense' : 'os-external-nat', 'product_arch' => 'amd64'], JSON_THROW_ON_ERROR);
 }
 require __DIR__ . '/simulation.php';

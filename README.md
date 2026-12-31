@@ -40,7 +40,7 @@ flowchart LR
 
 ### 1. Prepare the gateway
 
-> **Development branch only.** Independent plugin anchors can share the native tail. Before upgrading, review pending mappings, dynamic port reservations and VIPs across plugins. Previously blocked mappings may resume on inspection. A redirect from another plugin can match an IPv6 Firewall pass rule. Verify other writers separately, including after withdrawal. See the [upgrade checks](docs/p8c.md).
+> **Plugin 1.0.1 candidate upgrade.** Independent plugin anchors can share the native tail. Before upgrading, review pending mappings, dynamic port reservations and VIPs across plugins. Previously blocked mappings may resume on inspection. A redirect from another plugin can match an IPv6 Firewall pass rule. Verify other writers separately, including after withdrawal. See the [upgrade checks](docs/p8c.md).
 
 Use an isolated gateway with a route to the Service VIP. Reserve the `external-nat` anchor and the intended WAN port. Check for conflicts with management services, existing NAT rules and other rule writers. Arrange a maintenance window for changes to the main firewall ruleset.
 

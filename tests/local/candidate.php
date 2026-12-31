@@ -15,7 +15,7 @@ function file_get_contents(string $file, ...$args): string|false
 
 $products = [
     'core' => ['product_version' => '26.7', 'product_id' => 'opnsense', 'product_arch' => 'amd64'],
-    'external-nat' => ['product_version' => '1.0.0', 'product_id' => 'os-external-nat', 'product_arch' => 'amd64'],
+    'external-nat' => ['product_version' => '1.0.1', 'product_id' => 'os-external-nat', 'product_arch' => 'amd64'],
 ];
 $dir = sys_get_temp_dir() . '/enat-' . bin2hex(random_bytes(8));
 $store = simulatedStore($dir);
@@ -76,7 +76,8 @@ foreach ($products as $name => $original) {
     $invalid = [['product_id' => 'other'], ['product_arch' => 'arm64']];
     if ($name === 'external-nat') {
         $invalid[] = ['product_version' => '0.10.0'];
-        $invalid[] = ['product_version' => '1.0.1'];
+        $invalid[] = ['product_version' => '1.0.0'];
+        $invalid[] = ['product_version' => '1.0.2'];
     }
     foreach ($invalid as $change) {
         $products[$name] = $change + $original;

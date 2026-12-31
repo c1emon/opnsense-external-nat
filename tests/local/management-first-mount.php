@@ -46,6 +46,8 @@ function proc_open($command, $spec, &$pipes, $cwd, $env)
         ['-si'] => $mode === 'disabled' && $round === 2 ? "Status: Disabled\n" : "Status: Enabled for test\n",
         ['-s', 'Anchors'] => match ($mode) {
             'unreadable' => null,
+            'truncatedNames' => "other\nexternal-na",
+            'emptyNames' => '',
             'occupied' => $round === 2 ? "/external-nat/sub\n" : "other\n",
             'same' => $round > 0 ? "external-nat\n" : "other\n",
             'similar' => "other-external-nat\nexternal-nat-old\n",
@@ -67,16 +69,24 @@ function proc_open($command, $spec, &$pipes, $cwd, $env)
 }
 
 umask(0077);
-$mode = 'absent';
 $round = $scoped = 0;
 $store = simulatedStore(sys_get_temp_dir() . '/enat-' . bin2hex(random_bytes(8)));
 $manage = new ManagementService($store);
 $manage->execute('initialize', '{"confirmNew":true}');
+foreach (['truncatedNames', 'unreadable'] as $mode) {
+    rejects(RuntimeReader::nameAvailable(...));
+    rejects(RuntimeReader::anchor(...));
+    rejects(fn() => $manage->execute('register', '{"revision":"0"}'));
+    verify(!$store->mappings()['registerAnchors'] && !$scoped, $mode);
+}
+$mode = 'emptyNames';
+verify(RuntimeReader::anchor() === ['children' => '', 'rdrRules' => '', 'filterRules' => ''] && !$scoped);
 $manage->execute('register', '{"revision":"0"}');
+$mode = 'absent';
 $reload = fn() => $manage->execute('reload', '{"revision":"1","confirmGlobal":true}');
 verify($manage->execute('verifyAnchors', '{}')['anchors'] === 'Mismatch' && $round === 2);
 verify($reload()['reloadConfirmed'] && $round === 4 && NativeReload::$calls === 1);
-foreach (['similar' => 'Mismatch', 'unreadable' => 'Unknown'] as $mode => $expected) {
+foreach (['similar' => 'Mismatch', 'unreadable' => 'Unknown', 'truncatedNames' => 'Unknown'] as $mode => $expected) {
     $token = $store->hint->sample('1', 'runtime', []);
     ManagementEvidence::publish($store, '1', 'inspection', ['mappings' => [], 'changeToken' => $token]);
     verify(ManagementEvidence::read($store, $store->mappings())['fresh']);

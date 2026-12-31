@@ -7,7 +7,7 @@
 | 基线 | 用途 |
 | --- | --- |
 | [v1.0.0](https://github.com/c1emon/opnsense-external-nat/releases/tag/v1.0.0) · `a038648` | 已发布的旧行为，仍要求绝对末位 |
-| `e53cb7c33cc2373d8d08b5fea64b82b48ba901c7` | 多 Anchor 共存的插件源码，包含内联块相对通配修正。正式包版本和摘要待发布时记入[发布记录](release.md) |
+| `e53cb7c33cc2373d8d08b5fea64b82b48ba901c7` | 多 Anchor 共存的开发基线，包含内联块相对通配修正。1.0.1 另补根名称清单完整性检查。正式包摘要待发布时记入[发布记录](release.md) |
 | `84edcad` | [读取实验](../experiments/pf-read/README.md)与[五组测量](../experiments/pf-read/cache.md)。实验程序不随插件安装 |
 
 在仓库根目录可直接查看旧代码和回归样例，无需切换分支。将来复用时，先对照共存版最终标签检查后续修订，并按目标系统重新核对 pfctl 输出。
@@ -34,7 +34,7 @@ git show "${base}:tests/local/anchor-conflicts.php"
 
 命令直接传参，固定 `LC_ALL=C`，并发排空输出和错误管道。超时、非零退出、标准错误或超限都不能解释为空。即使退出码为零，缺失的 Anchor 也可能在标准错误报告失败。PF 明确停用与取证不完整分开处理。
 
-常规双读和挂载缺席核验通过 `PfObservation::lines()` 拒绝缺少末行换行符的非空清单。登记与原生重载的 `nameAvailable()` 直接匹配根名称输出，未单独检查末行。迁移时应确保名称枚举完整后再判定空闲。
+常规双读和挂载缺席核验通过 `PfObservation::lines()` 拒绝缺少末行换行符的非空清单。1.0.1 在登记及原生重载的 `nameAvailable()` 也执行此检查。成功读取的空清单仍可证明名称空闲。
 
 ### 从清单到业务判定
 

@@ -1,5 +1,11 @@
 # 插件构建与发布
 
+## 1.0.1 候选
+
+计划配对 Controller 1.1.0，沿用 Gateway API v1、SQLite v11 和系统 pfctl。复核[构建资格](c7-compatibility.md)、[升级风险](p8c.md)与[共存测试范围](../tests/README.md#多-anchor-共存定向复验)。生成草稿后用同一包定向验证跨版换包、原生挂载和重载、独立租约、冲突保护及 Controller 撤单与 Claim 交接。保留草稿等待人工批准。
+
+## 发布历史
+
 2026-12-30，[插件 1.0.0](https://github.com/c1emon/opnsense-external-nat/releases/tag/v1.0.0) 正式发布，配对 [Controller 1.0.0](https://github.com/c1emon/external-nat-controller/releases/tag/v1.0.0)，使用 Gateway API v1-d2。公开下载的插件包和 SHA256SUMS 与 [M5A 定向补验](m5a.md)制品一致。
 
 [Gateway API v1](api.md) 已定版。Controller 单独升级时可继续配对现有插件包，按实际提交与包摘要核验兼容性。插件在本仓独立发布。仅接受无前导零的稳定版本 X.Y.Z，主版本至少为 1，不转换 RC、后缀或 pkg revision。M5A 使用带最终版本号的草稿包。
@@ -20,4 +26,4 @@
 
 ## 本地检查范围
 
-在仓库根目录运行 `sh tests/verify-dist.sh` 检查附件交接。按[测试说明](../tests/README.md)执行禁网回归，运行 `sh scripts/release.sh check 1.0.0` 核对候选源码及版本。只有兼容 FreeBSD 环境可验证实际构建。原候选和最终草稿验收结果见 [M5A](m5a.md)。
+在仓库根目录运行 `sh tests/verify-dist.sh` 检查附件交接。按[测试说明](../tests/README.md)执行禁网回归，运行 `sh scripts/release.sh check 1.0.1` 核对候选源码及版本。只有兼容 FreeBSD 环境可验证实际构建。原候选和最终草稿验收结果见 [M5A](m5a.md)。
