@@ -246,6 +246,8 @@ observe 一次列出全部受管声明和未决风险，地址与本地预检按
 
 ## 4. PF 的生成和核对
 
+多 Anchor 共存版继续调用系统 pfctl。四种取证场景、源码基线和后续结构化读取方案见 [PF 规则读取与迁移计划](pf-read.md)。
+
 ### 固定挂载
 
 [插件扫描入口](https://github.com/opnsense/core/blob/26.7/src/etc/inc/plugins.inc) 调用防火墙钩子，通过 [registerAnchor](https://github.com/opnsense/core/blob/26.7/src/opnsense/mvc/app/library/OPNsense/Firewall/Plugin.php) 分别注册 external-nat 的 rdr 和 fw 尾部调用点。参考 [UPnP 插件的注册方式](https://github.com/opnsense/plugins/blob/master/net/upnp/src/etc/inc/plugins.inc.d/miniupnpd.inc)。只借用挂载机制，不注册出站 NAT，不生成通用转发规则。

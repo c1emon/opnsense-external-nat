@@ -32,4 +32,6 @@
 
 已发布插件包和 SHA256 校验文件，详见[发布记录](docs/release.md)。实测平台为 OPNsense 26.7 CE Nano amd64。其他版本允许安装，实际可用功能仍取决于[平台与构建资格](docs/c7-compatibility.md)。
 
+[多 Anchor 共存版](tests/README.md#多-anchor-共存定向复验)沿用系统 pfctl，发布前按[升级注意事项](docs/p8c.md)核对旧授权和第三方入口。后续独立版本计划使用官方 libpfctl，见 [PF 规则读取与迁移计划](docs/pf-read.md)。
+
 [本地回归](tests/README.md)使用设备替身。真实 PF、原生权限、业务流量和退役交接需要另行授权的隔离环境。多网关、跨网关交接和进一步的 PF 深度优化后置。
