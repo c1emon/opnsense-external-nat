@@ -5,7 +5,8 @@ use Clemon\ExternalNat\PfObservation;
 use Clemon\ExternalNat\RuntimeReader;
 
 if (PHP_SAPI !== 'cli' || getenv('ENAT_DISPOSABLE_LAB') !== '1' || $argc !== 3
-    || !in_array($argv[1], ['fixture', 'smoke', 'measure', 'opt-smoke', 'opt-measure'], true)
+    || !in_array($argv[1], ['fixture', 'smoke', 'measure', 'opt-smoke', 'opt-measure',
+        'par-smoke', 'par-measure', 'profile-smoke', 'profile-measure'], true)
     || !in_array($argv[2], ['0', '10', '100', '500'], true)) {
     exit(2);
 }
@@ -81,10 +82,8 @@ function textRows(array $sets): array
 }
 
 // Check only the known benchmark fixture, not a production hook or ownership policy.
-function structured(array $parts, bool $compact): array
+function structured(array $a, array $b, bool $compact): array
 {
-    $a = json_decode($parts[0], true, 16, JSON_THROW_ON_ERROR);
-    $b = json_decode($parts[1], true, 16, JSON_THROW_ON_ERROR);
     ensure($a === $b && $a['enabled'] === true && $a['children'] === []
         && in_array('external-nat', $a['names'], true), 'unstable JSON');
     if ($compact) {
@@ -126,7 +125,25 @@ function nativeRows(array $sets): array
     return $rows;
 }
 
-function measure(string $method, array $expected): array
+// Sum each C counter across the two snapshots. Nested counters overlap their parents.
+function profileTotals(string $line): array
+{
+    $pair = json_decode($line, false, 4, JSON_THROW_ON_ERROR);
+    ensure(is_array($pair) && count($pair) === 2, 'invalid timing pair');
+    $totals = array_fill_keys(['pre_ns', 'main_ns', 'owned_ns', 'rdr_ns', 'filter_ns',
+        'rdr_rule_ns', 'rdr_pool_ns', 'filter_rule_ns', 'filter_pool_ns', 'flush_ns'], 0);
+    foreach ($pair as $snapshot) {
+        ensure(is_object($snapshot) && count((array)$snapshot) === count($totals), 'invalid timing object');
+        foreach ($totals as $name => $sum) {
+            $value = $snapshot->$name ?? null;
+            ensure(is_int($value) && $value >= 0 && $value <= PHP_INT_MAX - $sum, 'invalid ' . $name);
+            $totals[$name] += $value;
+        }
+    }
+    return array_values($totals);
+}
+
+function measure(string $method, array $expected, bool $profile): array
 {
     $php = cpu(0);
     $child = cpu(1);
@@ -148,16 +165,30 @@ function measure(string $method, array $expected): array
             'C' => ['/tmp/pfread', 'pair'],
             'D' => ['/tmp/pfread', 'pair', 'select'],
             'E' => ['/tmp/pfread', 'full', 'opt'],
-            'F' => ['/tmp/pfread', 'pair', 'opt'],
+            'F' => ['/tmp/pfread', 'pair', $profile ? 'opt-time' : 'opt'],
+            'G' => ['/tmp/pfread', 'pair', $profile ? 'parallel-time' : 'parallel'],
         };
         $pair = $args[1] === 'pair';
         $parts = $pair ? [capture($args, 4)] : [capture($args, 2), capture($args, 2)];
+        if ($profile) {
+            $captured = hrtime(true);
+        }
         $bytes = strlen($parts[0]) + strlen($parts[1] ?? '');
         if ($pair) {
-            $parts = explode("\n", $parts[0], 2);
+            $parts = explode("\n", $parts[0], $profile ? 3 : 2);
         }
-        $sets = structured($parts, $method === 'E' || $method === 'F');
-        unset($parts);
+        if ($profile) {
+            ensure(count($parts) === 3, 'missing timings');
+            $timings = $parts[2];
+            $bytes -= strlen($timings); // Count the same two JSON lines as in uninstrumented runs.
+        }
+        $a = json_decode($parts[0], true, 16, JSON_THROW_ON_ERROR);
+        $b = json_decode($parts[1], true, 16, JSON_THROW_ON_ERROR);
+        if ($profile) {
+            $decoded = hrtime(true);
+        }
+        $sets = structured($a, $b, in_array($method, ['E', 'F', 'G'], true));
+        unset($a, $b, $parts);
     }
     $ready = hrtime(true);
     $rows = $method === 'A' ? textRows($sets) : nativeRows($sets);
@@ -165,7 +196,13 @@ function measure(string $method, array $expected): array
     $child = cpu(1) - $child;
     $php = cpu(0) - $php;
     ensure($rows === $expected, 'mapping mismatch');
-    return [$ready - $start, $end - $start, $php, $child, $bytes];
+    $result = [$ready - $start, $end - $start, $php, $child, $bytes];
+    if ($profile) {
+        // Capture includes command setup. Parse the extra timing line outside wall and CPU measurement.
+        array_push($result, $captured - $start, $decoded - $captured, $ready - $decoded,
+            $end - $ready, ...profileTotals($timings));
+    }
+    return $result;
 }
 
 $count = (int)$argv[2];
@@ -177,15 +214,19 @@ if ($argv[1] === 'fixture') {
 $before = cpu(1);
 capture([PHP_BINARY, '-n', '-r', '$t=hrtime(true); while (hrtime(true)-$t<100000000) {} echo "ok\n";'], 2);
 ensure(cpu(1) - $before > 30000, 'child CPU unavailable');
-// Six-arm Williams design: each position and each ordered adjacent pair occurs once per cycle.
-$orders = str_starts_with($argv[1], 'opt-')
-    ? ['ABFCED', 'BCADFE', 'CDBEAF', 'DECFBA', 'EFDACB', 'FAEBDC']
-    : ['ABC', 'BCA', 'CAB', 'ACB', 'CBA', 'BAC'];
-$rounds = in_array($argv[1], ['smoke', 'opt-smoke'], true) ? 1 : 60;
+$profile = str_starts_with($argv[1], 'profile-');
+// Balance positions and ordered adjacent pairs in each cycle.
+$orders = match (true) {
+    $profile => ['FG', 'GF'],
+    str_starts_with($argv[1], 'par-') => ['AFG', 'FGA', 'GAF', 'AGF', 'GFA', 'FAG'],
+    str_starts_with($argv[1], 'opt-') => ['ABFCED', 'BCADFE', 'CDBEAF', 'DECFBA', 'EFDACB', 'FAEBDC'],
+    default => ['ABC', 'BCA', 'CAB', 'ACB', 'CBA', 'BAC'],
+};
+$rounds = str_ends_with($argv[1], 'smoke') ? 1 : ($profile ? 30 : 60);
 for ($round = $rounds === 1 ? 0 : -6; $round < $rounds; $round++) {
-    foreach (str_split($orders[($round + 6) % 6]) as $method) {
+    foreach (str_split($orders[($round + 6) % count($orders)]) as $method) {
         try {
-            $timing = measure($method, $expected);
+            $timing = measure($method, $expected, $profile);
         } catch (Throwable $e) {
             fwrite(STDERR, "FAIL $count $round $method " . $e->getMessage() . "\n");
             exit(1);

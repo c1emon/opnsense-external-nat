@@ -2,6 +2,8 @@
 
 2026-12-31 · [C 探针](pfread.c) · [对照脚本](compare.php) · [现行读取器](../../net/external-nat/src/opnsense/mvc/app/library/Clemon/ExternalNat/RuntimeReader.php) · [三种双读方案的性能对照](performance.md) · [按需读取和紧凑 JSON 实验](optimized.md)
 
+[专用 RDR 与 Filter 并行实验](parallel.md)在同一程序中比较串行和并行读取，另测各阶段耗时。使用 `pair parallel` 取得两份快照。`pair opt-time` 和 `pair parallel-time` 另在第三行输出计时数组。
+
 **结论**　OPNsense 26.7 Nano 上的 libpfctl 0.17 能读取当前插件所需的五类清单以及 PF 状态和根 Anchor 名称。可以继续做读取层迁移。这个实验没有实现生产用的结构化挂载、冲突、归属和退役判据，不能直接替换 RuntimeReader。现行插件、接口探针和构建均未改变。
 
 ## 环境和方法
@@ -11,7 +13,7 @@ Incus astra/dev 的 lab-host 内一次性 KVM 来宾。沿用 [M3 镜像摘要](
 本次用 Clang 和 LLD 交叉编译，使用 FreeBSD 15.1-RELEASE 的 base.txz 和按 [Ports distinfo](https://github.com/opnsense/ports/blob/26.7.11/net/libpfctl/distinfo) 校验的 libpfctl-15.1_4 源码作为编译和链接输入。来宾运行时由 ldd 确认使用镜像自带的 /usr/local/lib/libpfctl.so.0。没有替换来宾共享库。下面是具有对应开发文件时的原生编译参考，本次未在来宾运行编译器。
 
 ```sh
-cc -O2 -Wall -Wextra -Werror -I/usr/local/include -L/usr/local/lib -o pfread pfread.c -lpfctl
+cc -O2 -Wall -Wextra -Werror -pthread -I/usr/local/include -L/usr/local/lib -o pfread pfread.c -lpfctl
 ```
 
 探针只发查询请求，不要求清零计数。[pfctl_open](https://github.com/opnsense/src/blob/26.7.11/lib/libpfctl/libpfctl.c#L75-L92) 会以读写方式打开 /dev/pf。本次由来宾 root 执行，未验证其他身份。main 读取主表，full 加读专用范围。各阶段按序号读取，重查数量和 ticket，分别查询 RDR、NAT 和路由地址池。只展开夹具所用的匿名数字块，不展开独立第三方业务。进程退出非零、标准错误或 JSON 不完整时结果不可用。
