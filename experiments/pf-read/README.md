@@ -1,6 +1,6 @@
 # libpfctl 结构化读取实验
 
-2026-12-31 · [C 探针](pfread.c) · [对照脚本](compare.php) · [现行读取器](../../net/external-nat/src/opnsense/mvc/app/library/Clemon/ExternalNat/RuntimeReader.php)
+2026-12-31 · [C 探针](pfread.c) · [对照脚本](compare.php) · [现行读取器](../../net/external-nat/src/opnsense/mvc/app/library/Clemon/ExternalNat/RuntimeReader.php) · [三种双读方案的性能对照](performance.md)
 
 **结论**　OPNsense 26.7 Nano 上的 libpfctl 0.17 能读取当前插件所需的五类清单以及 PF 状态和根 Anchor 名称。可以继续做读取层迁移。这个实验没有实现生产用的结构化挂载、冲突、归属和退役判据，不能直接替换 RuntimeReader。现行插件、接口探针和构建均未改变。
 

@@ -220,14 +220,11 @@ snapshot(const char *path)
     listing(path, PF_PASS, "filter", 0);
 }
 
-int
-main(int argc, char **argv)
+static int
+read_once(int full)
 {
-    if (argc != 2 || (strcmp(argv[1], "main") && strcmp(argv[1], "full")) ||
-        !getenv("ENAT_DISPOSABLE_LAB") || strcmp(getenv("ENAT_DISPOSABLE_LAB"), "1"))
-        return 2;
-    int full = !strcmp(argv[1], "full");
     alarm(5);
+    total = 0;
     pf = pfctl_open("/dev/pf");
     if (!pf)
         errx(1, "PF unavailable");
@@ -249,4 +246,19 @@ main(int argc, char **argv)
     puts("]}");
     pfctl_close(pf);
     return fflush(stdout) || ferror(stdout);
+}
+
+int
+main(int argc, char **argv)
+{
+    if (argc != 2 || !getenv("ENAT_DISPOSABLE_LAB") ||
+        strcmp(getenv("ENAT_DISPOSABLE_LAB"), "1"))
+        return 2;
+    if (!strcmp(argv[1], "main"))
+        return read_once(0);
+    if (!strcmp(argv[1], "full"))
+        return read_once(1);
+    if (!strcmp(argv[1], "pair"))
+        return read_once(1) || read_once(1);
+    return 2;
 }
