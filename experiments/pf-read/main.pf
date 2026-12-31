@@ -9,7 +9,7 @@ rdr-anchor "external-nat"
 rdr-anchor "peer"
 block all
 anchor {
-    anchor "*"
+    anchor "bench-children/*"
 }
 anchor "ftp-proxy/*"
 anchor "external-nat"

@@ -1,0 +1,4 @@
+# A filter rule can translate even without a proxy port or a pool algorithm.
+block all
+pass out quick on vtnet1 inet proto udp from 10.40.0.9 to any keep state nat-to 192.0.2.29 static-port
+pass in quick on vtnet1 inet proto tcp from any to 192.0.2.28 port 8080 keep state rdr-to 10.40.0.8

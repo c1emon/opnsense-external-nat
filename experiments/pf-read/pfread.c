@@ -15,6 +15,20 @@
 #define OWN "external-nat"
 static struct pfctl_handle *pf;
 static unsigned total;
+static int selective, compact;
+
+/* Only the rule rows are positional. Pool member objects keep their keys. */
+static const char *columns[] = {
+    "nr", "ticket", "stage", "path", "call", "action", "family", "protocol", "device",
+    "tag", "tagged", "label", "log", "logif", "labels", "relative", "wildcard",
+    "quick", "direction", "ifnot", "tagNot", "proto", "flags", "flagset", "state",
+    "rt", "ruleFlags", "natpass",
+    "source", "sourceType", "sourceMask", "sourceNeg", "sourceIfFlags", "sourcePortOp",
+    "sourcePort", "sourcePortEnd", "destination", "destinationType", "destinationMask",
+    "destinationNeg", "destinationIfFlags", "destinationPortOp", "destinationPort",
+    "destinationPortEnd", "rdrPool", "target", "targetPort", "targetPortEnd",
+    "roundRobin", "natPool", "routePool"
+};
 
 static void
 check(int error, const char *what)
@@ -41,7 +55,10 @@ string(const char *s)
 static void
 field(const char *key, const char *s)
 {
-    printf(",\"%s\":", key);
+    if (compact)
+        putchar(',');
+    else
+        printf(",\"%s\":", key);
     string(s);
 }
 
@@ -94,6 +111,13 @@ endpoint(const char *key, const struct pf_rule_addr *a, int af)
     if (a->addr.type == PF_ADDR_ADDRMASK && af &&
         !inet_ntop(af, &a->addr.v.a.mask, mask, sizeof(mask)))
         errx(1, "invalid mask");
+    if (compact) {
+        putchar(',');
+        address(&a->addr, af);
+        printf(",%u,\"%s\",%u,%u,%u,%u,%u", a->addr.type, mask, a->neg,
+            a->addr.iflags, a->port_op, ntohs(a->port[0]), ntohs(a->port[1]));
+        return;
+    }
     printf(",\"%s\":", key);
     address(&a->addr, af);
     printf(",\"%sType\":%u,\"%sMask\":\"%s\",\"%sNeg\":%u,\"%sIfFlags\":%u,"
@@ -102,15 +126,39 @@ endpoint(const char *key, const struct pf_rule_addr *a, int af)
         key, a->port_op, key, ntohs(a->port[0]), key, ntohs(a->port[1]));
 }
 
+/* GET_RULE does not supply a pool size. A pass rule can translate even
+ * without port or pool options. Never infer empty from zero metadata. */
+static int
+needed(const struct pfctl_rule *r, unsigned stage, int which)
+{
+    if (!selective || (r->rule_flag & PFRULE_AFTO))
+        return 1;
+    if (which == PF_RT)
+        return r->rt != 0;
+    /* Classic nat/rdr/binat all store the target in the rdr pool. */
+    if (which == PF_NAT && stage == r->action &&
+        (stage == PF_NAT || stage == PF_RDR || stage == PF_BINAT))
+        return 0;
+    return 1;
+}
+
 static void
 pool(const char *path, unsigned stage, unsigned ticket, const struct pfctl_rule *r,
     int which, const char *key)
 {
+    if (compact)
+        putchar(',');
+    else
+        printf(",\"%s\":", key);
+    if (!needed(r, stage, which)) {
+        fputs("null", stdout);  /* Unobserved, distinct from an empty list. */
+        return;
+    }
     uint32_t count = UINT32_MAX;
     check(pfctl_get_addrs(pf, ticket, r->nr, stage, path, &count, which), "pool size");
     if (count > 1024)
         errx(1, "invalid address count");
-    printf(",\"%s\":[", key);
+    putchar('[');
     struct pfioc_pooladdr pa = {0};
     for (uint32_t i = 0; i < count; i++) {
         memset(&pa, 0, sizeof(pa));
@@ -127,18 +175,18 @@ pool(const char *path, unsigned stage, unsigned ticket, const struct pfctl_rule 
             errx(1, "invalid pool mask");
         printf("{\"type\":%u,\"address\":", pa.addr.addr.type);
         address(&pa.addr.addr, af);
-        field("mask", mask);
-        field("device", pa.addr.ifname);
+        printf(",\"mask\":\"%s\",\"device\":", mask);
+        string(pa.addr.ifname);
         putchar('}');
     }
     putchar(']');
     if (which == PF_RDR) {
-        printf(",\"target\":");
+        fputs(compact ? "," : ",\"target\":", stdout);
         if (count == 1)
             address(&pa.addr.addr, pa.af ? pa.af : r->af);
         else
             string("");
-        printf(",\"targetPort\":%u,\"targetPortEnd\":%u,\"roundRobin\":%s",
+        printf(compact ? ",%u,%u,%s" : ",\"targetPort\":%u,\"targetPortEnd\":%u,\"roundRobin\":%s",
             r->rdr.proxy_port[0], r->rdr.proxy_port[1],
             (r->rdr.opts & PF_POOL_TYPEMASK) == PF_POOL_ROUNDROBIN ? "true" : "false");
     }
@@ -164,7 +212,7 @@ listing(const char *path, unsigned stage, const char *kind, unsigned depth)
             errx(1, "invalid rule");
         if (total++)
             putchar(',');
-        printf("{\"nr\":%u,\"ticket\":%u", i, info.ticket);
+        printf(compact ? "[%u,%u" : "{\"nr\":%u,\"ticket\":%u", i, info.ticket);
         field("stage", kind);
         field("path", path);
         field("call", call);
@@ -176,15 +224,15 @@ listing(const char *path, unsigned stage, const char *kind, unsigned depth)
         field("tag", r.tagname);
         field("tagged", r.match_tagname);
         field("label", r.label[0]);
-        printf(",\"log\":%u,\"logif\":%u", r.log, r.logif);
-        printf(",\"labels\":[");
+        printf(compact ? ",%u,%u,[" : ",\"log\":%u,\"logif\":%u,\"labels\":[", r.log, r.logif);
         for (unsigned j = 0; j < nitems(r.label) && r.label[j][0]; j++) {
             if (j)
                 putchar(',');
             string(r.label[j]);
         }
         putchar(']');
-        printf(",\"relative\":%u,\"wildcard\":%s,\"quick\":%s,\"direction\":%u,"
+        printf(compact ? ",%u,%s,%s,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u" :
+            ",\"relative\":%u,\"wildcard\":%s,\"quick\":%s,\"direction\":%u,"
             "\"ifnot\":%u,\"tagNot\":%u,\"proto\":%u,\"flags\":%u,\"flagset\":%u,"
             "\"state\":%u,\"rt\":%u,\"ruleFlags\":%u,\"natpass\":%u",
             r.anchor_relative, r.anchor_wildcard ? "true" : "false", r.quick ? "true" : "false",
@@ -195,7 +243,7 @@ listing(const char *path, unsigned stage, const char *kind, unsigned depth)
         pool(path, stage, info.ticket, &r, PF_RDR, "rdrPool");
         pool(path, stage, info.ticket, &r, PF_NAT, "natPool");
         pool(path, stage, info.ticket, &r, PF_RT, "routePool");
-        putchar('}');
+        putchar(compact ? ']' : '}');
         /* Follow generated inline blocks only, never named peer plugins. */
         if (call[0] == '_' && call[1] && strspn(call + 1, "0123456789") == strlen(call + 1)) {
             char child[MAXPATHLEN];
@@ -239,6 +287,15 @@ read_once(int full)
         names(OWN);
     else
         printf("[]");
+    if (compact) {
+        printf(",\"columns\":[");
+        for (unsigned i = 0; i < nitems(columns); i++) {
+            if (i)
+                putchar(',');
+            string(columns[i]);
+        }
+        putchar(']');
+    }
     printf(",\"rules\":[");
     snapshot("");
     if (full)
@@ -251,9 +308,15 @@ read_once(int full)
 int
 main(int argc, char **argv)
 {
-    if (argc != 2 || !getenv("ENAT_DISPOSABLE_LAB") ||
+    if ((argc != 2 && argc != 3) || !getenv("ENAT_DISPOSABLE_LAB") ||
         strcmp(getenv("ENAT_DISPOSABLE_LAB"), "1"))
         return 2;
+    if (argc == 3) {
+        compact = !strcmp(argv[2], "opt");
+        selective = compact || !strcmp(argv[2], "select");
+        if (!selective)
+            return 2;
+    }
     if (!strcmp(argv[1], "main"))
         return read_once(0);
     if (!strcmp(argv[1], "full"))

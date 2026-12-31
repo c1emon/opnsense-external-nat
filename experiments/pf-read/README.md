@@ -1,6 +1,6 @@
 # libpfctl 结构化读取实验
 
-2026-12-31 · [C 探针](pfread.c) · [对照脚本](compare.php) · [现行读取器](../../net/external-nat/src/opnsense/mvc/app/library/Clemon/ExternalNat/RuntimeReader.php) · [三种双读方案的性能对照](performance.md)
+2026-12-31 · [C 探针](pfread.c) · [对照脚本](compare.php) · [现行读取器](../../net/external-nat/src/opnsense/mvc/app/library/Clemon/ExternalNat/RuntimeReader.php) · [三种双读方案的性能对照](performance.md) · [按需读取和紧凑 JSON 实验](optimized.md)
 
 **结论**　OPNsense 26.7 Nano 上的 libpfctl 0.17 能读取当前插件所需的五类清单以及 PF 状态和根 Anchor 名称。可以继续做读取层迁移。这个实验没有实现生产用的结构化挂载、冲突、归属和退役判据，不能直接替换 RuntimeReader。现行插件、接口探针和构建均未改变。
 
@@ -34,6 +34,8 @@ peer 中另有与自有 IPv4 入口同端口的转发。删除自有规则后 em
 
 ## 复现顺序
 
+后续性能实验中来宾曾报告匿名 Anchor 栈溢出。当前 main.pf 使用独立命名子树，规则及调用数不变。paths 的结果仅保留为历史语义观察，常规复测不加载该夹具。
+
 仅在可销毁的隔离来宾中使用。下面的夹具会替换来宾主规则。准备 vtnet0、vtnet1，将实验文件和探针放在 /mnt，插件 Clemon/ExternalNat 下的 PHP 文件放在 /mnt/lib。先确认原生主表已加载，external-nat 名称未使用。
 
 ```sh
@@ -56,7 +58,7 @@ pfctl -a external-nat -f /dev/null
 php /mnt/compare.php empty
 pfctl -a peer -Psn
 pfctl -a peer -f /dev/null
-for f in pools features paths
+for f in pools features
 do
     pfctl -f "/mnt/$f.pf" && php /mnt/compare.php "$f" || exit 1
 done

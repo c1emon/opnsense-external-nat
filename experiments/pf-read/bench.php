@@ -5,7 +5,7 @@ use Clemon\ExternalNat\PfObservation;
 use Clemon\ExternalNat\RuntimeReader;
 
 if (PHP_SAPI !== 'cli' || getenv('ENAT_DISPOSABLE_LAB') !== '1' || $argc !== 3
-    || !in_array($argv[1], ['fixture', 'smoke', 'measure'], true)
+    || !in_array($argv[1], ['fixture', 'smoke', 'measure', 'opt-smoke', 'opt-measure'], true)
     || !in_array($argv[2], ['0', '10', '100', '500'], true)) {
     exit(2);
 }
@@ -81,15 +81,27 @@ function textRows(array $sets): array
 }
 
 // Check only the known benchmark fixture, not a production hook or ownership policy.
-function structured(array $parts): array
+function structured(array $parts, bool $compact): array
 {
     $a = json_decode($parts[0], true, 16, JSON_THROW_ON_ERROR);
     $b = json_decode($parts[1], true, 16, JSON_THROW_ON_ERROR);
     ensure($a === $b && $a['enabled'] === true && $a['children'] === []
         && in_array('external-nat', $a['names'], true), 'unstable JSON');
+    if ($compact) {
+        $columns = $a['columns'] ?? [];
+        ensure(array_is_list($columns) && $columns !== [], 'missing columns');
+        foreach ($columns as $name) {
+            ensure(is_string($name) && $name !== '', 'invalid column');
+        }
+        ensure(count(array_unique($columns)) === count($columns), 'duplicate columns');
+    }
     $sets = ['rdr' => [], 'filter' => []];
     $hooks = [];
     foreach ($a['rules'] as $r) {
+        if ($compact) {
+            ensure(array_is_list($r) && count($r) === count($columns), 'invalid compact rule');
+            $r = array_combine($columns, $r);
+        }
         if ($r['path'] === 'external-nat') {
             ensure(isset($sets[$r['stage']]) && $r['nr'] === count($sets[$r['stage']])
                 && $r['call'] === '', 'unexpected owned rule');
@@ -131,14 +143,20 @@ function measure(string $method, array $expected): array
         });
         ensure($sets['stable'] && $sets['hooks'] && !$sets['children'], 'unstable text');
     } else {
-        $parts = $method === 'B'
-            ? [capture(['/tmp/pfread', 'full'], 2), capture(['/tmp/pfread', 'full'], 2)]
-            : [capture(['/tmp/pfread', 'pair'], 4)];
+        $args = match ($method) {
+            'B' => ['/tmp/pfread', 'full'],
+            'C' => ['/tmp/pfread', 'pair'],
+            'D' => ['/tmp/pfread', 'pair', 'select'],
+            'E' => ['/tmp/pfread', 'full', 'opt'],
+            'F' => ['/tmp/pfread', 'pair', 'opt'],
+        };
+        $pair = $args[1] === 'pair';
+        $parts = $pair ? [capture($args, 4)] : [capture($args, 2), capture($args, 2)];
         $bytes = strlen($parts[0]) + strlen($parts[1] ?? '');
-        if ($method === 'C') {
+        if ($pair) {
             $parts = explode("\n", $parts[0], 2);
         }
-        $sets = structured($parts);
+        $sets = structured($parts, $method === 'E' || $method === 'F');
         unset($parts);
     }
     $ready = hrtime(true);
@@ -159,8 +177,11 @@ if ($argv[1] === 'fixture') {
 $before = cpu(1);
 capture([PHP_BINARY, '-n', '-r', '$t=hrtime(true); while (hrtime(true)-$t<100000000) {} echo "ok\n";'], 2);
 ensure(cpu(1) - $before > 30000, 'child CPU unavailable');
-$orders = ['ABC', 'BCA', 'CAB', 'ACB', 'CBA', 'BAC'];
-$rounds = $argv[1] === 'smoke' ? 1 : 60;
+// Six-arm Williams design: each position and each ordered adjacent pair occurs once per cycle.
+$orders = str_starts_with($argv[1], 'opt-')
+    ? ['ABFCED', 'BCADFE', 'CDBEAF', 'DECFBA', 'EFDACB', 'FAEBDC']
+    : ['ABC', 'BCA', 'CAB', 'ACB', 'CBA', 'BAC'];
+$rounds = in_array($argv[1], ['smoke', 'opt-smoke'], true) ? 1 : 60;
 for ($round = $rounds === 1 ? 0 : -6; $round < $rounds; $round++) {
     foreach (str_split($orders[($round + 6) % 6]) as $method) {
         try {
