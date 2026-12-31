@@ -4,6 +4,8 @@
 
 [专用 RDR 与 Filter 并行实验](parallel.md)在同一程序中比较串行和并行读取，另测各阶段耗时。使用 `pair parallel` 取得两份快照。`pair opt-time` 和 `pair parallel-time` 另在第三行输出计时数组。
 
+[26.7.11p3 五组实测](cache.md)比较系统 pfctl、Ports 原型和按句柄缓存 Netlink family ID 的原型。串行与并行分别计时，另用系统调用跟踪和命令分类重放核对发送次数。
+
 **结论**　OPNsense 26.7 Nano 上的 libpfctl 0.17 能读取当前插件所需的五类清单以及 PF 状态和根 Anchor 名称。可以继续做读取层迁移。这个实验没有实现生产用的结构化挂载、冲突、归属和退役判据，不能直接替换 RuntimeReader。现行插件、接口探针和构建均未改变。
 
 ## 环境和方法

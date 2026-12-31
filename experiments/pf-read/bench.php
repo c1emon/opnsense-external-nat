@@ -4,9 +4,12 @@
 use Clemon\ExternalNat\PfObservation;
 use Clemon\ExternalNat\RuntimeReader;
 
-if (PHP_SAPI !== 'cli' || getenv('ENAT_DISPOSABLE_LAB') !== '1' || $argc !== 3
+$single = ($argv[1] ?? '') === 'count';
+if (PHP_SAPI !== 'cli' || getenv('ENAT_DISPOSABLE_LAB') !== '1' || $argc !== ($single ? 4 : 3)
+    || ($single && !in_array($argv[3], ['A', 'B', 'C', 'D', 'E'], true))
     || !in_array($argv[1], ['fixture', 'smoke', 'measure', 'opt-smoke', 'opt-measure',
-        'par-smoke', 'par-measure', 'profile-smoke', 'profile-measure'], true)
+        'par-smoke', 'par-measure', 'profile-smoke', 'profile-measure',
+        'cache-smoke', 'cache-measure', 'count'], true)
     || !in_array($argv[2], ['0', '10', '100', '500'], true)) {
     exit(2);
 }
@@ -143,7 +146,7 @@ function profileTotals(string $line): array
     return array_values($totals);
 }
 
-function measure(string $method, array $expected, bool $profile): array
+function measure(string $method, array $expected, bool $profile, bool $cache): array
 {
     $php = cpu(0);
     $child = cpu(1);
@@ -160,7 +163,12 @@ function measure(string $method, array $expected, bool $profile): array
         });
         ensure($sets['stable'] && $sets['hooks'] && !$sets['children'], 'unstable text');
     } else {
-        $args = match ($method) {
+        $args = $cache ? match ($method) {
+            'B' => ['/tmp/pfread', 'pair', 'opt'],
+            'C' => ['/tmp/pfread', 'pair', 'parallel'],
+            'D' => ['/tmp/cached', 'pair', 'opt'],
+            'E' => ['/tmp/cached', 'pair', 'parallel'],
+        } : match ($method) {
             'B' => ['/tmp/pfread', 'full'],
             'C' => ['/tmp/pfread', 'pair'],
             'D' => ['/tmp/pfread', 'pair', 'select'],
@@ -187,7 +195,7 @@ function measure(string $method, array $expected, bool $profile): array
         if ($profile) {
             $decoded = hrtime(true);
         }
-        $sets = structured($a, $b, in_array($method, ['E', 'F', 'G'], true));
+        $sets = structured($a, $b, $cache || in_array($method, ['E', 'F', 'G'], true));
         unset($a, $b, $parts);
     }
     $ready = hrtime(true);
@@ -210,23 +218,30 @@ $expected = fixture($count, $argv[1] === 'fixture');
 if ($argv[1] === 'fixture') {
     exit;
 }
-// Confirm RUSAGE_CHILDREN includes work below the same timeout wrapper.
-$before = cpu(1);
-capture([PHP_BINARY, '-n', '-r', '$t=hrtime(true); while (hrtime(true)-$t<100000000) {} echo "ok\n";'], 2);
-ensure(cpu(1) - $before > 30000, 'child CPU unavailable');
+if (!$single) {
+    // Keep the child CPU self-test out of externally counted runs.
+    $before = cpu(1);
+    capture([PHP_BINARY, '-n', '-r', '$t=hrtime(true); while (hrtime(true)-$t<100000000) {} echo "ok\n";'], 2);
+    ensure(cpu(1) - $before > 30000, 'child CPU unavailable');
+}
 $profile = str_starts_with($argv[1], 'profile-');
+$cache = $single || str_starts_with($argv[1], 'cache-');
 // Balance positions and ordered adjacent pairs in each cycle.
 $orders = match (true) {
+    $single => [$argv[3]],
+    $cache => ['ABECD', 'BCADE', 'CDBEA', 'DECAB', 'EADBC',
+        'DCEBA', 'EDACB', 'AEBDC', 'BACED', 'CBDAE'],
     $profile => ['FG', 'GF'],
     str_starts_with($argv[1], 'par-') => ['AFG', 'FGA', 'GAF', 'AGF', 'GFA', 'FAG'],
     str_starts_with($argv[1], 'opt-') => ['ABFCED', 'BCADFE', 'CDBEAF', 'DECFBA', 'EFDACB', 'FAEBDC'],
     default => ['ABC', 'BCA', 'CAB', 'ACB', 'CBA', 'BAC'],
 };
-$rounds = str_ends_with($argv[1], 'smoke') ? 1 : ($profile ? 30 : 60);
-for ($round = $rounds === 1 ? 0 : -6; $round < $rounds; $round++) {
-    foreach (str_split($orders[($round + 6) % count($orders)]) as $method) {
+$rounds = $single || str_ends_with($argv[1], 'smoke') ? 1 : ($profile ? 30 : 60);
+$warmup = $cache ? 10 : 6;
+for ($round = $rounds === 1 ? 0 : -$warmup; $round < $rounds; $round++) {
+    foreach (str_split($orders[($round + $warmup) % count($orders)]) as $method) {
         try {
-            $timing = measure($method, $expected, $profile);
+            $timing = measure($method, $expected, $profile, $cache);
         } catch (Throwable $e) {
             fwrite(STDERR, "FAIL $count $round $method " . $e->getMessage() . "\n");
             exit(1);
