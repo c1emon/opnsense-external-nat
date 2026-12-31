@@ -41,6 +41,17 @@ $check('similar name only', [
 $check('missing filter hook', ['filter' => $upnpFw] + $mounted, false);
 $check('missing RDR hook', ['nat' => $head . $upnpRdr] + $mounted, false);
 
+// A bare wildcard inside an inline anchor selects its children, not the root.
+$inline = "anchor all {\n  anchor \"*\" all\n}\n";
+foreach ([
+    'inline wildcard' => $inline,
+    'conditional parent' => "anchor in quick on vtnet0 all {\n  anchor \"*\" all\n}\n",
+    'nested wildcard' => "anchor all {\n  anchor all {\n    anchor \"*\" all\n  }\n}\n",
+] as $case => $block) {
+    $check($case, ['filter' => $block . $fw . $upnpFw] + $mounted, true);
+    $check("$case without hooks", ['nat' => $head, 'filter' => $block] + $mounted, false, true);
+}
+
 foreach ([
     'ordinary RDR' => ['nat' => $rdr . "no rdr proto carp all\n" . $upnpRdr],
     'ordinary filter' => ['filter' => $fw . "pass all\n" . $upnpFw],
@@ -48,6 +59,7 @@ foreach ([
     'nested neighbor' => ['filter' => $fw . "anchor \"other/child\" all\n"],
     'conditional neighbor' => ['nat' => $rdr . "rdr-anchor \"other\" on vtnet0 all\n"],
     'quick neighbor' => ['filter' => $fw . "anchor \"other\" quick all\n"],
+    'trailing inline block' => ['filter' => $fw . $inline],
     'conditional own hook' => ['nat' => "rdr-anchor \"external-nat\" on vtnet0 all\n" . $upnpRdr],
     'quick own hook' => ['filter' => "anchor \"external-nat\" quick all\n" . $upnpFw],
     'wrong stage' => ['nat' => $rdr . "nat-anchor \"other\" all\n"],
@@ -66,6 +78,17 @@ foreach ([
     ['filter', "anchor \"/external-nat/child\" all\n"],
     ['filter', "anchor {\n  anchor \"../external-nat\" all\n}\n"],
     ['filter', "anchor \"*\" all\n"],
+    ['filter', "  anchor \"*\" all\n"],
+    ['filter', "anchor all {\n  anchor \"/*\" all\n}\n"],
+    ['filter', "anchor all {\n  anchor \"../*\" all\n}\n"],
+    ['filter', "anchor all {\n  anchor \"/external-nat\" all\n}\n"],
+    ['filter', "anchor all {\n  anchor \"*\" all\n"],
+    ['filter', "anchor all {\n    anchor \"*\" all\n}\n"],
+    ['filter', "anchor all {\n  anchor \"*\" all\n  }\n"],
+    ['filter', "anchor all {\n  anchor \"*\" \n}\n"],
+    ['filter', "anchor all {\n  anchor \"*\" all\n  anchor \"../external-nat\" all\n}\n"],
+    ['filter', $inline . "}\n"],
+    ['filter', $inline . "anchor \"*\" all\n"],
     ['nat', "rdr-anchor \"/*\" all\n"],
 ] as [$group, $line]) {
     $check($line, [$group => $line . $mounted[$group]] + $mounted, false);

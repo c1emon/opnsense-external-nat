@@ -258,6 +258,8 @@ observe 一次列出全部受管声明和未决风险，地址与本地预检按
 
 **多 Anchor 共存。** 保持 [原生注册](https://github.com/opnsense/core/blob/26.7/src/opnsense/mvc/app/library/OPNsense/Firewall/Plugin.php#L212-L239) 的 `0, tail`。双读保留原始顺序，每个自有调用必须精确出现一次。PF 文本不能证明注册者身份，按可见结构核实位置。自身之后同阶段只接受无条件的顶层同类调用，形式为 `rdr-anchor "name" all` 或 `anchor "name" all`，也接受 `name/*`。独立名称以 ASCII 字母或数字开头，其余仅允许字母、数字及 `_.-`，排除专用名。后续普通规则、条件调用、quick、内联块、模糊路径和 BINAT 后又出现 RDR 均不通过。根通配可能包含专用范围，挂载与缺席核实均拒绝。相似名称如 `external-nat-old` 的规范独立调用不算自有引用。
 
+挂载与缺席核实共用同一套过滤块判断。自有调用之前或调用缺席时，按 [pfctl 的匿名内联块边界和每层两个空格的缩进](https://github.com/opnsense/src/blob/stable/26.7/sbin/pfctl/pfctl.c#L1394-L1417) 识别层级。仅在层级明确且块完整闭合时，允许块内的 `anchor "*" all` [选择当前块的直属子项](https://github.com/opnsense/src/blob/stable/26.7/sys/netpfil/pf/pf_ruleset.c#L359-L437)。根级 `*`、`/*`、`../*` 和可见的专用路径引用仍会阻止核实。
+
 ### 从运行清单构造下一批
 
 - 每个实际入口单独生成规则。M1 使用一条精确 rdr 和一条过滤规则，后者限制入接口、方向、地址族、协议、转换后目标和对应 tagged 条件。首版优先每个入口独立标签和过滤规则，避免删除共享目标的一项时误删其他项。Firewall 只生成直连过滤。

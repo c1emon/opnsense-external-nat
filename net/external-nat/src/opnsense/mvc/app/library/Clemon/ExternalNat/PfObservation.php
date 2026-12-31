@@ -40,8 +40,8 @@ final class PfObservation
                 $sets[$key] = $b;
             }
         }
-        $sets['hooks'] = $sets['stable'] && self::tail($sets['nat'], self::RDR)
-            && self::tail($sets['filter'], self::FILTER);
+        $sets['hooks'] = $sets['stable'] && self::validCalls($sets['nat'], self::RDR)
+            && self::validCalls($sets['filter'], self::FILTER);
         return $sets;
     }
 
@@ -56,18 +56,8 @@ final class PfObservation
     /** Reject partial registrations, misplaced references and ambiguous main-rule output. */
     public static function bothHooksAbsent(array $sets): bool
     {
-        if (!$sets['stable']) {
-            return false;
-        }
-        foreach (['nat', 'filter'] as $group) {
-            foreach ($sets[$group] as $line) {
-                if (self::unsafeReference($line)
-                    || (str_contains($line, 'external-nat') && self::independentCall($line) === null)) {
-                    return false;
-                }
-            }
-        }
-        return true;
+        return $sets['stable'] && self::validCalls($sets['nat'], self::RDR, absent: true)
+            && self::validCalls($sets['filter'], self::FILTER, absent: true);
     }
 
     /** Explicit empty-anchor check for the console. */
@@ -181,18 +171,45 @@ final class PfObservation
             || preg_match('~^\h*(?:no\h+)?(?:\w+-)?anchor\h+"?(?:/|\.\.?/)*(?:external-nat|\*)(?:/|"|\h|$)~', $line) !== 0;
     }
 
-    private static function tail(array $lines, string $hook): bool
+    /** Verify a unique tail hook or prove absence using the same inline scope. */
+    private static function validCalls(array $lines, string $hook, bool $absent = false): bool
     {
         $found = false;
         $binat = false;
+        $depth = 0;
         $kind = $hook === self::RDR ? 'rdr-anchor' : 'anchor';
         foreach ($lines as $line) {
-            if (!$found && $line === $hook) {
+            if (!$absent && !$found && $depth === 0 && $line === $hook) {
                 $found = true;
                 continue;
             }
-            if (self::unsafeReference($line)) {
+            // Non-verbose pfctl -Psr indents anonymous filter blocks by two
+            // spaces per level. Only a bare "*" inside one selects local children.
+            if ($hook === self::FILTER && !$found) {
+                $indent = strspn($line, ' ');
+                $rule = substr($line, $indent);
+                if ($rule === '}') {
+                    if (!$depth || $indent !== 2 * ($depth - 1)) {
+                        return false;
+                    }
+                    --$depth;
+                    continue;
+                }
+                if ($indent !== 2 * $depth) {
+                    return false;
+                }
+                if (preg_match('/^anchor (?!")\S.* \{$/D', $rule)) {
+                    ++$depth;
+                } elseif ($depth > 0 && $rule === 'anchor "*" all') {
+                    continue;
+                }
+            }
+            if (self::unsafeReference($line)
+                || ($absent && str_contains($line, 'external-nat') && self::independentCall($line) === null)) {
                 return false;
+            }
+            if ($absent) {
+                continue;
             }
             // pfctl -Psn lists BINAT after the whole RDR stage.
             if ($hook === self::RDR && preg_match('/^(?:no )?binat(?:-anchor)? /', $line)) {
@@ -206,7 +223,7 @@ final class PfObservation
                 return false;
             }
         }
-        return $found;
+        return $depth === 0 && ($absent || $found);
     }
 
     private static function report(
