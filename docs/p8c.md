@@ -2,7 +2,7 @@
 
 适用 SQLite v11。命令由网关本机 root 执行，Controller 不具备本地管理权限。先阅读[构建资格](c7-compatibility.md)及 [P8B 批中快照记录](p8b-device.md)。
 
-**升级前注意**　1.0.0 核实产品身份、amd64 架构和构建资格后可以报告 Full。未测试的平台版本仅提示。已有 SQLite v11 会保留授权、额度、声明和保护状态，启动或巡检可能按原授权恢复业务。不能把停止 Controller、换包或旧实验包的 Unsupported 当成设备停用。先核对旧库和在途责任，在维护窗口按[同格式升级](#同格式升级)执行。
+**升级前注意**　1.0.1 核实产品身份、amd64 架构和构建资格后可以报告 Full。未测试的平台版本仅提示。已有 SQLite v11 会保留授权、额度、声明和保护状态，启动或巡检可能按原授权恢复业务。不能把停止 Controller、换包或旧实验包的 Unsupported 当成设备停用。先核对旧库和在途责任，在维护窗口按[同格式升级](#同格式升级)执行。
 
 **从 1.0.0 升级至 1.0.1**　升级后默认允许规范独立调用共存，无需改 SQLite 或重新注册。原先仅因第三方调用而阻塞的开放、恢复或动态跟随，可能在首次巡检时继续执行。升级前先核对现有授权和待恢复声明，协调其他插件的动态端口、VIP 及入口顺序。特别检查是否有其他转换转入 IPv6 Firewall 放行的目标。无法确认时先隔离受影响业务，避免依赖旧版的挂载偏差作为停用手段。
 
@@ -10,17 +10,17 @@
 
 ## 首次安装
 
-仅适用于确认无历史部署和清理责任的新网关。若存储目录 `/usr/local/var/external-nat` 已存在、原有存储丢失或无法确定来源，隔离并按[历史恢复](#历史恢复)核查，不得重新初始化。以下以 1.0.0 为例，使用受信来源的同版 pkg 和 SHA256SUMS。先确认 FreeBSD ABI、产品架构和依赖，在设备本机核对摘要与清单中该文件对应的值，一致后才安装。
+仅适用于确认无历史部署和清理责任的新网关。若存储目录 `/usr/local/var/external-nat` 已存在、原有存储丢失或无法确定来源，隔离并按[历史恢复](#历史恢复)核查，不得重新初始化。以下以 1.0.1 为例，使用受信来源的同版 pkg 和 SHA256SUMS。先确认 FreeBSD ABI、产品架构和依赖，在设备本机核对摘要与清单中该文件对应的值，一致后才安装。
 
 ```sh
-sha256 -q os-external-nat-1.0.0.pkg
-tar -xOf os-external-nat-1.0.0.pkg +COMPACT_MANIFEST
+sha256 -q os-external-nat-1.0.1.pkg
+tar -xOf os-external-nat-1.0.1.pkg +COMPACT_MANIFEST
 ```
 
-确认清单中名称为 `os-external-nat`、版本为 `1.0.0`、ABI 与目标一致，`deps` 中的 PHP SQLite3 包与设备 PHP 版本匹配。缺少依赖时先按平台流程处理，禁止跳过依赖检查。
+确认清单中名称为 `os-external-nat`、版本为 `1.0.1`、ABI 与目标一致，`deps` 中的 PHP SQLite3 包与设备 PHP 版本匹配。缺少依赖时先按平台流程处理，禁止跳过依赖检查。
 
 ```sh
-pkg add ./os-external-nat-1.0.0.pkg
+pkg add ./os-external-nat-1.0.1.pkg
 pkg query '%v' os-external-nat
 pkg check -s os-external-nat
 ```

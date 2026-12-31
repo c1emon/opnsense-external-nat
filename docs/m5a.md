@@ -2,7 +2,7 @@
 
 ## 1.0.1 草稿定向补验
 
-2026-12-31，**多 Anchor 共存和受管撤销业务场景限定通过，待人工批准。** [Actions 52897328674](https://github.com/c1emon/opnsense-external-nat/actions/runs/52897328674) 的目标提交为 `29d003aa07a76638a66e257fb40aca8610ce737b`。下载草稿 504882400 和 Actions 产物，分别运行附件检查，两个目录内容逐字节相同。验收期间未发布。
+2026-12-31，**多 Anchor 共存和受管撤销业务场景限定通过。** [Actions 52897328674](https://github.com/c1emon/opnsense-external-nat/actions/runs/52897328674) 的目标提交为 `29d003aa07a76638a66e257fb40aca8610ce737b`。下载草稿 504882400 和 Actions 产物，分别运行附件检查，两个目录内容逐字节相同。验收后于同日公开[正式版](release.md#101-正式发布)。复核标签和附件 ID，公开下载的两份文件与原草稿逐字节一致。
 
 | 文件 | SHA256 |
 | --- | --- |

@@ -1,5 +1,7 @@
 # External NAT 插件路线图
 
+2026-12-31，[插件 1.0.1](https://github.com/c1emon/opnsense-external-nat/releases/tag/v1.0.1) 正式发布，支持独立 PF Anchor 共存。与 [Controller 1.1.0](https://github.com/c1emon/external-nat-controller/releases/tag/v1.1.0) 完成[定向补验](docs/m5a.md#101-草稿定向补验)。
+
 2026-12-30，[External NAT Controller 1.0.0](https://github.com/c1emon/external-nat-controller/releases/tag/v1.0.0) 与 [OPNsense 插件 1.0.0](https://github.com/c1emon/opnsense-external-nat/releases/tag/v1.0.0) 正式发布。插件独立安装，使用 Gateway API v1-d2 和 SQLite v11。
 
 [Gateway API v1](docs/api.md) 已定版，与上述 v1-d2 线上协议一致。两端独立发版，定版本身无需更换插件包或迁移 SQLite。新配对的测试范围以对应发行说明为准。
@@ -26,12 +28,12 @@
 | [M2](tests/m2/README.md) | 静态 IPv4 TCP 经网关转发、撤销和再申请 |
 | [M3](docs/m3-device.md) | 失联恢复、旧主保护和真实 LB 同址交接 |
 | [M4A](docs/m4a-acceptance.md) | 单网关双栈、共享、动态跟随及故障隔离，限定通过 |
-| [M5A](docs/m5a.md) | 配对制品、两种 Controller 部署与生命周期，1.0.0 定向补验限定通过 |
+| [M5A](docs/m5a.md) | 配对制品、两种 Controller 部署与生命周期，1.0.0 与 1.0.1 分别按各自范围定向补验 |
 
 ## 正式发布与后续工作
 
 已发布插件包和 SHA256 校验文件，详见[发布记录](docs/release.md)。实测平台为 OPNsense 26.7 CE Nano amd64。其他版本允许安装，实际可用功能仍取决于[平台与构建资格](docs/c7-compatibility.md)。
 
-[多 Anchor 共存版](tests/README.md#多-anchor-共存定向复验)沿用系统 pfctl，发布前按[升级注意事项](docs/p8c.md)核对旧授权和第三方入口。后续独立版本计划使用官方 libpfctl，见 [PF 规则读取与迁移计划](docs/pf-read.md)。
+[多 Anchor 共存版](tests/README.md#多-anchor-共存定向复验)沿用系统 pfctl，升级前按[升级注意事项](docs/p8c.md)核对旧授权和第三方入口。后续独立版本计划使用官方 libpfctl，见 [PF 规则读取与迁移计划](docs/pf-read.md)。
 
 [本地回归](tests/README.md)使用设备替身。真实 PF、原生权限、业务流量和退役交接需要另行授权的隔离环境。多网关、跨网关交接和进一步的 PF 深度优化后置。

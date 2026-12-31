@@ -1,8 +1,8 @@
 # 插件构建与发布
 
-## 1.0.1 候选
+## 1.0.1 正式发布
 
-草稿 504882400 配对 Controller 1.1.0，沿用 Gateway API v1、SQLite v11 和系统 pfctl。[定向补验及制品摘要](m5a.md#101-草稿定向补验)记录了升级、重载、独立租约、直接冲突、Claim 交接和临时控制面停止超时。业务场景限定通过，尚未批准公开。另见[构建资格](c7-compatibility.md)与[升级风险](p8c.md)。
+2026-12-31，[插件 1.0.1](https://github.com/c1emon/opnsense-external-nat/releases/tag/v1.0.1) 从已验收草稿 504882400 正式发布，标签指向 `29d003aa07a76638a66e257fb40aca8610ce737b`。配对 [Controller 1.1.0](https://github.com/c1emon/external-nat-controller/releases/tag/v1.1.0)，沿用 Gateway API v1、SQLite v11 和系统 pfctl。[定向补验及制品摘要](m5a.md#101-草稿定向补验)记录了升级、重载、独立租约、直接冲突、Claim 交接和临时控制面停止超时。业务场景限定通过。公开后匿名下载的[安装包](https://github.com/c1emon/opnsense-external-nat/releases/download/v1.0.1/os-external-nat-1.0.1.pkg)和[校验清单](https://github.com/c1emon/opnsense-external-nat/releases/download/v1.0.1/SHA256SUMS)与验收附件逐字节一致。另见[构建资格](c7-compatibility.md)与[升级风险](p8c.md)。
 
 ## 发布历史
 

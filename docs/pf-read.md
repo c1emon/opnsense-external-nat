@@ -7,7 +7,7 @@
 | 基线 | 用途 |
 | --- | --- |
 | [v1.0.0](https://github.com/c1emon/opnsense-external-nat/releases/tag/v1.0.0) · `a038648` | 已发布的旧行为，仍要求绝对末位 |
-| `29d003aa07a76638a66e257fb40aca8610ce737b` | 1.0.1 [草稿包源码与验收记录](m5a.md#101-草稿定向补验)，包含内联块相对通配修正和根名称清单完整性检查 |
+| `29d003aa07a76638a66e257fb40aca8610ce737b` | [v1.0.1](https://github.com/c1emon/opnsense-external-nat/releases/tag/v1.0.1) [制品验收记录](m5a.md#101-草稿定向补验)，包含内联块相对通配修正和根名称清单完整性检查 |
 | `84edcad` | [读取实验](../experiments/pf-read/README.md)与[五组测量](../experiments/pf-read/cache.md)。实验程序不随插件安装 |
 
 在仓库根目录可直接查看旧代码和回归样例，无需切换分支。将来复用时，先对照共存版最终标签检查后续修订，并按目标系统重新核对 pfctl 输出。
