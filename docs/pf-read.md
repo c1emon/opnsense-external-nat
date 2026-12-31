@@ -7,13 +7,13 @@
 | 基线 | 用途 |
 | --- | --- |
 | [v1.0.0](https://github.com/c1emon/opnsense-external-nat/releases/tag/v1.0.0) · `a038648` | 已发布的旧行为，仍要求绝对末位 |
-| `e53cb7c33cc2373d8d08b5fea64b82b48ba901c7` | 多 Anchor 共存的开发基线，包含内联块相对通配修正。1.0.1 另补根名称清单完整性检查。正式包摘要待发布时记入[发布记录](release.md) |
+| `29d003aa07a76638a66e257fb40aca8610ce737b` | 1.0.1 [草稿包源码与验收记录](m5a.md#101-草稿定向补验)，包含内联块相对通配修正和根名称清单完整性检查 |
 | `84edcad` | [读取实验](../experiments/pf-read/README.md)与[五组测量](../experiments/pf-read/cache.md)。实验程序不随插件安装 |
 
 在仓库根目录可直接查看旧代码和回归样例，无需切换分支。将来复用时，先对照共存版最终标签检查后续修订，并按目标系统重新核对 pfctl 输出。
 
 ```sh
-base=e53cb7c33cc2373d8d08b5fea64b82b48ba901c7
+base=29d003aa07a76638a66e257fb40aca8610ce737b
 lib=net/external-nat/src/opnsense/mvc/app/library/Clemon/ExternalNat
 git show "${base}:$lib/RuntimeReader.php"
 git show "${base}:$lib/PfObservation.php"

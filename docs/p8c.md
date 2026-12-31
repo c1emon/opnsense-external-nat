@@ -60,6 +60,18 @@ php "$admin" verify-backup "$base/pre-upgrade"
 2. 在维护窗口按已验收安装方式替换包。保留现有状态目录和锁。升级不执行退役、解绑或重新初始化。核对包版本与校验、原生 cron、configd、PF 调用点和接口事实。
 3. 在恢复写入前执行 `php "$admin" compare-backup "$base/pre-upgrade"`。比对完整逻辑状态，包括 revision、声明、入口版本、保护、授权和退役标志。状态变化可能来自自主巡检，应停下核实差异，禁止为了比对通过覆盖活动库。升级前后的 PF、资格与业务流量还需独立复核。缺库、损坏、资格丢失或升级结果未知时维持隔离。
 
+**1.0.0 → 1.0.1 的换包方式。** 在 [26.7 CE Nano 隔离验证](m5a.md)中，直接 `pkg add` 返回成功却仍为旧版。仅在已完成第 1 步、核实已安装版本为 1.0.0、确认目标包摘要和 ABI、核实设备 PHP 分支与 SQLite3 依赖后，按以下步骤执行第 2 步。任何一步失败立即停止。此示例不适用于降级或强制忽略依赖。
+
+```sh
+(
+  set -eu
+  test "$(pkg query '%v' os-external-nat)" = 1.0.0
+  pkg add -f ./os-external-nat-1.0.1.pkg
+  test "$(pkg query '%v' os-external-nat)" = 1.0.1
+  pkg check -s os-external-nat
+)
+```
+
 ## 历史恢复
 
 1. **先隔离数据网络及所有旧写入者**，核实在途请求已结束。保留现场库、锁内未决标记、当前配置、Controller 日志、Claim 与 VIP 责任。对照历史副本之后发生的删除、撤权、退役和保护事件。无法核清则保持隔离。已有永久退役事实时禁止使用较早副本恢复业务。

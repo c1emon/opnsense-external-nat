@@ -2,7 +2,7 @@
 
 ## 1.0.1 候选
 
-计划配对 Controller 1.1.0，沿用 Gateway API v1、SQLite v11 和系统 pfctl。复核[构建资格](c7-compatibility.md)、[升级风险](p8c.md)与[共存测试范围](../tests/README.md#多-anchor-共存定向复验)。生成草稿后用同一包定向验证跨版换包、原生挂载和重载、独立租约、冲突保护及 Controller 撤单与 Claim 交接。保留草稿等待人工批准。
+草稿 504882400 配对 Controller 1.1.0，沿用 Gateway API v1、SQLite v11 和系统 pfctl。[定向补验及制品摘要](m5a.md#101-草稿定向补验)记录了升级、重载、独立租约、直接冲突、Claim 交接和临时控制面停止超时。业务场景限定通过，尚未批准公开。另见[构建资格](c7-compatibility.md)与[升级风险](p8c.md)。
 
 ## 发布历史
 
