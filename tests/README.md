@@ -32,7 +32,35 @@ docker run --rm --pull=never --network none --read-only --tmpfs /tmp:rw,nosuid,n
 - 主表直接 DNAT 冲突、IPv6 直连原入口被占及其他入口转换至直连目标均返回 AdminConflict。重复 RDR 调用和后续普通过滤规则均未通过挂载核验。
 - 最终 31 项断言通过，PF 启用，自有 RDR 和过滤清单均为空。来宾关机，临时磁盘及介质已清理。
 
-本次未安装发行包、运行 miniupnpd 或通过 OPNsense 原生回调生成主表。未测业务流量、真实 HTTPS、Controller、Claim 或生产环境。历史 [M5A 结论](../docs/m5a.md)仅适用于其原有制品。
+以上合成主表实验未安装发行包、运行 miniupnpd 或通过 OPNsense 原生回调生成主表。未测业务流量、真实 HTTPS、Controller、Claim 或生产环境。历史 [M5A 结论](../docs/m5a.md)仅适用于其原有制品。
+
+### 原生注册、miniupnpd 和 IPv4 新流
+
+2026-12-31 在 Incus dev 的 lab-host 内另建一次性 OPNsense 26.7 Nano amd64 来宾（FreeBSD 15.1-RELEASE-p1、PHP 8.5.8）。QEMU、模拟 WAN 客户端和 LAN 后端分别使用隔离的网络命名空间，均无默认路由。仅在隔离链路内模拟非私有 WAN 地址。管理走串口。
+
+- 用来宾的 pkg 签名仓库校验离线依赖，安装 os-upnp 1.10_1 和 miniupnpd 2.3.13,1。启用 IGD 和 PCP/NAT-PMP，secure_mode=yes，pcp_allow_thirdparty=no。只准测试客户端映射指定端口。
+- 从 `66013eb` 干净源码和 OPNsense plugins `79dbe8c` 的 Mk、Templates 在来宾内执行 make check、make package 和 pkg add。保留分支版本及 VerifiedBuild。实验包 SHA256 为 `7f4b4382c32f1d3e47703cd8f79f9122eefd89bb8b9b343905c210cfd7df1ae8`，包号沿用 1.0.0，与已发布包内容不同。pkg check -s 通过，已安装 PHP 库与分支源码逐文件一致。
+- 先从 LAN 申请真实租约，再登记 External NAT。原生 `configctl filter reload` 后，rules.debug 第 41–42 行为 RDR 调用，第 133–134 行为过滤调用。两组均为 external-nat 在前、miniupnpd 在后，PF 实际读回一致。miniupnpd 另有头部 NAT 调用。首挂验空通过。
+- 来宾内通过 MappingService 分别申请 IPv4 Static 和 Dynamic，均为 Allow、Accepted、Match。每轮在三条映射同时存在时原生重载一次。两轮重载前后对比 External NAT 两类规则及 miniupnpd 转换清单，内容一致。Static 的 mappingVersion / endpointVersion 保持 3 / 3，Dynamic 保持 9 / 10。三次重载前后 miniupnpd PID 相同。
+
+每个检查点均独立发起 WAN 新连接或新 UDP 请求。重载前后结果相同的合并展示。三个 LAN 目标端口依次为 8080、8081、8082，返回不同标记。超时表示本轮未收到响应。
+
+| 检查点 | External NAT TCP 45678 | UPnP IGD TCP 45679 | NAT-PMP UDP 45680 |
+| --- | --- | --- | --- |
+| 申请前 | 超时 | 超时 | 超时 |
+| 两个租约已建立，首次挂载重载前、后 | 超时 | IGD | PMP |
+| Static 安装后、重载后 | ENAT | IGD | PMP |
+| 删除 Static | 超时 | IGD | PMP |
+| Dynamic 安装后 | ENAT | IGD | PMP |
+| 单独删除 IGD | ENAT | 超时 | PMP |
+| 恢复 IGD、删除 NAT-PMP | ENAT | IGD | 超时 |
+| 恢复 NAT-PMP，Dynamic 重载前、后 | ENAT | IGD | PMP |
+| 删除 Dynamic | 超时 | IGD | PMP |
+| 释放剩余租约 | 超时 | 超时 | 超时 |
+
+最后清空实验授权。revision 16，Ready、Verified，独立 RDR 和过滤调用各 1 个，映射与端点用量均为 0。PF 启用，双方转换和过滤清单均为空。来宾关机，临时网络、磁盘、介质及回显进程已清理。
+
+该轮使用独立外部端口和固定 WAN 地址，Dynamic 稳定期设为 1 秒。未验证同端口抢占、重载瞬间零中断、WAN 换址、IPv6 流量、PCP 协议、Controller 联调、HTTPS 或 Claim。未在生产环境执行。结果仅适用于上述实验包与环境。
 
 ## PPPoE 离线复验
 
