@@ -12,6 +12,8 @@ final class StateStore
     public readonly string $evidenceFile;
     public readonly AddressStability $stability;
     private const SCHEMA_VERSION = 11;
+    private const READ_WAIT_NS = 500_000_000;
+    private const READ_POLL_US = 50_000;
     private const TABLES = [
         'gateway' => 'CREATE TABLE gateway (
             id INTEGER PRIMARY KEY CHECK (id = 1),
@@ -167,36 +169,72 @@ final class StateStore
         FilterLock::awaitIdle($this->filterFile, $waitMs);
     }
 
-    /** Order is always system filter, then plugin operation. Neither acquisition waits. */
-    public function firewallLocked(callable $operation): array
+    public function firewallLocked(callable $operation, bool $waitForRead = false): array
     {
-        $filter = FilterLock::acquire($this->filterFile);
-        try {
-            return $this->locked(static fn($lock) => $operation($lock, $filter));
-        } finally {
-            fclose($filter);
-        }
+        return $this->withLocks($operation, true, $waitForRead);
     }
 
-    public function locked(callable $operation): array
+    public function locked(callable $operation, bool $waitForRead = false): array
+    {
+        return $this->withLocks($operation, false, $waitForRead);
+    }
+
+    /** Only acquisition can retry. Never retain the system lock during a sleep or replay a callback. */
+    private function withLocks(callable $operation, bool $firewall, bool $waitForRead): array
     {
         $mask = umask(0077);
         try {
-            // Keep the same inode for all waiters. Process exit also releases the lock.
-            $lock = @fopen($this->lockFile, 'c+e');
-            if ($lock === false) {
-                throw new StorageUnavailable('Cannot open state lock');
-            }
-            if (!@flock($lock, LOCK_EX | LOCK_NB, $busy)) {
-                throw $busy === 1 ? new StateBusy('State operation unavailable')
-                    : new StorageUnavailable('Cannot acquire state lock');
-            }
-            return $operation($lock);
+            [$lock, $filter] = $this->acquireLocks($firewall, $waitForRead);
+            return $firewall ? $operation($lock, $filter) : $operation($lock);
         } finally {
+            // Close only our copies. A child pfctl may still hold both descriptors.
             if (isset($lock) && is_resource($lock)) {
                 fclose($lock);
             }
+            if (isset($filter) && is_resource($filter)) {
+                fclose($filter);
+            }
             umask($mask);
+        }
+    }
+
+    private function acquireLocks(bool $firewall, bool $waitForRead): array
+    {
+        $deadline = $waitForRead ? hrtime(true) + self::READ_WAIT_NS : null;
+        while (true) {
+            $filter = $lock = null;
+            try {
+                $filter = $firewall ? FilterLock::acquire($this->filterFile) : null;
+                // Keep the same inode for all waiters. Never truncate the handoff markers.
+                $lock = @fopen($this->lockFile, 'c+e');
+                if ($lock === false) {
+                    throw new StorageUnavailable('Cannot open state lock');
+                }
+                $busy = 0;
+                if (!@flock($lock, LOCK_EX | LOCK_NB, $busy)) {
+                    throw $busy === 1 ? new StateBusy('State operation unavailable')
+                        : new StorageUnavailable('Cannot acquire state lock');
+                }
+                return [$lock, $filter];
+            } catch (\Throwable $error) {
+                if (is_resource($lock)) {
+                    fclose($lock);
+                }
+                if (is_resource($filter)) {
+                    fclose($filter);
+                }
+                if ($deadline === null || !($error instanceof StateBusy || $error instanceof FilterBusy)) {
+                    throw $error;
+                }
+                $remaining = $deadline - hrtime(true);
+                if ($remaining <= 0) {
+                    throw $error;
+                }
+                usleep(min(self::READ_POLL_US, (int)ceil($remaining / 1000)));
+                if (hrtime(true) >= $deadline) {
+                    throw $error;
+                }
+            }
         }
     }
 

@@ -43,7 +43,7 @@ final class InterfaceQuery
             $data['revision'] = $run->state['revision'];
             $store->hint->sample($data['revision'], 'interfaces', self::sample($data['interfaces']));
             return $data;
-        });
+        }, waitForRead: true);
     }
 
     /** Filter before handing data to configd. No device or kernel details cross this boundary. */

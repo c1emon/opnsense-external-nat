@@ -30,7 +30,7 @@ final class ManagementStatus
             $state = $store->mappings(true);
             return [$state, StateStore::markers($lock), $store->disabling(), $store->hint->get(),
                 ManagementEvidence::read($store, $state)];
-        });
+        }, waitForRead: true);
         $build = DeviceCapabilities::managementBuild();
         $platformCoverage = $build ? DeviceCapabilities::platformCoverage($build) : 'unavailable';
         $platformBaseline = 'OPNsense ' . DeviceCapabilities::BASELINE_PLATFORM . ' CE Nano amd64';
