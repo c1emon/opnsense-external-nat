@@ -1,5 +1,12 @@
 // Use the native jQuery setup so browser requests carry the OPNsense CSRF header.
 window.ENat = (() => {
+    const queryErrors = new Map([
+        ['StateBusy', 'External NAT is busy. Retry shortly'],
+        ['FilterBusy', 'Firewall operation in progress. Retry after it completes'],
+        ['StorageBusy', 'External NAT database is busy. Recheck shortly'],
+        ['StorageUnavailable', 'Storage unavailable. Check storage and permissions before making changes'],
+        ['StateInvalid', 'Invalid External NAT state. Stop changes and verify storage and protection']
+    ]);
     function api(path, body) {
         return new Promise((resolve, reject) => {
             $.ajax({
@@ -15,8 +22,12 @@ window.ENat = (() => {
                     resolve(data);
                 }
             }).fail(xhr => {
-                const message = xhr.responseJSON?.error?.code || 'Response unavailable';
-                reject(Object.assign(new Error(message), {status: xhr.status}));
+                const query = ['management/status', 'management/mappings', 'management/detail'].includes(path);
+                const code = query && xhr.status >= 500 && xhr.status !== 503 ? undefined : xhr.responseJSON?.error?.code;
+                const message = query && xhr.status >= 500
+                    ? queryErrors.get(code) || 'Evidence incomplete. Check the device logs'
+                    : code || 'Response unavailable';
+                reject(Object.assign(new Error(message), {status: xhr.status, code}));
             });
         });
     }

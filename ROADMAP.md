@@ -1,5 +1,7 @@
 # External NAT 插件路线图
 
+[1.0.2 候选版](docs/release.md#102-候选版)聚焦查询锁竞争、脱敏诊断和回退交接异常下的撤销。沿用 Gateway API v1 和 SQLite v11，计划与 Controller 1.1.0 配对。正式发布仍为 1.0.1。
+
 2026-12-31，[插件 1.0.1](https://github.com/c1emon/opnsense-external-nat/releases/tag/v1.0.1) 正式发布，支持独立 PF Anchor 共存。与 [Controller 1.1.0](https://github.com/c1emon/external-nat-controller/releases/tag/v1.1.0) 完成[定向补验](docs/m5a.md#101-草稿定向补验)。
 
 2026-12-30，[External NAT Controller 1.0.0](https://github.com/c1emon/external-nat-controller/releases/tag/v1.0.0) 与 [OPNsense 插件 1.0.0](https://github.com/c1emon/opnsense-external-nat/releases/tag/v1.0.0) 正式发布。插件独立安装，使用 Gateway API v1-d2 和 SQLite v11。

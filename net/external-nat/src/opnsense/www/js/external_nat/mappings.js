@@ -148,7 +148,7 @@ $(function () {
         } finally {
             $('#en-verified .alert').append(document.createTextNode(' · ' + ((performance.now() - start) / 1000).toFixed(1) + ' s'));
             if (version !== protectionVersion) ENat.archiveReceipt(verification);
-            // Status and mappings both take the same non-blocking gateway lock.
+            // Serialize these reads to avoid competing for the same gateway lock.
             else await ENat.refreshHeader?.();
             $('#en-verify').prop('disabled', $('#en-stop').prop('disabled') === true);
         }

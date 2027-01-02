@@ -33,6 +33,22 @@ pkg check -s os-external-nat
 
 ## 本机状态与故障判断
 
+**1.0.2 候选版的查询诊断。** 1.0.1 将多种失败合并为 `Cannot confirm External NAT settings`，单凭这条消息无法确定原因。以下分类适用于更新后的 CLI 和本地管理查询，Gateway v1 仍使用原错误合同。先核对命令、时间、退出码和设备日志。命令退出 1 且无 JSON 时，本次结果未知。
+
+| 提示或日志类别 | 处置 |
+| --- | --- |
+| StateBusy、FilterBusy | 状态操作或过滤器操作仍在进行。短暂等待后重新查询。反复出现时核对同期巡检、Controller 请求和系统重载记录 |
+| StorageBusy | SQLite 返回 BUSY。稍后重新核实，持续发生时检查并发数据库访问。不要删除锁文件或数据库日志 |
+| StorageUnavailable、FilterUnavailable | 检查存储、文件权限或系统过滤器协调条件，不把无法取得锁当作空闲 |
+| StateInvalid | 暂停变更，核实数据库、保护交接和备份。不要重新初始化，无法确认保护且存在暴露风险时先隔离 |
+| EvidenceIncomplete | 核对缺失的运行或保护证据。先查实际规则与日志，不能单凭查询失败执行撤销或重发写入 |
+
+若 `status` 或 `mappings` 提示 `Check device logs`，按执行时间查找 `External NAT CLI status unconfirmed (EvidenceIncomplete)` 或 `External NAT CLI mappings unconfirmed (EvidenceIncomplete)`。日志仅标明命令和错误分类，不包含原始异常。
+
+配置回退交接标记结构无效时，`status` 提示 `Invalid External NAT state`，管理状态查询归类为 `StateInvalid`。若仅回退字段无效，巡检和手工重试仍可尝试撤销已在数据库登记的任务。紧急停用仍尝试移除可安全撤销的规则。即使规则已移除，异常标记和待核实的撤销记录也会保留。须核实隔离、实际规则和持久状态，不要手动清空锁文件。
+
+status 不实时核实 PF，退出 0 仍须检查 health 与 protection。mappings 采集实际运行证据，可能持久登记动态失址并通知巡检。退出 3 时查看 JSON 的 risks、coverage 和 protection。普通页面刷新读取已保存证据，刷新失败后页面旧值只供追溯。
+
 本机 `admin.php status` 输出 JSON。若产品元数据不可读且存储仍可核实，控制台会保留 revision、rollbackId、保护与重试信息，版本和 compatibility 为 null，profiles 为空，changeToken 为 null，并在标准错误提示后退出 1。脚本须检查退出码。此时只能使用独立核实的诊断信息，禁止凭部分结果恢复业务。修复元数据后重新核实资格。Gateway API 的元数据校验维持原要求。
 
 未注册调用点的空库若有原生配置回退事件，应先按[配置自动回退](design.md#配置自动回退)隔离核查。执行本机 `acknowledge-rollback` 时，还须确认 PF 正在运行，连续两次检查均证明专用名称与两类调用点完全缺席。证据不足时保留回退保护。确认回退不解除紧急停用。
@@ -55,6 +71,10 @@ php "$admin" verify-backup "$base/pre-upgrade"
 - 所有步骤须确认退出码为 0 和预期回执。失败保留目录和现场，复核当前状态后换新目录。原生配置备份不包含本独立数据库。
 
 ## 同格式升级
+
+**1.0.1 → 1.0.2 候选升级，待隔离验收。** 沿用 SQLite v11、Gateway API v1 和现有 Anchor 登记。候选包尚未通过实机换包验证，下方 1.0.0 的命令只记录上一轮升级。不要把新版本的 Full 判定当作升级完成的证据。
+
+验收时按以下三步核对升级前后状态。重点复查 Controller 调谐、巡检和过滤器重载期间的查询结果，确认写入和紧急停用未进入查询等待，未完成撤销可继续处理。另查独立 Anchor 共存和双栈 TCP、UDP 新流。若换包未生效或结果不确定，维持隔离，保留原库、备份和保护标记，先核对安装版本和规则。不要直接降级覆盖活动库或执行退役。
 
 1. 暂停提交新业务、隔离旧写入者，确认无在途写入、未核清轮次和待处置保护。记录插件及平台版本、设备资格、当前授权、声明、PF、风险和新流基线，分别保存原生配置和上述独立备份。对照目标包校验信息与资格清单。禁止把降级、跨格式或缺少对应资格的包当作等价替换。
 2. 在维护窗口按已验收安装方式替换包。保留现有状态目录和锁。升级不执行退役、解绑或重新初始化。核对包版本与校验、原生 cron、configd、PF 调用点和接口事实。

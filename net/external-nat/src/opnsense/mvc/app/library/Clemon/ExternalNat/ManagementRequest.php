@@ -32,8 +32,11 @@ final class ManagementRequest
             return self::reject(409, $e->getMessage());
         } catch (\InvalidArgumentException | \JsonException $e) {
             return self::reject(400, $e->getMessage());
-        } catch (\Throwable) {
-            return self::reject(503, 'EvidenceIncomplete');
+        } catch (\Throwable $error) {
+            $reason = QueryDiagnostics::log('management ' . $action, $error);
+            // Never suggest resubmitting a write whose outcome might already be durable.
+            return self::reject(503, in_array($action, ['status', 'mappings', 'detail'], true)
+                ? $reason : 'EvidenceIncomplete');
         }
     }
 

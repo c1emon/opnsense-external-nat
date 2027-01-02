@@ -12,4 +12,4 @@ foreach (glob("$lib/[A-Z]*.php") as $path) {
 verify(!class_exists('OtherVendor\\MappingService') && !class_exists(__NAMESPACE__ . '\\Api\\V1Controller'));
 $makefile = file_get_contents(__DIR__ . '/../../net/external-nat/Makefile');
 verify(preg_match('/^PLUGIN_VERSION=\s*(\S+)$/m', $makefile, $match) === 1);
-verify($match[1] === '1.0.1' && VerifiedBuild::FULL_VERSION === $match[1]);
+verify($match[1] === '1.0.2' && VerifiedBuild::FULL_VERSION === $match[1]);

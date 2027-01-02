@@ -4,6 +4,7 @@ use Clemon\ExternalNat\ManagementRequest;
 use Clemon\ExternalNat\MappingRequest;
 use Clemon\ExternalNat\MappingService;
 use Clemon\ExternalNat\StateStore;
+use Clemon\ExternalNat\QueryDiagnostics;
 
 require_once '/usr/local/opnsense/mvc/app/library/Clemon/ExternalNat/autoload.php';
 
@@ -13,6 +14,7 @@ if (PHP_SAPI !== 'cli' || $argc !== 3 || !in_array($argv[1], ['observe', 'check'
 }
 
 [, $action, $nonce] = $argv;
+QueryDiagnostics::guardOutput();
 try {
     $directory = "/tmp/external-nat-$nonce";
     $path = "$directory/$action";
@@ -46,6 +48,6 @@ try {
         (new MappingService($store))->dispatch($action, $raw, $send);
     }
 } catch (Throwable $error) {
-    syslog(LOG_ERR, 'External NAT mapping operation unconfirmed');
+    QueryDiagnostics::log($action, $error);
     exit(1);
 }

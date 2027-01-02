@@ -18,7 +18,7 @@ final class RuntimeHint
             return [];
         }
         if (is_link($this->path) || fileowner($this->path) !== 0 || fileperms($this->path) !== 0100600) {
-            throw new RuntimeException('Unsafe observation cache');
+            throw new StorageUnavailable('Unsafe observation cache');
         }
         $hint = json_decode((string)file_get_contents($this->path), true, 5);
         if (!is_array($hint)) {
@@ -39,7 +39,7 @@ final class RuntimeHint
             // A stale token must not survive a failed invalidation. A leftover .new
             // also tells readers to distrust the old token if unlink is unavailable.
             @unlink($this->path);
-            throw new RuntimeException('Cannot update observation cache');
+            throw new StorageUnavailable('Cannot update observation cache');
         }
     }
 

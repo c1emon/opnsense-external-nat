@@ -10,7 +10,7 @@ final class Snapshot
     {
         [$state, $pending, $hint, $disabling] = $store->locked(static fn($lock) => [
             $store->operationState(), StateStore::markers($lock), $store->hint->get(), $store->disabling(),
-        ]);
+        ], waitForRead: true);
         $build = $console ? DeviceCapabilities::managementBuild() : DeviceCapabilities::build();
         $sharingKnown = $build && !DeviceCapabilities::sharing($state, $build)->blocked($state['records']);
         $data = self::summary($state, $pending, $disabling, $build) + [

@@ -24,12 +24,16 @@ final class MappingRecovery
         try {
             self::recoverStop($run);
         } catch (Throwable $error) {
-            if ($force || $run->store->disabling()) {
+            // A durable stop outlives its signal. Invalid handoff data must not strand residual rules.
+            if ($force || $run->store->disabling()
+                || ($error instanceof InvalidRollbackMarker && ($run->state['emergencyDisabled'] || $run->state['retiring']))) {
                 foreach ($run->state['records'] as &$row) {
                     $row['withdraw'] = true;
                 }
                 unset($row);
                 MappingWithdrawal::withdraw($run, save: false);
+            } elseif ($error instanceof InvalidRollbackMarker) {
+                self::withdrawPending($run);
             }
             throw $error;
         }
@@ -107,9 +111,25 @@ final class MappingRecovery
         }
     }
 
+    /** Shrink only registered tasks. Leave the declaration and the handoff pending for a verified recovery. */
+    private static function withdrawPending(MappingOperation $run): void
+    {
+        $tasks = array_filter($run->state['records'], static fn($row) => $row['withdraw']);
+        if ($tasks) {
+            MappingWithdrawal::withdraw($run, $tasks, false);
+        }
+    }
+
     public static function recoverStop(MappingOperation $run, bool $manual = false, ?string $signal = null, bool $retry = false): void
     {
-        $pending = StateStore::markers($run->lock);
+        try {
+            $pending = StateStore::markers($run->lock, $run->state['records']);
+        } catch (InvalidRollbackMarker $error) {
+            if ($retry) {
+                self::withdrawPending($run);
+            }
+            throw $error;
+        }
         if (isset($pending['incomplete'])) {
             throw new RuntimeException('Stop marker incomplete. Isolate gateway.');
         }
@@ -162,10 +182,7 @@ final class MappingRecovery
                 if (!$manual) {
                     MappingWithdrawal::withdraw($run, save: false);
                 } elseif ($retry) {
-                    $tasks = array_filter($run->state['records'], static fn($row) => $row['withdraw']);
-                    if ($tasks) {
-                        MappingWithdrawal::withdraw($run, $tasks, false);
-                    }
+                    self::withdrawPending($run);
                 }
                 throw $error;
             }
@@ -180,8 +197,8 @@ final class MappingRecovery
     {
         syslog(LOG_CRIT, 'External NAT stop unconfirmed. Isolate gateway before reboot.');
         try {
-            $pending = $run->unshared + StateStore::markers($run->lock);
-            if ($run->state['rollbackId']) {
+            $pending = $run->unshared + StateStore::markersForStopEvidence($run->lock);
+            if ($run->state['rollbackId'] && StateStore::validRollbackMarker($pending)) {
                 $pending['rollback'] = ['audit' => $run->state['audit'], 'rollbackId' => $run->state['rollbackId']];
             }
             if ($run->state['incidents']) {

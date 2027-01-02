@@ -12,6 +12,8 @@ final class StateStore
     public readonly string $evidenceFile;
     public readonly AddressStability $stability;
     private const SCHEMA_VERSION = 11;
+    private const READ_WAIT_NS = 500_000_000;
+    private const READ_POLL_US = 50_000;
     private const TABLES = [
         'gateway' => 'CREATE TABLE gateway (
             id INTEGER PRIMARY KEY CHECK (id = 1),
@@ -63,11 +65,17 @@ final class StateStore
                 continue;
             }
             if (is_link($path) || !file_exists($path) || fileowner($path) !== 0 || fileperms($path) !== $mode) {
-                throw new RuntimeException('Missing or unsafe state storage');
+                throw new StorageUnavailable('Missing or unsafe state storage');
             }
         }
 
-        $db = new SQLite3($file, $flags);
+        try {
+            $db = new SQLite3($file, $flags);
+        } catch (\SQLite3Exception $error) {
+            throw $error;
+        } catch (\Exception $error) {
+            throw new StorageUnavailable('Cannot open state storage', previous: $error);
+        }
         $db->enableExceptions(true);
         $db->busyTimeout(500);
         $db->exec('PRAGMA foreign_keys = ON');
@@ -161,32 +169,72 @@ final class StateStore
         FilterLock::awaitIdle($this->filterFile, $waitMs);
     }
 
-    /** Order is always system filter, then plugin operation. Neither acquisition waits. */
-    public function firewallLocked(callable $operation): array
+    public function firewallLocked(callable $operation, bool $waitForRead = false): array
     {
-        $filter = FilterLock::acquire($this->filterFile);
-        try {
-            return $this->locked(static fn($lock) => $operation($lock, $filter));
-        } finally {
-            fclose($filter);
-        }
+        return $this->withLocks($operation, true, $waitForRead);
     }
 
-    public function locked(callable $operation): array
+    public function locked(callable $operation, bool $waitForRead = false): array
+    {
+        return $this->withLocks($operation, false, $waitForRead);
+    }
+
+    /** Only acquisition can retry. Never retain the system lock during a sleep or replay a callback. */
+    private function withLocks(callable $operation, bool $firewall, bool $waitForRead): array
     {
         $mask = umask(0077);
         try {
-            // Keep the same inode for all waiters. Process exit also releases the lock.
-            $lock = fopen($this->lockFile, 'c+e');
-            if ($lock === false || !flock($lock, LOCK_EX | LOCK_NB)) {
-                throw new RuntimeException('State operation unavailable');
-            }
-            return $operation($lock);
+            [$lock, $filter] = $this->acquireLocks($firewall, $waitForRead);
+            return $firewall ? $operation($lock, $filter) : $operation($lock);
         } finally {
+            // Close only our copies. A child pfctl may still hold both descriptors.
             if (isset($lock) && is_resource($lock)) {
                 fclose($lock);
             }
+            if (isset($filter) && is_resource($filter)) {
+                fclose($filter);
+            }
             umask($mask);
+        }
+    }
+
+    private function acquireLocks(bool $firewall, bool $waitForRead): array
+    {
+        $deadline = $waitForRead ? hrtime(true) + self::READ_WAIT_NS : null;
+        while (true) {
+            $filter = $lock = null;
+            try {
+                $filter = $firewall ? FilterLock::acquire($this->filterFile) : null;
+                // Keep the same inode for all waiters. Never truncate the handoff markers.
+                $lock = @fopen($this->lockFile, 'c+e');
+                if ($lock === false) {
+                    throw new StorageUnavailable('Cannot open state lock');
+                }
+                $busy = 0;
+                if (!@flock($lock, LOCK_EX | LOCK_NB, $busy)) {
+                    throw $busy === 1 ? new StateBusy('State operation unavailable')
+                        : new StorageUnavailable('Cannot acquire state lock');
+                }
+                return [$lock, $filter];
+            } catch (\Throwable $error) {
+                if (is_resource($lock)) {
+                    fclose($lock);
+                }
+                if (is_resource($filter)) {
+                    fclose($filter);
+                }
+                if ($deadline === null || !($error instanceof StateBusy || $error instanceof FilterBusy)) {
+                    throw $error;
+                }
+                $remaining = $deadline - hrtime(true);
+                if ($remaining <= 0) {
+                    throw $error;
+                }
+                usleep(min(self::READ_POLL_US, (int)ceil($remaining / 1000)));
+                if (hrtime(true) >= $deadline) {
+                    throw $error;
+                }
+            }
         }
     }
 
@@ -222,6 +270,17 @@ final class StateStore
     }
 
     private function readGateway(SQLite3 $db, bool $cleanup = false): array
+    {
+        try {
+            return $this->decodeGateway($db, $cleanup);
+        } catch (\SQLite3Exception $error) {
+            throw $error;
+        } catch (\JsonException | \InvalidArgumentException | RuntimeException $error) {
+            throw new StateInvalid('Invalid stored gateway', previous: $error);
+        }
+    }
+
+    private function decodeGateway(SQLite3 $db, bool $cleanup): array
     {
         if ($db->querySingle('PRAGMA user_version') !== self::SCHEMA_VERSION || $db->querySingle('PRAGMA quick_check(1)') !== 'ok') {
             throw new RuntimeException('Invalid state database');
@@ -293,7 +352,7 @@ final class StateStore
         foreach ($incidents as $id => $event) {
             if (!preg_match('/^[a-f0-9]{32}$/D', $id)
                 || !in_array($event['reason'] ?? null, ['PortViolation', 'IsolationViolation'], true)
-                || empty($event['items']) || !array_is_list($event['items'])) {
+                || empty($event['items']) || !is_array($event['items']) || !array_is_list($event['items'])) {
                 throw new RuntimeException('Invalid incident');
             }
             $ids = [];
@@ -333,20 +392,78 @@ final class StateStore
         return $result;
     }
 
-    public static function markers($lock): array
+    public static function markers($lock, ?array $records = null): array
+    {
+        $markers = self::markersForStopEvidence($lock);
+        if (!self::validRollbackMarker($markers)) {
+            if ($records !== null && self::otherMarkersResolved($markers, $records)) {
+                throw new InvalidRollbackMarker('Invalid rollback marker');
+            }
+            throw new StateInvalid('Invalid protection markers');
+        }
+        return $markers;
+    }
+
+    /** Never let a rollback error bypass an incomplete or unbound stop during recovery. */
+    private static function otherMarkersResolved(array $markers, array $records): bool
+    {
+        unset($markers['rollback']);
+        foreach ($markers as $key => $change) {
+            if (in_array($key, ['incidents', 'orphans'], true) && is_array($change)) {
+                continue; // Evidence was validated when decoding the handoff.
+            }
+            $row = $records[$key] ?? null;
+            if (!$row || !is_array($change) || count($change) !== 5 || !MappingRecord::matchesMarker($row, $change)
+                || !array_key_exists('reason', $change) || ($change['reason'] !== null && !is_string($change['reason']))) {
+                return false;
+            }
+            // An exiting Dynamic address inherits its still-active parent's phase.
+            $exiting = isset($row['parent']) && $row['withdraw'] && !empty($row['exiting']) && $row['phase'] === 'Active';
+            $phase = $change['phase'] ?? null;
+            if (!in_array($phase, ['Stopped', 'Paused', 'Deleting'], true) && !($exiting && $phase === 'Active')) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    public static function validRollbackMarker(array $markers): bool
+    {
+        if (!array_key_exists('rollback', $markers)) {
+            return true;
+        }
+        // Recovery merges this restriction into state. Only the two restore fields may be replaced.
+        $rollback = $markers['rollback'];
+        return is_array($rollback) && count($rollback) === 2
+            && is_string($rollback['audit'] ?? null) && preg_match('/^[a-f0-9]{64}$/D', $rollback['audit'])
+            && is_string($rollback['rollbackId'] ?? null) && preg_match('/^[a-f0-9]{32}$/D', $rollback['rollbackId']);
+    }
+
+    /** Only for merging stop evidence. Preserve an opaque rollback during emergency withdrawal. */
+    public static function markersForStopEvidence($lock): array
     {
         $raw = stream_get_contents($lock, -1, 0);
+        if ($raw === false) {
+            throw new StorageUnavailable('Cannot read protection markers');
+        }
         // A failed handoff is not an empty one. Never recover from a truncated payload.
-        if (is_string($raw) && str_ends_with($raw, "\0")) {
+        if (str_ends_with($raw, "\0")) {
             return ['incomplete' => true];
         }
-        $markers = $raw === '' ? [] : json_decode($raw, true, 16, JSON_THROW_ON_ERROR);
-        self::validateOrphans($markers['orphans'] ?? []);
-        self::publicIncidents($markers['incidents'] ?? []);
-        foreach ($markers as $key => $change) {
-            if (str_starts_with($key, '@')) {
-                MappingRecord::validateDeviations($change);
+        try {
+            $markers = $raw === '' ? [] : json_decode($raw, true, 16, JSON_THROW_ON_ERROR);
+            if (!is_array($markers)) {
+                throw new RuntimeException('Invalid protection markers');
             }
+            self::validateOrphans($markers['orphans'] ?? []);
+            self::publicIncidents($markers['incidents'] ?? []);
+            foreach ($markers as $key => $change) {
+                if (str_starts_with($key, '@')) {
+                    MappingRecord::validateDeviations($change);
+                }
+            }
+        } catch (\JsonException | RuntimeException | \TypeError $error) {
+            throw new StateInvalid('Invalid protection markers', previous: $error);
         }
         return $markers;
     }
@@ -412,9 +529,15 @@ final class StateStore
     private static function readDeclarations(SQLite3 $db, array $state): array
     {
         if ($db->querySingle('PRAGMA foreign_key_check') !== null) {
-            throw new RuntimeException('Unbound attempt');
+            throw new StateInvalid('Unbound attempt');
         }
-        return MappingStorage::read($db, $state);
+        try {
+            return MappingStorage::read($db, $state);
+        } catch (\SQLite3Exception $error) {
+            throw $error;
+        } catch (\JsonException | \InvalidArgumentException | RuntimeException $error) {
+            throw new StateInvalid('Invalid stored declarations', previous: $error);
+        }
     }
 
     /** Called under the operation lock. Keep PF outside this transaction. */

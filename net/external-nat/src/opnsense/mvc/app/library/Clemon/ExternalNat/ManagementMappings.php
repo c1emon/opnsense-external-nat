@@ -31,7 +31,7 @@ final class ManagementMappings
                 }
             }
             return [$state, StateStore::markers($lock), $store->disabling(), ManagementEvidence::read($store, $state)];
-        });
+        }, waitForRead: true);
         [$header, $projection] = ManagementProjection::project($state, $markers, $disabling, $sample, $query['mappingId'] ?? null);
         $rows = [];
         foreach ($projection as $row) {

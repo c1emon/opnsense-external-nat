@@ -150,9 +150,10 @@ $(function () {
             if (document.hidden || ticket !== generation) return;
             $('#en-gateway-summary').text('Gateway summary unavailable. Refresh to retry.');
             $('#en-read').text(lastRead ? 'Last page refresh ' + lastRead : 'Status unknown');
-            ENat.notice('#en-error', 'danger', 'Refresh failed: ' + error.message + '. '
-                + (lastRead ? 'Historical data from ' + lastRead + '. Current status unknown.' : 'Check device access and storage.'));
-            if ($('#enat').is('[data-maintain="1"]')) {
+            const busy = ['StateBusy', 'StorageBusy', 'FilterBusy'].includes(error.code);
+            ENat.notice('#en-error', busy ? 'warning' : 'danger', 'Refresh failed: ' + error.message + '.'
+                + (lastRead ? ' Historical data from ' + lastRead + '. Current status unknown.' : ''));
+            if (!busy && error.code !== 'StateInvalid' && $('#enat').is('[data-maintain="1"]')) {
                 $('#en-error .alert').append(' ', $('<a class="alert-link" href="/ui/external_nat/index/maintenance">Check setup in Maintenance</a>'));
             }
         }

@@ -6,7 +6,7 @@ final class FilterLock
 {
     public const PATH = '/tmp/rules.debug';
 
-    /** Only the asynchronous worker waits. Each operation still takes its own shared lock. */
+    /** The asynchronous worker checks for idle first. Each operation still takes its own shared lock. */
     public static function awaitIdle(string $path = self::PATH, int $waitMs = 3000): void
     {
         $deadline = hrtime(true) + 1000000 * $waitMs;

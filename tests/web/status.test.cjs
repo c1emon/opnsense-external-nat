@@ -52,7 +52,7 @@ test('saved observations, API access, inspections and page refresh are independe
     let calls = 0;
     const page = await open(t,'status',() => {
         if (++calls === 1) return sample;
-        if (calls === 2) throw Object.assign(Error('Busy'),{status:503});
+        if (calls === 2) throw Object.assign(Error('StateBusy'),{status:503});
         return {...sample, fresh:false, usage:null, mounted:null, runtime:null, lastAccess:1770000000};
     });
     await page.getByText('Mounted',{exact:true}).waitFor();
@@ -76,7 +76,7 @@ test('saved observations, API access, inspections and page refresh are independe
     await page.clock.fastForward(31000);
     assert.equal(calls,1);
     await page.click('#en-refresh');
-    await page.getByText(/Refresh failed: Busy.*Historical data/).waitFor();
+    await page.getByText(/External NAT is busy.*Retry shortly.*Historical data/).waitFor();
     assert.match(await header.innerText(), /summary unavailable/);
     assert.equal(await read(page,'Last successful inspection'),last);
     assert.equal(await read(page,'Matching endpoints'),'2');
@@ -104,6 +104,22 @@ test('initial read failure leaves occupancy unknown and offers setup only to mai
     await page.evaluate(() => $('main').attr({id:'enat','data-maintain':1}).length);
     await page.click('#en-refresh');
     await page.locator('#en-error a[href$="maintenance"]').waitFor();
+});
+
+test('contention and invalid storage get different advice without exposing raw failures', async t => {
+    let code = 'StorageBusy';
+    const page = await open(t,'status',() => { throw Object.assign(Error(code),{status:503}); }, {maintain:true});
+    const error = page.locator('#en-error');
+    await error.getByText(/database is busy/).waitFor();
+    assert.doesNotMatch(await error.innerText(), /Maintenance|storage and permissions/i);
+    code = 'StateInvalid';
+    await page.click('#en-refresh');
+    await error.getByText(/Stop changes and verify storage and protection/).waitFor();
+    assert.equal(await error.locator('a').count(),0);
+    code = 'unexpected diagnostic';
+    await page.click('#en-refresh');
+    await error.getByText(/Evidence incomplete/).waitFor();
+    assert.doesNotMatch(await error.innerText(), /unexpected diagnostic/);
 });
 
 test('a fresh manual PF observation cannot certify background inspection freshness', async t => {

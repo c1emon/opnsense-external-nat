@@ -16,7 +16,7 @@ final class MappingService
     {
     }
 
-    private function locked(callable $work, bool $rebind = false): array
+    private function locked(callable $work, bool $rebind = false, bool $waitForRead = false): array
     {
         $early = $rebind ? $this->early : [];
         $this->early = [];
@@ -30,7 +30,7 @@ final class MappingService
             $this->outage = $run->outage;
             $this->early = $this->followUp ? $run->early : [];
             return $result;
-        });
+        }, $waitForRead);
         if ($deferred) {
             $this->store->promptInspection();
         }
@@ -40,7 +40,8 @@ final class MappingService
     public function execute(string $action, object $body): array
     {
         $rebind = in_array($action, ['rebind', 'rebindAfterObserve'], true);
-        return $this->locked(static fn($run) => $run->execute($action, $body), $rebind);
+        return $this->locked(static fn($run) => $run->execute($action, $body), $rebind,
+            waitForRead: in_array($action, ['mappings', 'check', 'observe'], true));
     }
 
     /** The reply must be delivered outside the request lock, before any autonomous work. */
