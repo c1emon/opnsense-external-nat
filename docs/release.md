@@ -1,12 +1,14 @@
 # 插件构建与发布
 
-## 1.0.2 候选版
+## 1.0.2 正式发布
 
-目标为 1.0.1 的稳定性补丁。当前草稿 **507368684** 由 [Actions 53267939168](https://github.com/c1emon/opnsense-external-nat/actions/runs/53267939168) 从 `bb84610` 构建，包含 `a5048ab` 的[巡检取锁等待及分阶段诊断](design.md#写入顺序与锁)。附件摘要、带业务升级与联测结果见 [M5A 定向验收](m5a.md#102-草稿定向验收)。尚未公开，安装入口仍指向下方的 1.0.1。
+2027-01-02，[插件 1.0.2](https://github.com/c1emon/opnsense-external-nat/releases/tag/v1.0.2) 从 [Actions 53267939168](https://github.com/c1emon/opnsense-external-nat/actions/runs/53267939168) 生成的第二轮草稿 **507368684** 正式发布。标签 `v1.0.2` 指向 `bb84610b3259721d46b71f684c665cd2f1e9ef32`，包含 `a5048ab` 的[巡检取锁等待及分阶段诊断](design.md#写入顺序与锁)。配对 [Controller 1.1.0](https://github.com/c1emon/external-nat-controller/releases/tag/v1.1.0)。
+
+公开后已核对远程标签、正式发布状态和发行说明。匿名下载的[安装包](https://github.com/c1emon/opnsense-external-nat/releases/download/v1.0.2/os-external-nat-1.0.2.pkg)与[校验清单](https://github.com/c1emon/opnsense-external-nat/releases/download/v1.0.2/SHA256SUMS)均与第二轮验收附件逐字节一致，`verify-dist.sh` 复验通过。两份摘要、带业务升级与联测结果见 [M5A 定向验收](m5a.md#102-草稿定向验收)。
 
 **第二轮 R4 定向验收有保留通过。** 巡检争锁专项、升级、重启恢复和撤单通过。30 分钟联测未重现巡检延期。重载时短暂的 503 和 Controller 同步告警已纳入[发布判断](m5a.md#发布判断)与[英文发行说明](release-notes.md)。[首轮构建](https://github.com/c1emon/opnsense-external-nat/actions/runs/53239402255) 的同名草稿 507178871 已删除，其验收记录和摘要仅对应 `5249a0e`。
 
-- **版本与资格。** Makefile 与 [VerifiedBuild](../net/external-nat/src/opnsense/mvc/app/library/Clemon/ExternalNat/VerifiedBuild.php) 同步为 1.0.2。[能力矩阵](c7-compatibility.md#102-候选构建资格)、初始额度和 pkg-descr 的功能范围沿用 1.0.1。保持 Gateway API v1、SQLite v11 和系统 pfctl。
+- **版本与资格。** Makefile 与 [VerifiedBuild](../net/external-nat/src/opnsense/mvc/app/library/Clemon/ExternalNat/VerifiedBuild.php) 同步为 1.0.2。[能力矩阵](c7-compatibility.md#102-构建资格)、初始额度和 pkg-descr 的功能范围沿用 1.0.1。保持 Gateway API v1、SQLite v11 和系统 pfctl。
 - **行为变化。** 指定查询仅在明确锁竞争时[有限等待](design.md#写入顺序与锁)，并改善[本机诊断](p8c.md#本机状态与故障判断)。校验配置回退交接标记，保留已登记撤销和紧急停用路径。现场查询失败的具体原因尚未证实。
 - **升级边界。** 从 1.0.1 升级无需迁移数据或重新登记 Anchor。按[同格式升级](p8c.md#同格式升级)隔离写入者、分别备份原生配置和 SQLite，恢复写入前核验逻辑状态、规则、各端点与新流。生产升级另行安排。
 

@@ -14,7 +14,7 @@ WithdrawalVerified 只针对已核实的受管撤销。其他规则仍可能接�
 
 [平台覆盖提示](c7-compatibility.md)只通过管理状态返回。Gateway API 的 platformVersion 仍报告实际版本。设备身份、插件构建、能力和本地授权继续独立核验。下文旧实验包的版本限定仅描述各阶段实测条件。
 
-Full 仅表示满足对应版本[构建资格](c7-compatibility.md)的协议行为。1.0.2 为候选版本，尚未完成实机验收。下文 P4 的历史包判据不授予当前版本实机或生产资格。[M5A](m5a.md) 中 1.0.0 的结论仅适用于该制品，1.0.1 的验收范围见[对应记录](m5a.md#101-草稿定向补验)。
+Full 仅表示满足对应版本[构建资格](c7-compatibility.md)的协议行为。1.0.2 与 Controller 1.1.0 的[隔离验收](m5a.md#发布判断)在定向范围内有保留通过。下文 P4 的历史包判据不授予当前版本实机或生产资格。[M5A](m5a.md) 中 1.0.0 的结论仅适用于该制品，1.0.1 的验收范围见[对应记录](m5a.md#101-草稿定向补验)。
 
 ## P6 动态入口
 
@@ -58,7 +58,7 @@ Full 仅表示满足对应版本[构建资格](c7-compatibility.md)的协议行�
 
 ## 兼容等级与退避
 
-1.0.2 候选版在 Gateway v1 的 capabilities、status、interfaces、check、observe 入口增加[有限取锁等待](design.md#写入顺序与锁)。每次请求共用 500 ms 取锁预算，只有明确的文件锁竞争才会等待。apply 和 resume 仍立即尝试一次。耗尽预算继续返回 HTTP 503、`revision: null` 和 `EvidenceIncomplete`，不增加 Retry-After 或新协议字段。1.0.1 遇锁竞争立即失败。
+1.0.2 在 Gateway v1 的 capabilities、status、interfaces、check、observe 入口增加[有限取锁等待](design.md#写入顺序与锁)。每次请求共用 500 ms 取锁预算，只有明确的文件锁竞争才会等待。apply 和 resume 仍立即尝试一次。耗尽预算继续返回 HTTP 503、`revision: null` 和 `EvidenceIncomplete`，不增加 Retry-After 或新协议字段。1.0.1 遇锁竞争立即失败。
 
 等待后照常校验最新 revision，check 版本过期返回 409。interfaces 可以登记动态失址，observe 可以执行保护和撤销。取锁后不重放请求。503 也可能来自执行或回执故障，不能据此推断操作没有生效。
 

@@ -1,6 +1,6 @@
 # External NAT 插件路线图
 
-[1.0.2 候选版](docs/release.md#102-候选版)聚焦查询锁竞争、脱敏诊断和回退交接异常下的撤销。沿用 Gateway API v1 和 SQLite v11，计划与 Controller 1.1.0 配对。正式发布仍为 1.0.1。
+2027-01-02，[插件 1.0.2](docs/release.md#102-正式发布) 正式发布，改善查询与巡检争锁、脱敏诊断和回退交接异常下的撤销。沿用 Gateway API v1 和 SQLite v11。与 Controller 1.1.0 的[定向验收](docs/m5a.md#发布判断)有保留通过，已记录全局重载期间的短暂读取失败和 Controller 同步告警。
 
 2026-12-31，[插件 1.0.1](https://github.com/c1emon/opnsense-external-nat/releases/tag/v1.0.1) 正式发布，支持独立 PF Anchor 共存。与 [Controller 1.1.0](https://github.com/c1emon/external-nat-controller/releases/tag/v1.1.0) 完成[定向补验](docs/m5a.md#101-草稿定向补验)。
 
@@ -30,7 +30,7 @@
 | [M2](tests/m2/README.md) | 静态 IPv4 TCP 经网关转发、撤销和再申请 |
 | [M3](docs/m3-device.md) | 失联恢复、旧主保护和真实 LB 同址交接 |
 | [M4A](docs/m4a-acceptance.md) | 单网关双栈、共享、动态跟随及故障隔离，限定通过 |
-| [M5A](docs/m5a.md) | 配对制品、两种 Controller 部署与生命周期，1.0.0 与 1.0.1 分别按各自范围定向补验 |
+| [M5A](docs/m5a.md) | 配对制品、两种 Controller 部署与生命周期，1.0.0、1.0.1 与 1.0.2 分别按各自范围定向补验 |
 
 ## 正式发布与后续工作
 

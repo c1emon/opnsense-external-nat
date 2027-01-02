@@ -2,9 +2,9 @@
 
 Publish Kubernetes Services through one OPNsense gateway. This plugin receives mappings from [External NAT Controller](https://github.com/c1emon/external-nat-controller), checks them against local policy and manages the corresponding Packet Filter (PF) rules.
 
-**Stable release** · [External NAT Controller 1.1.0](https://github.com/c1emon/external-nat-controller/releases/tag/v1.1.0) · [OPNsense plugin 1.0.1](https://github.com/c1emon/opnsense-external-nat/releases/tag/v1.0.1)
+**Stable release** · [External NAT Controller 1.1.0](https://github.com/c1emon/external-nat-controller/releases/tag/v1.1.0) · [OPNsense plugin 1.0.2](https://github.com/c1emon/opnsense-external-nat/releases/tag/v1.0.2)
 
-**Release candidate** · [Plugin 1.0.2](docs/release.md#102-候选版) improves query handling under contention and local diagnostics. See the [isolated gateway tests](docs/m5a.md#102-草稿定向验收) for upgrade results and open findings. The installation steps below refer to the stable release.
+Plugin 1.0.2 adds bounded lock waits for queries and inspections and improves local diagnostics. See the [release notes](docs/release-notes.md#known-limitations) for temporary read failures during firewall reloads and Controller synchronization warnings.
 
 The plugin and controller communicate over [Gateway API v1](docs/api.md) (stable). Both projects have used this protocol since 1.0.0. No plugin reinstall or database migration is needed to adopt the stable specification. The two projects release independently. Check the tested pairing in the release notes before upgrading.
 
@@ -38,15 +38,17 @@ flowchart LR
 ## Quick start
 
 > [!IMPORTANT]
-> The [isolated acceptance run](docs/m5a.md) covered plugin 1.0.1 with Controller 1.1.0 on a single OPNsense 26.7 CE Nano amd64 gateway. Other platform versions are untested. The UI flags them for review. Product identity, architecture, build eligibility and actual device capabilities are checked separately.
+> The [isolated acceptance run](docs/m5a.md#102-草稿定向验收) covered plugin 1.0.2 with Controller 1.1.0 on OPNsense 26.7 CE Nano amd64. Other platform versions are untested. The UI flags them for review. Product identity, architecture, build eligibility and actual device capabilities are checked separately.
 
 ### 1. Prepare the gateway
 
-> **Upgrading to 1.0.1.** Independent plugin anchors can share the native tail. Before upgrading, review pending mappings, dynamic port reservations and VIPs across plugins. Previously blocked mappings may resume on inspection. A redirect from another plugin can match an IPv6 Firewall pass rule. Verify other writers separately, including after withdrawal. See the [upgrade checks](docs/p8c.md).
+> **Upgrading from 1.0.1.** Follow the [upgrade checks](docs/p8c.md#同格式升级). Isolate writers and back up SQLite separately from the gateway configuration. Existing grants and anchor registrations remain in place. Verify each endpoint and test new connections before restoring writes.
+>
+> **Coming from 1.0.0.** Since 1.0.1, independent plugin anchors can share the native tail. Before upgrading, review pending mappings, dynamic port reservations and VIPs across plugins. Previously blocked mappings may resume on inspection. A redirect from another plugin can match an IPv6 Firewall pass rule. Verify other writers separately, including after withdrawal.
 
 Use an isolated gateway with a route to the Service VIP. Reserve the `external-nat` anchor and the intended WAN port. Check for conflicts with management services, existing NAT rules and other rule writers. Arrange a maintenance window for changes to the main firewall ruleset.
 
-Download [os-external-nat-1.0.1.pkg](https://github.com/c1emon/opnsense-external-nat/releases/download/v1.0.1/os-external-nat-1.0.1.pkg) and [SHA256SUMS](https://github.com/c1emon/opnsense-external-nat/releases/download/v1.0.1/SHA256SUMS). Follow the [first installation procedure](docs/p8c.md#首次安装) to check the package, install it and verify the installed files. The controller's Helm chart deploys the Kubernetes components separately.
+Download [os-external-nat-1.0.2.pkg](https://github.com/c1emon/opnsense-external-nat/releases/download/v1.0.2/os-external-nat-1.0.2.pkg) and [SHA256SUMS](https://github.com/c1emon/opnsense-external-nat/releases/download/v1.0.2/SHA256SUMS). Follow the [first installation procedure](docs/p8c.md#首次安装) to check the package, install it and verify the installed files. The controller's Helm chart deploys the Kubernetes components separately.
 
 ### 2. Initialize a new installation
 
