@@ -233,6 +233,17 @@ final class StateStore
 
     private function readGateway(SQLite3 $db, bool $cleanup = false): array
     {
+        try {
+            return $this->decodeGateway($db, $cleanup);
+        } catch (\SQLite3Exception $error) {
+            throw $error;
+        } catch (\JsonException | \InvalidArgumentException | RuntimeException $error) {
+            throw new StateInvalid('Invalid stored gateway', previous: $error);
+        }
+    }
+
+    private function decodeGateway(SQLite3 $db, bool $cleanup): array
+    {
         if ($db->querySingle('PRAGMA user_version') !== self::SCHEMA_VERSION || $db->querySingle('PRAGMA quick_check(1)') !== 'ok') {
             throw new RuntimeException('Invalid state database');
         }
@@ -303,7 +314,7 @@ final class StateStore
         foreach ($incidents as $id => $event) {
             if (!preg_match('/^[a-f0-9]{32}$/D', $id)
                 || !in_array($event['reason'] ?? null, ['PortViolation', 'IsolationViolation'], true)
-                || empty($event['items']) || !array_is_list($event['items'])) {
+                || empty($event['items']) || !is_array($event['items']) || !array_is_list($event['items'])) {
                 throw new RuntimeException('Invalid incident');
             }
             $ids = [];
@@ -424,10 +435,6 @@ final class StateStore
             $db->exec('BEGIN');
             $state = $this->readGateway($db, $cleanup);
             return $state + ['records' => DynamicRows::expand(self::readDeclarations($db, $state))];
-        } catch (\SQLite3Exception $error) {
-            throw $error;
-        } catch (\JsonException | \InvalidArgumentException | RuntimeException $error) {
-            throw new StateInvalid('Invalid stored state', previous: $error);
         } finally {
             $db->close();
         }
@@ -436,9 +443,15 @@ final class StateStore
     private static function readDeclarations(SQLite3 $db, array $state): array
     {
         if ($db->querySingle('PRAGMA foreign_key_check') !== null) {
-            throw new RuntimeException('Unbound attempt');
+            throw new StateInvalid('Unbound attempt');
         }
-        return MappingStorage::read($db, $state);
+        try {
+            return MappingStorage::read($db, $state);
+        } catch (\SQLite3Exception $error) {
+            throw $error;
+        } catch (\JsonException | \InvalidArgumentException | RuntimeException $error) {
+            throw new StateInvalid('Invalid stored declarations', previous: $error);
+        }
     }
 
     /** Called under the operation lock. Keep PF outside this transaction. */

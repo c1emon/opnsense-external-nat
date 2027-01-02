@@ -12,7 +12,7 @@ foreach (['[]', '{"size":0}', '{"size":101}', '{"page":"2"}', '{"search":[]}', '
     verify(ManagementRequest::execute($store, 'mappings', $raw)['error']['status'] === 400);
 }
 verify($detail('invalid/id', '0')['error']['status'] === 400 && $detail('multi', 0)['error']['status'] === 400);
-verify($store->locked(fn() => $list())['error']['status'] === 503);
+verify($store->locked(fn() => $list())['error'] === ['status' => 503, 'code' => 'StateBusy']);
 
 InterfaceFacts::$addresses6 = ['2606:4700::2', '2606:4700::10'];
 $rule = ['name' => 'six', 'addressTypes' => ['Dynamic'], 'families' => ['IPv6'], 'addressCategories' => ['GlobalUnicast'],

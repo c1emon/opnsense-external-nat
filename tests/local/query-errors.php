@@ -45,6 +45,14 @@ $db->exec('ROLLBACK');
 verify($read() === $before);
 $db->exec("UPDATE protection SET incidents='{'");
 expectFailure('StateInvalid', $read);
+expectFailure('StateInvalid', $store->recoverStorage(...));
+expectFailure('StateInvalid', $store->snapshot(...));
+$db->exec("UPDATE protection SET incidents='{\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\":{\"reason\":\"PortViolation\",\"items\":\"x\"}}'");
+expectFailure('StateInvalid', $read);
+foreach (['status' => '', 'mappings' => '{}'] as $action => $raw) {
+    verify(ManagementRequest::execute($store, $action, $raw)['error'] === ['status' => 503, 'code' => 'StateInvalid']);
+}
+verify(ManagementRequest::execute($store, 'mappings', '{')['error']['status'] === 400);
 $db->close();
 chmod("$dir/state.sqlite", 0644);
 expectFailure('StorageUnavailable', $read);

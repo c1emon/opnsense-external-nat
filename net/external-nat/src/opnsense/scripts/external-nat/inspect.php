@@ -1,6 +1,8 @@
 <?php
 
 use Clemon\ExternalNat\FilterBusy;
+use Clemon\ExternalNat\StateBusy;
+use Clemon\ExternalNat\QueryDiagnostics;
 use Clemon\ExternalNat\InspectionWorker;
 use Clemon\ExternalNat\StateStore;
 
@@ -11,6 +13,7 @@ if (PHP_SAPI !== 'cli' || (!$tick && $argc !== 1)) {
 
 umask(0077);
 require_once '/usr/local/opnsense/mvc/app/library/Clemon/ExternalNat/autoload.php';
+QueryDiagnostics::guardOutput();
 $pending = InspectionWorker::PENDING;
 $worker = fopen('/var/run/external-nat.worker', 'c+e');
 if ((!$tick && !touch($pending)) || !$worker) {
@@ -52,10 +55,10 @@ for ($round = 0; $round < 2; ++$round) {
             usleep(500000);
             continue;
         }
-        if ($error instanceof FilterBusy) {
-            syslog(LOG_NOTICE, 'External NAT inspection deferred during firewall reload. Prompt retained.');
+        if ($error instanceof FilterBusy || $error instanceof StateBusy) {
+            syslog(LOG_NOTICE, 'External NAT inspection deferred (' . QueryDiagnostics::reason($error) . ').');
         } else {
-            syslog(LOG_ERR, 'External NAT inspection incomplete. Check storage and actual firewall rules.');
+            QueryDiagnostics::log('inspection', $error);
         }
         exit(1);
     }

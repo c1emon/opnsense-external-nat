@@ -1,6 +1,7 @@
 <?php
 
 use Clemon\ExternalNat\StateStore;
+use Clemon\ExternalNat\QueryDiagnostics;
 use Clemon\ExternalNat\ManagementStatus;
 use Clemon\ExternalNat\MappingService;
 use Clemon\ExternalNat\ManagementService;
@@ -20,6 +21,7 @@ if (PHP_SAPI !== 'cli' || trim((string)shell_exec('/usr/bin/id -u')) !== '0') {
 require_once '/usr/local/opnsense/mvc/app/library/Clemon/ExternalNat/autoload.php';
 try {
     $store = new StateStore();
+    $json = null;
     if (in_array($argv[1] ?? '', ['backup', 'verify-backup', 'compare-backup', 'prepare-restore',
         'reset-restore-evidence', 'detach-anchors', 'verify-uninstall'], true)) {
         // SQLite and filesystem warnings may contain sensitive paths. Do not forward them to logs or stdout.
@@ -56,12 +58,18 @@ try {
         $confirmed = (new MappingService($store))->maintenance(
             str_replace(['emergency-', '-orphan'], '', $argv[1]), stream_get_contents(STDIN, 16385)
         );
-    } elseif ($argc === 2 && $argv[1] === 'status') {
-        $confirmed = ManagementStatus::console($store);
+    } elseif ($argc === 2 && in_array($argv[1], ['status', 'mappings'], true)) {
+        QueryDiagnostics::guardOutput();
+        try {
+            $confirmed = $argv[1] === 'status' ? ManagementStatus::console($store)
+                : (new MappingService($store))->execute('mappings', (object)[]);
+            $json = json_encode($confirmed, JSON_THROW_ON_ERROR);
+        } catch (Throwable $error) {
+            fwrite(STDERR, QueryDiagnostics::console($error) . PHP_EOL);
+            exit(1);
+        }
     } elseif ($argc === 4 && $argv[1] === 'acknowledge-rollback') {
         $confirmed = (new MappingService($store))->acknowledgeRollback($argv[2], $argv[3]);
-    } elseif ($argc === 2 && $argv[1] === 'mappings') {
-        $confirmed = (new MappingService($store))->execute('mappings', (object)[]);
     } elseif ($argc === 2 && $argv[1] === 'export') {
         $confirmed = StateStore::configuration($store->mappings());
     } elseif ($argc === 2 && in_array($argv[1], ['preflight', 'commit'], true)) {
@@ -91,7 +99,7 @@ try {
         fwrite(STDERR, "Usage: admin.php initialize-new | status | mappings | inspect-anchors | enable-anchors <revision> | export | {preflight|commit} < config.json | retry-withdrawals | {emergency-disable|emergency-enable|retire|cleanup-orphan} < request.json\n");
         exit(2);
     }
-    echo json_encode($confirmed, JSON_THROW_ON_ERROR), PHP_EOL;
+    echo $json ?? json_encode($confirmed, JSON_THROW_ON_ERROR), PHP_EOL;
     if (($argv[1] ?? '') === 'status' && $confirmed['compatibility'] === null) {
         fwrite(STDERR, "Product metadata unavailable. External NAT capabilities are unconfirmed.\n");
         exit(1);
