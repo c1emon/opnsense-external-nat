@@ -12,8 +12,6 @@ $store = new StateStore();
 $before = Snapshot::local($store);
 verify($before['usage'] === ['mappings' => 0, 'endpoints' => 0]
     && $before['maxMappings'] === 8 && $before['maxEndpoints'] === 8);
-$lock = fopen('/var/run/external-nat.lock', 're');
-verify(is_resource($lock));
 $samples = [];
 $failed = false;
 $origin = hrtime(true);
@@ -31,18 +29,13 @@ try {
             $data = Snapshot::local($store);
             $elapsed = hrtime(true) - $start;
             $sample = ['result' => 'ok', 'usage' => $data['usage']];
-        } catch (\Throwable $error) {
+        } catch (StateBusy) {
             $elapsed = hrtime(true) - $start;
-            // StateStore reports an open failure and lock contention with the same exception.
-            $wouldBlock = 0;
-            if (get_class($error) === \RuntimeException::class && $error->getMessage() === 'State operation unavailable'
-                && !flock($lock, LOCK_SH | LOCK_NB, $wouldBlock) && $wouldBlock === 1) {
-                $sample = ['result' => 'stateLockBusy'];
-            } else {
-                $failed = true;
-                $sample = ['result' => 'otherError'];
-            }
-            flock($lock, LOCK_UN);
+            $sample = ['result' => 'stateLockBusy'];
+        } catch (\Throwable) {
+            $elapsed = hrtime(true) - $start;
+            $failed = true;
+            $sample = ['result' => 'otherError'];
         }
         $samples[] = ['targetSec' => $second, 'offsetNs' => $start - $origin, 'elapsedNs' => $elapsed] + $sample;
     }
@@ -50,7 +43,6 @@ try {
 } finally {
     fclose($pipes[1]);
     $exit = proc_close($child);
-    fclose($lock);
 }
 $finished = hrtime(true) - $origin;
 verify($exit === 0 && is_string($raw), 'Create failed; verify inventory before cleanup');

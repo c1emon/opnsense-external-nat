@@ -63,11 +63,17 @@ final class StateStore
                 continue;
             }
             if (is_link($path) || !file_exists($path) || fileowner($path) !== 0 || fileperms($path) !== $mode) {
-                throw new RuntimeException('Missing or unsafe state storage');
+                throw new StorageUnavailable('Missing or unsafe state storage');
             }
         }
 
-        $db = new SQLite3($file, $flags);
+        try {
+            $db = new SQLite3($file, $flags);
+        } catch (\SQLite3Exception $error) {
+            throw $error;
+        } catch (\Exception $error) {
+            throw new StorageUnavailable('Cannot open state storage', previous: $error);
+        }
         $db->enableExceptions(true);
         $db->busyTimeout(500);
         $db->exec('PRAGMA foreign_keys = ON');
@@ -177,9 +183,13 @@ final class StateStore
         $mask = umask(0077);
         try {
             // Keep the same inode for all waiters. Process exit also releases the lock.
-            $lock = fopen($this->lockFile, 'c+e');
-            if ($lock === false || !flock($lock, LOCK_EX | LOCK_NB)) {
-                throw new RuntimeException('State operation unavailable');
+            $lock = @fopen($this->lockFile, 'c+e');
+            if ($lock === false) {
+                throw new StorageUnavailable('Cannot open state lock');
+            }
+            if (!@flock($lock, LOCK_EX | LOCK_NB, $busy)) {
+                throw $busy === 1 ? new StateBusy('State operation unavailable')
+                    : new StorageUnavailable('Cannot acquire state lock');
             }
             return $operation($lock);
         } finally {
@@ -336,17 +346,27 @@ final class StateStore
     public static function markers($lock): array
     {
         $raw = stream_get_contents($lock, -1, 0);
+        if ($raw === false) {
+            throw new StorageUnavailable('Cannot read protection markers');
+        }
         // A failed handoff is not an empty one. Never recover from a truncated payload.
-        if (is_string($raw) && str_ends_with($raw, "\0")) {
+        if (str_ends_with($raw, "\0")) {
             return ['incomplete' => true];
         }
-        $markers = $raw === '' ? [] : json_decode($raw, true, 16, JSON_THROW_ON_ERROR);
-        self::validateOrphans($markers['orphans'] ?? []);
-        self::publicIncidents($markers['incidents'] ?? []);
-        foreach ($markers as $key => $change) {
-            if (str_starts_with($key, '@')) {
-                MappingRecord::validateDeviations($change);
+        try {
+            $markers = $raw === '' ? [] : json_decode($raw, true, 16, JSON_THROW_ON_ERROR);
+            if (!is_array($markers)) {
+                throw new RuntimeException('Invalid protection markers');
             }
+            self::validateOrphans($markers['orphans'] ?? []);
+            self::publicIncidents($markers['incidents'] ?? []);
+            foreach ($markers as $key => $change) {
+                if (str_starts_with($key, '@')) {
+                    MappingRecord::validateDeviations($change);
+                }
+            }
+        } catch (\JsonException | RuntimeException | \TypeError $error) {
+            throw new StateInvalid('Invalid protection markers', previous: $error);
         }
         return $markers;
     }
@@ -404,6 +424,10 @@ final class StateStore
             $db->exec('BEGIN');
             $state = $this->readGateway($db, $cleanup);
             return $state + ['records' => DynamicRows::expand(self::readDeclarations($db, $state))];
+        } catch (\SQLite3Exception $error) {
+            throw $error;
+        } catch (\JsonException | \InvalidArgumentException | RuntimeException $error) {
+            throw new StateInvalid('Invalid stored state', previous: $error);
         } finally {
             $db->close();
         }
