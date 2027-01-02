@@ -58,6 +58,10 @@ WithdrawalVerified 只针对已核实的受管撤销。其他规则仍可能接�
 
 ## 兼容等级与退避
 
+开发分支在 Gateway v1 的 capabilities、status、interfaces、check、observe 入口增加[有限取锁等待](design.md#写入顺序与锁)。每次请求共用 500 ms 取锁预算，只有明确的文件锁竞争才会等待。apply 和 resume 仍立即尝试一次。耗尽预算继续返回 HTTP 503、`revision: null` 和 `EvidenceIncomplete`，不增加 Retry-After 或新协议字段。1.0.1 遇锁竞争立即失败。
+
+等待后照常校验最新 revision，check 版本过期返回 409。interfaces 可以登记动态失址，observe 可以执行保护和撤销。取锁后不重放请求。503 也可能来自执行或回执故障，不能据此推断操作没有生效。
+
 上表列出目标路由。正式 Controller 先查已认证的 capabilities，再取[兼容等级](../../external-nat-controller/docs/gateway-api.md#兼容性与操作范围)、原生权限和实际保护条件的交集。
 
 | 兼容等级 | 允许的管理请求 |

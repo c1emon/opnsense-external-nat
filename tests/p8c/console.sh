@@ -26,6 +26,7 @@ php -r '
         && $data["retries"] === [] && $data["health"] === "Unknown" ? 0 : 1);
 '
 sha256sum "$db" >live.sha
+php /work/queries.php
 cli backup "$PWD/saved" >meta
 cli verify-backup "$PWD/saved" >checked
 cmp meta checked

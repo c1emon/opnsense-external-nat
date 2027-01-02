@@ -21,6 +21,12 @@ docker run --rm --pull=never --network none --read-only --tmpfs /tmp:rw,nosuid,n
 | 性能 | [离线采样](p8a1/README.md)单独运行，普通回归不设墙钟耗时门槛 |
 | 生命周期 | 另执行 `sh tests/p8c/run.sh`，通过禁网容器检查安装路径。禁止在设备上直接运行内部脚本 console.sh |
 
+## 查询竞争与错误诊断
+
+[query-wait.php](local/query-wait.php) 用真实 flock 和模拟单调时钟验证取锁范围、双锁总预算、等待时释放过滤器锁、版本变化及停用保护。另查写入和后台不等待、回调不重放。[query-errors.php](local/query-errors.php) 使用临时 SQLite 区分 BUSY、不可用和无效状态。
+
+执行 `sh tests/p8c/run.sh` 时，[queries.php](p8c/queries.php) 在容器内持锁并启动实际 CLI 子进程，核对 stdout、stderr、退出码、元数据缺失和数据库不变。页面测试通过本地响应检查诊断及历史数据提示。上述检查不覆盖 FreeBSD、原生 configd 或真实 PF。
+
 ## 多 Anchor 共存定向复验
 
 日常回归自动执行 [anchor-coexistence.php](local/anchor-coexistence.php) 和 [anchor-conflicts.php](local/anchor-conflicts.php)。前者使用合成主表检查挂载、双读与缺席，后者覆盖直接转换、受管混合映射的分配、修复、冲突停撤及删除。[管理验证](local/management-install.php)与[页面测试](web/setup.test.cjs)另查计数和重载保护。

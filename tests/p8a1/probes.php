@@ -82,7 +82,7 @@ function probeSource(string $class, string $source, array $methods): string
 {
     $source = instrument($source, $methods);
     if ($class === 'StateStore') {
-        $point = 'return $operation($lock);';
+        $point = 'return $firewall ? $operation($lock, $filter) : $operation($lock);';
         $source = once($source, $point, "Profile::enter('lock.callback'); try { $point } finally { Profile::leave(); }");
         $replace = 'MappingStorage::writeChanges($db, $state, $previous, $declarations);';
         $commit = '$db->exec(\'COMMIT\');';
