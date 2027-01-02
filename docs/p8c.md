@@ -2,7 +2,7 @@
 
 适用 SQLite v11。命令由网关本机 root 执行，Controller 不具备本地管理权限。先阅读[构建资格](c7-compatibility.md)及 [P8B 批中快照记录](p8b-device.md)。
 
-**升级前注意**　1.0.1 核实产品身份、amd64 架构和构建资格后可以报告 Full。未测试的平台版本仅提示。已有 SQLite v11 会保留授权、额度、声明和保护状态，启动或巡检可能按原授权恢复业务。不能把停止 Controller、换包或旧实验包的 Unsupported 当成设备停用。先核对旧库和在途责任，在维护窗口按[同格式升级](#同格式升级)执行。
+**升级前注意**　1.0.2 核实产品身份、amd64 架构和构建资格后可以报告 Full。未测试的平台版本仅提示。已有 SQLite v11 会保留授权、额度、声明和保护状态，启动或巡检可能按原授权恢复业务。不能把停止 Controller、换包或旧实验包的 Unsupported 当成设备停用。先核对旧库和在途责任，在维护窗口按[同格式升级](#同格式升级)执行。
 
 **从 1.0.0 升级至 1.0.1**　升级后默认允许规范独立调用共存，无需改 SQLite 或重新注册。原先仅因第三方调用而阻塞的开放、恢复或动态跟随，可能在首次巡检时继续执行。升级前先核对现有授权和待恢复声明，协调其他插件的动态端口、VIP 及入口顺序。特别检查是否有其他转换转入 IPv6 Firewall 放行的目标。无法确认时先隔离受影响业务，避免依赖旧版的挂载偏差作为停用手段。
 
@@ -10,17 +10,17 @@
 
 ## 首次安装
 
-仅适用于确认无历史部署和清理责任的新网关。若存储目录 `/usr/local/var/external-nat` 已存在、原有存储丢失或无法确定来源，隔离并按[历史恢复](#历史恢复)核查，不得重新初始化。以下以 1.0.1 为例，使用受信来源的同版 pkg 和 SHA256SUMS。先确认 FreeBSD ABI、产品架构和依赖，在设备本机核对摘要与清单中该文件对应的值，一致后才安装。
+仅适用于确认无历史部署和清理责任的新网关。若存储目录 `/usr/local/var/external-nat` 已存在、原有存储丢失或无法确定来源，隔离并按[历史恢复](#历史恢复)核查，不得重新初始化。以下以 1.0.2 为例，使用受信来源的同版 pkg 和 SHA256SUMS。先确认 FreeBSD ABI、产品架构和依赖，在设备本机核对摘要与清单中该文件对应的值，一致后才安装。
 
 ```sh
-sha256 -q os-external-nat-1.0.1.pkg
-tar -xOf os-external-nat-1.0.1.pkg +COMPACT_MANIFEST
+sha256 -q os-external-nat-1.0.2.pkg
+tar -xOf os-external-nat-1.0.2.pkg +COMPACT_MANIFEST
 ```
 
-确认清单中名称为 `os-external-nat`、版本为 `1.0.1`、ABI 与目标一致，`deps` 中的 PHP SQLite3 包与设备 PHP 版本匹配。缺少依赖时先按平台流程处理，禁止跳过依赖检查。
+确认清单中名称为 `os-external-nat`、版本为 `1.0.2`、ABI 与目标一致，`deps` 中的 PHP SQLite3 包与设备 PHP 版本匹配。缺少依赖时先按平台流程处理，禁止跳过依赖检查。
 
 ```sh
-pkg add ./os-external-nat-1.0.1.pkg
+pkg add ./os-external-nat-1.0.2.pkg
 pkg query '%v' os-external-nat
 pkg check -s os-external-nat
 ```
@@ -33,7 +33,7 @@ pkg check -s os-external-nat
 
 ## 本机状态与故障判断
 
-**1.0.2 候选版的查询诊断。** 1.0.1 将多种失败合并为 `Cannot confirm External NAT settings`，单凭这条消息无法确定原因。以下分类适用于更新后的 CLI 和本地管理查询，Gateway v1 仍使用原错误合同。先核对命令、时间、退出码和设备日志。命令退出 1 且无 JSON 时，本次结果未知。
+**1.0.2 的查询诊断。** 1.0.1 将多种失败合并为 `Cannot confirm External NAT settings`，单凭这条消息无法确定原因。以下分类适用于更新后的 CLI 和本地管理查询，Gateway v1 仍使用原错误合同。先核对命令、时间、退出码和设备日志。命令退出 1 且无 JSON 时，本次结果未知。
 
 | 提示或日志类别 | 处置 |
 | --- | --- |
@@ -78,7 +78,7 @@ php "$admin" verify-backup "$base/pre-upgrade"
 
 ## 同格式升级
 
-**1.0.1 → 1.0.2 候选升级。** [隔离网关验收](m5a.md#102-草稿定向验收)使用已核验的 `os-external-nat-1.0.2.pkg`，保留 SQLite v11、Gateway API v1 和现有 Anchor 登记。下方 1.0.0 的命令只记录上一轮升级。不要把新版本的 Full 判定当作升级完成的证据。
+**1.0.1 → 1.0.2 升级。** [隔离网关验收](m5a.md#102-草稿定向验收)使用已核验的 `os-external-nat-1.0.2.pkg`，保留 SQLite v11、Gateway API v1 和现有 Anchor 登记。下方换包命令仅适用于从 1.0.1 升级。不要把新版本的 Full 判定当作升级完成的证据。
 
 验收时按以下三步核对升级前后状态。重点复查 Controller 调谐、巡检和过滤器重载期间的查询结果，确认写入和紧急停用未进入查询等待，未完成撤销可继续处理。另查独立 Anchor 共存和双栈 TCP、UDP 新流。若换包未生效或结果不确定，维持隔离，保留原库、备份和保护标记，先核对安装版本和规则。不要直接降级覆盖活动库或执行退役。
 
@@ -86,17 +86,19 @@ php "$admin" verify-backup "$base/pre-upgrade"
 2. 在维护窗口按已验收安装方式替换包。保留现有状态目录和锁。升级不执行退役、解绑或重新初始化。核对包版本与校验、原生 cron、configd、PF 调用点和接口事实。
 3. 在恢复写入前执行 `php "$admin" compare-backup "$base/pre-upgrade"`。比对完整逻辑状态，包括 revision、声明、入口版本、保护、授权和退役标志。状态变化可能来自自主巡检，应停下核实差异，禁止为了比对通过覆盖活动库。升级前后的 PF、资格与业务流量还需独立复核。缺库、损坏、资格丢失或升级结果未知时维持隔离。
 
-**1.0.0 → 1.0.1 的换包方式。** 在 [26.7 CE Nano 隔离验证](m5a.md)中，直接 `pkg add` 返回成功却仍为旧版。仅在已完成第 1 步、核实已安装版本为 1.0.0、确认目标包摘要和 ABI、核实设备 PHP 分支与 SQLite3 依赖后，按以下步骤执行第 2 步。任何一步失败立即停止。此示例不适用于降级或强制忽略依赖。
+**1.0.1 → 1.0.2 的换包方式。** [隔离验收](m5a.md#102-草稿定向验收)在暂停写入者和巡检、完成第 1 步、核实目标包摘要、ABI、设备 PHP 分支与 SQLite3 依赖后，使用以下方式执行第 2 步。任何一步失败立即停止。不得用于降级或强制忽略依赖。旧版换包记录见 [1.0.0 → 1.0.1](https://github.com/c1emon/opnsense-external-nat/blob/bb84610b3259721d46b71f684c665cd2f1e9ef32/docs/p8c.md#同格式升级)。
 
 ```sh
 (
   set -eu
-  test "$(pkg query '%v' os-external-nat)" = 1.0.0
-  pkg add -f ./os-external-nat-1.0.1.pkg
   test "$(pkg query '%v' os-external-nat)" = 1.0.1
+  pkg add -f ./os-external-nat-1.0.2.pkg
+  test "$(pkg query '%v' os-external-nat)" = 1.0.2
   pkg check -s os-external-nat
 )
 ```
+
+完成第 3 步后恢复巡检，复核巡检时间和逐端点新流，再恢复写入并观察调谐。巡检间隔过长可能触发 Dynamic 地址重新稳定。
 
 ## 历史恢复
 

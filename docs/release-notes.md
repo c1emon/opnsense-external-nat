@@ -1,4 +1,4 @@
-**Pending review and manual approval.** The second isolated run passed the inspection, upgrade, restart and withdrawal checks. Review the read failures during firewall reloads and the continuing Controller warnings before publication.
+This stability update improves queries and inspections during lock contention and gives operators more specific local diagnostics. The targeted upgrade, inspection, restart and withdrawal checks passed with the limitations below.
 
 ## Changes in 1.0.2
 
@@ -10,20 +10,27 @@ Local diagnostics distinguish lock contention, SQLite busy responses, unavailabl
 
 The plugin rejects malformed rollback markers before recovery. When only the rollback field is invalid, inspection and manual retry can still remove rules for verified pending withdrawals. The affected records and marker remain pending until protection can be verified. Never clear the lock file manually.
 
-Gateway API v1, SQLite v11, local authorization limits and independent PF anchor support are unchanged. Upgrading from 1.0.1 requires no schema migration or anchor re-registration. See the [upgrade checks](https://github.com/c1emon/opnsense-external-nat/blob/main/docs/p8c.md).
+Gateway API v1, SQLite v11, local authorization limits and independent PF anchor support are unchanged. Upgrading from 1.0.1 requires no schema migration or anchor re-registration. See the [upgrade checks](https://github.com/c1emon/opnsense-external-nat/blob/main/docs/p8c.md#同格式升级).
+
+## Tested configuration
 
 - [Gateway API v1 (stable)](https://github.com/c1emon/external-nat-controller/blob/f993a8e04e46499668cffcdb8cef836fcb0897e0/docs/gateway-api.md)
 - Tested pairing — [Controller 1.1.0](https://github.com/c1emon/external-nat-controller/releases/tag/v1.1.0), Linux amd64 binary in VM mode, Kubernetes 1.37.0 envtest and Incus LB 0.4.0 with an in-memory store.
 - Tested gateway — OPNsense 26.7 CE Nano, FreeBSD:15:amd64, PHP and php85-sqlite3 8.5.8.
-- Draft target — `bb84610b3259721d46b71f684c665cd2f1e9ef32`.
+- Release commit — `bb84610b3259721d46b71f684c665cd2f1e9ef32`.
 - Package — `os-external-nat-1.0.2.pkg`, SHA-256 `314acd0dab29efaa049dbcb8abaa3c973100e2d0e7241df755869dea7d5f2cd2`.
 
-During 30 minutes with eight firewall reloads, the gateway kept revision 18 and all 198 sampled new flows succeeded. The largest observed gap between inspection timestamps was 64 seconds. Three of 328 independent Gateway observe requests returned HTTP 503 during reloads. The Controller separately reported three probe failures and 558 state synchronization warnings. Four Claims remained protected throughout the sampled window. All four subsequently received Released / ReleaseComplete on withdrawal.
+During 30 minutes with eight firewall reloads, the gateway kept revision 18 and all 198 sampled new flows succeeded. The largest observed gap between inspection timestamps was 64 seconds. Four Claims remained protected throughout the sampled window. All four subsequently received Released / ReleaseComplete on withdrawal.
 
-After restart, the gateway reported Ready before the four endpoints recovered. Verify individual endpoints and new flows. The [isolated tests](https://github.com/c1emon/opnsense-external-nat/blob/main/docs/m5a.md#102-草稿定向验收) do not establish uninterrupted forwarding, real OVN behavior or coverage of production patch versions.
+## Known limitations
+
+- **Firewall reloads.** Three of 328 independent Gateway `observe` requests returned HTTP 503 during reloads. The Controller separately reported three probe failures. If the lock budget expires, the Gateway returns `EvidenceIncomplete`. Allow the reload to finish and read the current state again. A 503 alone cannot tell you whether an operation took effect.
+- **Controller 1.1.0.** The Controller logged 558 state synchronization warnings with a three-second check interval. A separate simulation reproduced this warning when cached and live mapping versions differed. The exact cause of each warning in the gateway test remains unknown. Repeated backoff can delay changes and withdrawals. The Controller can clear its `gateway_ready` metric on a failed reconciliation. Check individual mappings and actual traffic before estimating downtime.
+
+- **Restart recovery.** The gateway reported Ready before the four endpoints recovered. Verify individual endpoints and new flows. The [isolated tests](https://github.com/c1emon/opnsense-external-nat/blob/main/docs/m5a.md#102-草稿定向验收) do not establish uninterrupted forwarding, real OVN behavior or coverage of production patch versions.
 
 ## Installation and recovery
 
 Verify the package against the trusted `SHA256SUMS` and check the gateway ABI and PHP SQLite3 dependency before installation. A new database starts with no grants, sharing disabled and both limits at zero.
 
-An existing v11 database retains its authorizations across package replacement. Isolate writers and back up SQLite separately from the gateway configuration. If verification fails, keep the gateway isolated and follow the [recovery procedure](https://github.com/c1emon/opnsense-external-nat/blob/main/docs/p8c.md). Do not initialize over missing state or assume a downgrade is safe.
+An existing v11 database retains its authorizations across package replacement. Isolate writers and back up SQLite separately from the gateway configuration. If verification fails, keep the gateway isolated and follow the [recovery procedure](https://github.com/c1emon/opnsense-external-nat/blob/main/docs/p8c.md#历史恢复). Do not initialize over missing state or assume a downgrade is safe.
