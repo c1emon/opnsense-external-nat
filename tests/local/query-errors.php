@@ -31,6 +31,18 @@ foreach (['{', '{"orphans":"bad"}', '{"incidents":[{}]}'] as $raw) {
     file_put_contents("$dir.lock", $raw);
     expectFailure('StateInvalid', fn() => $store->locked(StateStore::markers(...)));
 }
+$rollback = ['rollbackId' => str_repeat('a', 32), 'audit' => str_repeat('b', 64)];
+file_put_contents("$dir.lock", json_encode(['rollback' => $rollback]));
+verify($store->locked(StateStore::markers(...)) === ['rollback' => $rollback]);
+foreach ([true, null, [], ['audit' => $rollback['audit']], ['audit' => 1] + $rollback,
+    ['audit' => str_repeat('a', 63)] + $rollback, ['rollbackId' => str_repeat('g', 32)] + $rollback,
+    $rollback + ['emergencyDisabled' => false]] as $invalid) {
+    $raw = json_encode(['rollback' => $invalid], JSON_THROW_ON_ERROR);
+    file_put_contents("$dir.lock", $raw);
+    expectFailure('StateInvalid', fn() => ManagementStatus::console($store));
+    expectFailure('StateInvalid', $service->inspectCycle(...));
+    verify(file_get_contents("$dir.lock") === $raw && $read() === $before);
+}
 file_put_contents("$dir.lock", '');
 
 // A reserved writer allows a reader. EXCLUSIVE blocks SQLite even with the operation lock free.

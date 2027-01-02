@@ -109,7 +109,10 @@ foreach (['apply', 'resume', 'inspect', 'rebind', 'rebindAfterObserve', 'recover
         verify($clock === 0);
     }
 }
-verify(ManagementRequest::execute($store, 'verifyruntime', '{}')['error']['code'] === 'EvidenceIncomplete' && $clock === 0);
+foreach (['verifyruntime', 'retry'] as $action) {
+    $reply = ManagementRequest::execute($store, $action, '{}');
+    verify($reply['error'] === ['status' => 503, 'code' => 'EvidenceIncomplete'] && $clock === 0);
+}
 verify(flock($state, LOCK_UN));
 try {
     (new StateStore($dir, $dir, simulatedFilterFile()))->firewallLocked(fn() => [], waitForRead: true);
@@ -130,5 +133,24 @@ try {
     verify($calls === 1 && $clock === 0);
 }
 verify(flock($filter, LOCK_EX | LOCK_NB) && flock($state, LOCK_EX | LOCK_NB));
+verify(flock($filter, LOCK_UN));
+
+// Emergency disable must publish immediately, even when it cannot persist or withdraw yet.
+try {
+    $service->maintenance('disable', '{}');
+    verify(false);
+} catch (StateBusy) {
+    verify($clock === 0 && $store->disabling() && !$store->mappings()['emergencyDisabled']);
+}
 fclose($state);
+$store->consumeDisable();
+verify(flock($filter, LOCK_EX | LOCK_NB));
+try {
+    $service->maintenance('disable', '{}');
+    verify(false);
+} catch (FilterBusy) {
+    verify($clock === 0 && $store->disabling() && $store->mappings()['emergencyDisabled']);
+}
 fclose($filter);
+$service->inspectCycle();
+verify(!$store->disabling() && $store->mappings()['emergencyDisabled']);

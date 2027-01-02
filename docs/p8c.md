@@ -43,6 +43,10 @@ pkg check -s os-external-nat
 | StateInvalid | 暂停变更，核实数据库、保护交接和备份。不要重新初始化，无法确认保护且存在暴露风险时先隔离 |
 | EvidenceIncomplete | 核对缺失的运行或保护证据。先查实际规则与日志，不能单凭查询失败执行撤销或重发写入 |
 
+若 `status` 或 `mappings` 提示 `Check device logs`，按执行时间查找 `External NAT CLI status unconfirmed (EvidenceIncomplete)` 或 `External NAT CLI mappings unconfirmed (EvidenceIncomplete)`。日志仅标明命令和错误分类，不包含原始异常。
+
+配置回退交接标记结构无效时，`status` 提示 `Invalid External NAT state`，管理状态查询归类为 `StateInvalid`。若仅回退字段无效，巡检和手工重试仍可尝试撤销已在数据库登记的任务。紧急停用仍尝试移除可安全撤销的规则。即使规则已移除，异常标记和待核实的撤销记录也会保留。须核实隔离、实际规则和持久状态，不要手动清空锁文件。
+
 status 不实时核实 PF，退出 0 仍须检查 health 与 protection。mappings 采集实际运行证据，可能持久登记动态失址并通知巡检。退出 3 时查看 JSON 的 risks、coverage 和 protection。普通页面刷新读取已保存证据，刷新失败后页面旧值只供追溯。
 
 本机 `admin.php status` 输出 JSON。若产品元数据不可读且存储仍可核实，控制台会保留 revision、rollbackId、保护与重试信息，版本和 compatibility 为 null，profiles 为空，changeToken 为 null，并在标准错误提示后退出 1。脚本须检查退出码。此时只能使用独立核实的诊断信息，禁止凭部分结果恢复业务。修复元数据后重新核实资格。Gateway API 的元数据校验维持原要求。

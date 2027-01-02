@@ -149,3 +149,25 @@ foreach ([$b, $a] as $ip) {
     $poll(60000);
     verify(array_column($discover(), 'state', 'address') === [$ip => 'Available']);
 }
+
+// Partial revocation keeps the parent Active. Only the exiting child is a withdrawal task.
+InterfaceFacts::$addresses6 = [$a, $b];
+verify(applyBatch($store, $service, [$op])['results'][0]['outcome'] === 'Accepted');
+$poll(60000);
+verify(count(StaticAnchor::$live) === 2);
+$config = StateStore::configuration($store->mappings());
+$config['rules'][0]['externalCIDRs'] = ["$b/128"];
+StaticAnchor::$failLoads = 1;
+verify($service->configure($config, false)['withdrawalCheck'] === 'Unconfirmed');
+$saved = $store->mappings();
+$exiting = $saved['records']["@multi/$a"];
+verify($exiting['phase'] === 'Active' && $exiting['withdraw'] && $exiting['exiting']);
+$raw = json_encode(['rollback' => [], "@multi/$a" => MappingRecovery::restriction($exiting)], JSON_THROW_ON_ERROR);
+file_put_contents("$dir.lock", $raw);
+try {
+    $service->inspectCycle();
+    verify(false);
+} catch (StateInvalid) {
+    verify(array_keys(StaticAnchor::$live) === ["@multi/$b"]);
+    verify($store->mappings() === $saved && file_get_contents("$dir.lock") === $raw);
+}

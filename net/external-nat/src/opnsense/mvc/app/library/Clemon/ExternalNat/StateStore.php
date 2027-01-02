@@ -392,7 +392,55 @@ final class StateStore
         return $result;
     }
 
-    public static function markers($lock): array
+    public static function markers($lock, ?array $records = null): array
+    {
+        $markers = self::markersForStopEvidence($lock);
+        if (!self::validRollbackMarker($markers)) {
+            if ($records !== null && self::otherMarkersResolved($markers, $records)) {
+                throw new InvalidRollbackMarker('Invalid rollback marker');
+            }
+            throw new StateInvalid('Invalid protection markers');
+        }
+        return $markers;
+    }
+
+    /** Never let a rollback error bypass an incomplete or unbound stop during recovery. */
+    private static function otherMarkersResolved(array $markers, array $records): bool
+    {
+        unset($markers['rollback']);
+        foreach ($markers as $key => $change) {
+            if (in_array($key, ['incidents', 'orphans'], true) && is_array($change)) {
+                continue; // Evidence was validated when decoding the handoff.
+            }
+            $row = $records[$key] ?? null;
+            if (!$row || !is_array($change) || count($change) !== 5 || !MappingRecord::matchesMarker($row, $change)
+                || !array_key_exists('reason', $change) || ($change['reason'] !== null && !is_string($change['reason']))) {
+                return false;
+            }
+            // An exiting Dynamic address inherits its still-active parent's phase.
+            $exiting = isset($row['parent']) && $row['withdraw'] && !empty($row['exiting']) && $row['phase'] === 'Active';
+            $phase = $change['phase'] ?? null;
+            if (!in_array($phase, ['Stopped', 'Paused', 'Deleting'], true) && !($exiting && $phase === 'Active')) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    public static function validRollbackMarker(array $markers): bool
+    {
+        if (!array_key_exists('rollback', $markers)) {
+            return true;
+        }
+        // Recovery merges this restriction into state. Only the two restore fields may be replaced.
+        $rollback = $markers['rollback'];
+        return is_array($rollback) && count($rollback) === 2
+            && is_string($rollback['audit'] ?? null) && preg_match('/^[a-f0-9]{64}$/D', $rollback['audit'])
+            && is_string($rollback['rollbackId'] ?? null) && preg_match('/^[a-f0-9]{32}$/D', $rollback['rollbackId']);
+    }
+
+    /** Only for merging stop evidence. Preserve an opaque rollback during emergency withdrawal. */
+    public static function markersForStopEvidence($lock): array
     {
         $raw = stream_get_contents($lock, -1, 0);
         if ($raw === false) {

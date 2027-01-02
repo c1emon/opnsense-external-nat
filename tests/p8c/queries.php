@@ -11,18 +11,25 @@ function check(bool $ok): void
     }
 }
 
-function query(string $action, string $expected, bool $partial = false): void
+function query(string $action, string $expected, bool $partial = false, bool $inject = false): void
 {
     $proc = proc_open([PHP_BINARY, '-d', 'display_errors=1', '-d', 'log_errors=1',
+        '-d', 'auto_prepend_file=' . ($inject ? '/work/query-fault.php' : 'none'),
         '/usr/local/opnsense/scripts/external-nat/admin.php', $action], [
-        0 => ['file', '/dev/null', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w'],
+        0 => ['file', '/dev/null', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w'], 3 => ['pipe', 'w'],
     ], $pipes);
     $out = stream_get_contents($pipes[1]);
     $err = stream_get_contents($pipes[2]);
+    $log = stream_get_contents($pipes[3]);
     fclose($pipes[1]);
     fclose($pipes[2]);
+    fclose($pipes[3]);
     check(proc_close($proc) === 1 && str_contains($err, $expected));
-    check(!preg_match('~[/]|Stack trace|SQL|Warning|Deprecated~', $err . $out));
+    check(!preg_match('~[/]|Stack trace|SQL|Warning|Deprecated|private-fixture~', $err . $out));
+    if ($inject) {
+        $warning = $action === 'mappings' ? "External NAT worker runtime warning\n" : '';
+        check($log === $warning . "External NAT CLI $action unconfirmed (EvidenceIncomplete)\n");
+    }
     if ($partial) {
         $status = json_decode($out, true, 16, JSON_THROW_ON_ERROR);
         check($status['revision'] === '0' && $status['compatibility'] === null);
@@ -42,6 +49,8 @@ fclose($state);
 query('mappings', 'Firewall operation in progress');
 query('status', 'Product metadata unavailable', true);
 fclose($filter);
+query('status', 'Check device logs', inject: true);
+query('mappings', 'Check device logs', inject: true);
 
 $db = new SQLite3('/usr/local/var/external-nat/state.sqlite', SQLITE3_OPEN_READWRITE);
 $db->enableExceptions(true);

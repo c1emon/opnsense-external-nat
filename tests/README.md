@@ -23,9 +23,11 @@ docker run --rm --pull=never --network none --read-only --tmpfs /tmp:rw,nosuid,n
 
 ## 查询竞争与错误诊断
 
-[query-wait.php](local/query-wait.php) 用真实 flock 和模拟单调时钟验证取锁范围、双锁总预算、等待时释放过滤器锁、版本变化及停用保护。另查写入和后台不等待、回调不重放。[query-errors.php](local/query-errors.php) 使用临时 SQLite 区分 BUSY、不可用和无效状态。
+[query-wait.php](local/query-wait.php) 用真实 flock 和模拟单调时钟验证取锁范围、双锁总预算、等待时释放过滤器锁、版本变化及停用保护。另查紧急停用、管理 retry 和后台不等待、回调不重放。[query-errors.php](local/query-errors.php) 使用临时 SQLite 区分 BUSY、不可用和无效状态，并检查状态查询与巡检拒绝异常回退标记且保留原始证据。
 
-执行 `sh tests/p8c/run.sh` 时，[queries.php](p8c/queries.php) 在容器内持锁并启动实际 CLI 子进程，核对 stdout、stderr、退出码、元数据缺失和数据库不变。页面测试通过本地响应检查诊断及历史数据提示。上述检查不覆盖 FreeBSD、原生 configd 或真实 PF。
+[rollback-withdrawal.php](local/rollback-withdrawal.php) 覆盖异常回退标记下的撤销。普通删除未完成时，巡检和手工重试只能撤销已登记任务，保留无关合法规则。停用已持久化且首次撤销失败时，巡检仍须尝试清除残留规则。端口违规与新停用请求并存时，还须保留停用请求和违规证据。上述场景都不能误消费异常标记。
+
+执行 `sh tests/p8c/run.sh` 时，[queries.php](p8c/queries.php) 在容器内持锁并启动实际 CLI 子进程，核对 stdout、stderr、退出码、元数据缺失和数据库不变。通过[故障注入](p8c/query-fault.php)触发异常和未屏蔽的 PHP 警告，检查控制台与 syslog 替身收到的内容已脱敏。页面测试通过本地响应检查诊断及历史数据提示。上述检查不覆盖 FreeBSD、原生 configd 或真实 PF。
 
 ## 多 Anchor 共存定向复验
 

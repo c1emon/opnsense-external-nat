@@ -150,7 +150,7 @@ final class IncidentRecorder
     private static function recordEvidence(MappingOperation $run, string $type, array $evidence, array &$batch): void
     {
         $events = &$run->state['incidents'];
-        $events += StateStore::markers($run->lock)['incidents'] ?? [];
+        $events += StateStore::markersForStopEvidence($run->lock)['incidents'] ?? [];
         foreach ($events as $event) {
             if ($event['reason'] === $type && in_array($evidence, $event['items'], true)) {
                 return;

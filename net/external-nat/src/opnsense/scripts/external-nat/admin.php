@@ -65,6 +65,9 @@ try {
                 : (new MappingService($store))->execute('mappings', (object)[]);
             $json = json_encode($confirmed, JSON_THROW_ON_ERROR);
         } catch (Throwable $error) {
+            if (QueryDiagnostics::reason($error) === 'EvidenceIncomplete') {
+                QueryDiagnostics::log('CLI ' . $argv[1], $error);
+            }
             fwrite(STDERR, QueryDiagnostics::console($error) . PHP_EOL);
             exit(1);
         }
