@@ -34,8 +34,15 @@ final class InspectionWorker
     }
 
     /** Cron alone consults the interval. Pending prompts and interrupted cycles always take priority. */
-    public static function tick(StateStore $store, string $pending, $worker, int $minute): void
-    {
+    public static function tick(
+        StateStore $store,
+        string $pending,
+        $worker,
+        int $minute,
+        ?InspectionAttempt $attempt = null
+    ): void {
+        $attempt ??= new InspectionAttempt();
+        $attempt->stage = 'schedule';
         $last = stream_get_contents($worker, -1, 0);
         $elapsed = is_string($last) && preg_match('/^[0-9]+$/D', $last) ? $minute - (int)$last : -1;
         if ($elapsed >= 0 && !file_exists($pending)) {
@@ -50,7 +57,7 @@ final class InspectionWorker
         if (!touch($pending)) {
             throw new \RuntimeException('Cannot schedule inspection');
         }
-        self::inspect($store, $pending, $worker, minute: $minute);
+        self::inspect($store, $pending, $worker, minute: $minute, attempt: $attempt);
     }
 
     private static function betweenInspections(StateStore $store, int $elapsed): bool
@@ -83,34 +90,52 @@ final class InspectionWorker
         })[0];
     }
 
+    private static function discoveryOnly(StateStore $store, array $state): bool
+    {
+        return !$state['registerAnchors'] && !$state['records'] && !$store->disabling()
+            && !$state['retiring'] && !$state['emergencyDisabled'];
+    }
+
     public static function inspect(
         StateStore $store,
         string $pending,
         $worker,
         int $waitMs = 3000,
-        ?int $minute = null
+        ?int $minute = null,
+        ?InspectionAttempt $attempt = null
     ): void {
+        $attempt ??= new InspectionAttempt();
         // The generator signals before pfctl starts. A new reload can race the idle check,
         // so service operations must independently acquire the shared lock.
         try {
+            $attempt->stage = 'filter-idle';
             $store->awaitFilter($waitMs);
+            $attempt->stage = 'prompt';
             // Invalidate the interval before consuming the prompt. On interruption cron
             // sees either the prompt or an empty stamp. Immediate runs preserve cadence.
             $stamp = $minute === null ? stream_get_contents($worker, -1, 0) : (string)$minute;
             if ($stamp === false || !ftruncate($worker, 0) || !rewind($worker) || !unlink($pending)) {
                 throw new \RuntimeException('Cannot consume inspection prompt');
             }
-            $state = $store->recoverStorage();
-            if (!$state['registerAnchors'] && !$state['records'] && !$store->disabling()
-                && !$state['retiring'] && !$state['emergencyDisabled']) {
-                // Observe authorized addresses even before registration.
-                $store->firewallLocked(static function () use ($store) {
-                    $store->stability->poll($store->operationState(), InterfaceFacts::current(...));
-                    return [];
-                });
-            } else {
-                (new MappingService($store))->inspectCycle();
+            $attempt->stage = 'storage';
+            $state = $store->recoverStorage($attempt);
+            $polled = false;
+            if (self::discoveryOnly($store, $state)) {
+                $attempt->stage = 'discovery';
+                // Registration or a disable request may arrive while acquiring both locks.
+                [$polled] = $store->firewallLocked(static function () use ($store) {
+                    $current = $store->operationState();
+                    if (!self::discoveryOnly($store, $current)) {
+                        return [false];
+                    }
+                    $store->stability->poll($current, InterfaceFacts::current(...));
+                    return [true];
+                }, attempt: $attempt);
             }
+            if (!$polled) {
+                (new MappingService($store))->inspectCycle($attempt);
+            }
+            $attempt->stage = 'stamp';
             if (fwrite($worker, $stamp) !== strlen($stamp) || !fflush($worker)) {
                 throw new \RuntimeException('Cannot record inspection interval');
             }

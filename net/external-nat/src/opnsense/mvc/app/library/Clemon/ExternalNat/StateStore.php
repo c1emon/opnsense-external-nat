@@ -12,8 +12,8 @@ final class StateStore
     public readonly string $evidenceFile;
     public readonly AddressStability $stability;
     private const SCHEMA_VERSION = 11;
-    private const READ_WAIT_NS = 500_000_000;
-    private const READ_POLL_US = 50_000;
+    private const LOCK_WAIT_NS = 500_000_000;
+    private const LOCK_POLL_US = 50_000;
     private const TABLES = [
         'gateway' => 'CREATE TABLE gateway (
             id INTEGER PRIMARY KEY CHECK (id = 1),
@@ -169,22 +169,30 @@ final class StateStore
         FilterLock::awaitIdle($this->filterFile, $waitMs);
     }
 
-    public function firewallLocked(callable $operation, bool $waitForRead = false): array
+    public function firewallLocked(callable $operation, bool $waitForRead = false, ?InspectionAttempt $attempt = null): array
     {
-        return $this->withLocks($operation, true, $waitForRead);
+        return $this->withLocks($operation, true, $waitForRead, $attempt);
     }
 
-    public function locked(callable $operation, bool $waitForRead = false): array
+    public function locked(callable $operation, bool $waitForRead = false, ?InspectionAttempt $attempt = null): array
     {
-        return $this->withLocks($operation, false, $waitForRead);
+        return $this->withLocks($operation, false, $waitForRead, $attempt);
     }
 
     /** Only acquisition can retry. Never retain the system lock during a sleep or replay a callback. */
-    private function withLocks(callable $operation, bool $firewall, bool $waitForRead): array
+    private function withLocks(callable $operation, bool $firewall, bool $waitForRead, ?InspectionAttempt $attempt): array
     {
         $mask = umask(0077);
         try {
-            [$lock, $filter] = $this->acquireLocks($firewall, $waitForRead);
+            $start = $waitForRead || $attempt !== null ? hrtime(true) : null;
+            $deadline = $start === null ? null : $start + max(0, self::LOCK_WAIT_NS - ($attempt->acquisitionNs ?? 0));
+            try {
+                [$lock, $filter] = $this->acquireLocks($firewall, $deadline, $attempt);
+            } finally {
+                if ($attempt !== null) {
+                    $attempt->acquisitionNs += hrtime(true) - $start;
+                }
+            }
             return $firewall ? $operation($lock, $filter) : $operation($lock);
         } finally {
             // Close only our copies. A child pfctl may still hold both descriptors.
@@ -198,9 +206,8 @@ final class StateStore
         }
     }
 
-    private function acquireLocks(bool $firewall, bool $waitForRead): array
+    private function acquireLocks(bool $firewall, ?int $deadline, ?InspectionAttempt $attempt): array
     {
-        $deadline = $waitForRead ? hrtime(true) + self::READ_WAIT_NS : null;
         while (true) {
             $filter = $lock = null;
             try {
@@ -230,7 +237,10 @@ final class StateStore
                 if ($remaining <= 0) {
                     throw $error;
                 }
-                usleep(min(self::READ_POLL_US, (int)ceil($remaining / 1000)));
+                if ($attempt !== null) {
+                    ++$attempt->sleeps;
+                }
+                usleep(min(self::LOCK_POLL_US, (int)ceil($remaining / 1000)));
                 if (hrtime(true) >= $deadline) {
                     throw $error;
                 }
@@ -469,7 +479,7 @@ final class StateStore
     }
 
     /** Before firewall generation, let SQLite roll back a hot journal under its own locks. */
-    public function recoverStorage(): array
+    public function recoverStorage(?InspectionAttempt $attempt = null): array
     {
         return $this->locked(function () {
             $db = $this->open(SQLITE3_OPEN_READWRITE);
@@ -479,7 +489,7 @@ final class StateStore
                 $db->close();
             }
             return $this->mappings(true);
-        });
+        }, attempt: $attempt);
     }
 
     public function snapshot(): array

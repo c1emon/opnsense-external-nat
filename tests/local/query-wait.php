@@ -97,10 +97,18 @@ $status = ManagementStatus::console($store);
 verify(!$status['protection']['complete'] && $status['health'] === 'Degraded' && $store->disabling());
 $store->consumeDisable();
 
-// Writes, automatic work and manual PF verification must not enter the read wait loop.
+// Direct operations outside the worker must not enter either wait loop.
 $onSleep = static function () {};
 $clock = 0;
 verify(flock($state, LOCK_EX | LOCK_NB));
+foreach ([$store->recoverStorage(...), $service->inspectCycle(...)] as $direct) {
+    try {
+        $direct();
+        verify(false);
+    } catch (StateBusy) {
+        verify($clock === 0);
+    }
+}
 foreach (['apply', 'resume', 'inspect', 'rebind', 'rebindAfterObserve', 'recover'] as $action) {
     try {
         $service->execute($action, (object)[]);
@@ -122,15 +130,17 @@ try {
 }
 
 // A busy exception from inside business logic cannot authorize a second call.
-$calls = 0;
-try {
-    $store->firewallLocked(static function () use (&$calls) {
-        ++$calls;
-        throw new StateBusy();
-    }, waitForRead: true);
-    verify(false);
-} catch (StateBusy) {
-    verify($calls === 1 && $clock === 0);
+foreach ([null, new InspectionAttempt()] as $attempt) {
+    $calls = 0;
+    try {
+        $store->firewallLocked(static function () use (&$calls) {
+            ++$calls;
+            throw new StateBusy();
+        }, waitForRead: $attempt === null, attempt: $attempt);
+        verify(false);
+    } catch (StateBusy) {
+        verify($calls === 1 && $clock === 0);
+    }
 }
 verify(flock($filter, LOCK_EX | LOCK_NB) && flock($state, LOCK_EX | LOCK_NB));
 verify(flock($filter, LOCK_UN));

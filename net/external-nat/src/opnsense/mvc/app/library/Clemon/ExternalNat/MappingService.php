@@ -16,8 +16,12 @@ final class MappingService
     {
     }
 
-    private function locked(callable $work, bool $rebind = false, bool $waitForRead = false): array
-    {
+    private function locked(
+        callable $work,
+        bool $rebind = false,
+        bool $waitForRead = false,
+        ?InspectionAttempt $attempt = null
+    ): array {
         $early = $rebind ? $this->early : [];
         $this->early = [];
         $this->followUp = $this->outage = false;
@@ -30,7 +34,7 @@ final class MappingService
             $this->outage = $run->outage;
             $this->early = $this->followUp ? $run->early : [];
             return $result;
-        }, $waitForRead);
+        }, $waitForRead, $attempt);
         if ($deferred) {
             $this->store->promptInspection();
         }
@@ -132,9 +136,12 @@ final class MappingService
         return $result;
     }
 
-    public function inspectCycle(): void
+    public function inspectCycle(?InspectionAttempt $attempt = null): void
     {
-        $inspection = $this->execute('inspect', (object)[]);
+        if ($attempt !== null) {
+            $attempt->stage = 'inspect';
+        }
+        $inspection = $this->locked(static fn($run) => $run->execute('inspect', (object)[]), attempt: $attempt);
         $failure = $inspection['failure'];
         $pending = $inspection['pendingInspection'];
         if ($failure && !$this->needsRebind()) {
@@ -142,6 +149,9 @@ final class MappingService
         }
         if (!$this->needsRebind()) {
             return;
+        }
+        if ($attempt !== null) {
+            $attempt->stage = 'rebind';
         }
         try {
             $this->locked(static function (MappingOperation $run) use ($pending) {
@@ -153,18 +163,26 @@ final class MappingService
                     Reconciliation::finishInspection($run->store, $pending, true);
                 }
                 return $result;
-            }, true);
+            }, true, attempt: $attempt);
         } catch (Throwable $error) {
             if ($pending !== null) {
-                $this->store->locked(function () use ($pending) {
-                    Reconciliation::finishInspection($this->store, $pending, false);
-                    return [];
-                });
+                try {
+                    $this->store->locked(function () use ($pending) {
+                        Reconciliation::finishInspection($this->store, $pending, false);
+                        return [];
+                    });
+                } catch (Throwable $cleanup) {
+                    // Preserve the initiating error, including the worker's filter/disable handoff.
+                    QueryDiagnostics::log('inspection failure recording', $cleanup);
+                }
             }
             throw $error;
         }
         // Independent work never upgrades incomplete coverage to a healthy inspection.
         if ($failure) {
+            if ($attempt !== null) {
+                $attempt->stage = 'inspect';
+            }
             throw new RuntimeException('Incomplete inspection');
         }
     }

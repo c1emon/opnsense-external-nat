@@ -1,7 +1,6 @@
 <?php
 
-use Clemon\ExternalNat\FilterBusy;
-use Clemon\ExternalNat\StateBusy;
+use Clemon\ExternalNat\InspectionAttempt;
 use Clemon\ExternalNat\QueryDiagnostics;
 use Clemon\ExternalNat\InspectionWorker;
 use Clemon\ExternalNat\StateStore;
@@ -24,12 +23,14 @@ if (!flock($worker, LOCK_EX | LOCK_NB)) {
     exit;
 }
 $store = new StateStore();
+$previous = '';
 for ($round = 0; $round < 2; ++$round) {
     // Concurrent prompts coalesce. Cron also retries after a lost prompt or an interrupted worker.
     clearstatcache();
     if (!$tick && !file_exists($pending)) {
         break;
     }
+    $attempt = new InspectionAttempt();
     try {
         $boot = @fopen('/var/run/booting', 're');
         if (!$boot && file_exists('/var/run/booting')) {
@@ -42,24 +43,21 @@ for ($round = 0; $round < 2; ++$round) {
             fclose($boot);
         }
         if ($tick) {
-            InspectionWorker::tick($store, $pending, $worker, intdiv(hrtime(true), 60000000000));
+            InspectionWorker::tick($store, $pending, $worker, intdiv(hrtime(true), 60000000000), $attempt);
             $tick = false;
         } else {
-            InspectionWorker::inspect($store, $pending, $worker);
+            InspectionWorker::inspect($store, $pending, $worker, attempt: $attempt);
         }
     } catch (Throwable $error) {
         if ($store->disabling()) {
             syslog(LOG_CRIT, 'External NAT disable still pending. Isolate before reboot.');
         }
         if (!$round) {
+            $previous = $attempt->diagnostic($error, 1);
             usleep(500000);
             continue;
         }
-        if ($error instanceof FilterBusy || $error instanceof StateBusy) {
-            syslog(LOG_NOTICE, 'External NAT inspection deferred (' . QueryDiagnostics::reason($error) . ').');
-        } else {
-            QueryDiagnostics::log('inspection', $error);
-        }
+        $attempt->logFailure($error, $previous);
         exit(1);
     }
 }

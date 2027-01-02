@@ -45,6 +45,10 @@ pkg check -s os-external-nat
 
 若 `status` 或 `mappings` 提示 `Check device logs`，按执行时间查找 `External NAT CLI status unconfirmed (EvidenceIncomplete)` 或 `External NAT CLI mappings unconfirmed (EvidenceIncomplete)`。日志仅标明命令和错误分类，不包含原始异常。
 
+**巡检诊断（草稿 `5249a0e` 之后的源码）。** worker 最终失败时，`inspection deferred` 或 `inspection unconfirmed` 后附失败轮次。例如 `round=2 stage=inspect reason=StateBusy lockSleeps=4` 表示第二轮在映射核验阶段失败，本轮累计因业务取锁竞争休眠 4 次。该计数不含过滤器空闲预检和轮间退避。若首轮也失败，同一条日志会保留首轮摘要。第二轮也可能由新通知触发。
+
+先区分 `filter-idle`（等待系统过滤器空闲）、`storage`（存储恢复）、`discovery`（注册前采样）、`inspect`（核验）和 `rebind`（重算）。阶段不能识别持锁者。复查下一次成功巡检时间、映射及端点运行证据。若 Dynamic 连续采样间隔超过 90 秒，原端点仍可能为 Match，需等待重新采样确认稳定。停用仍待完成时优先核实保护和隔离。
+
 配置回退交接标记结构无效时，`status` 提示 `Invalid External NAT state`，管理状态查询归类为 `StateInvalid`。若仅回退字段无效，巡检和手工重试仍可尝试撤销已在数据库登记的任务。紧急停用仍尝试移除可安全撤销的规则。即使规则已移除，异常标记和待核实的撤销记录也会保留。须核实隔离、实际规则和持久状态，不要手动清空锁文件。
 
 status 不实时核实 PF，退出 0 仍须检查 health 与 protection。mappings 采集实际运行证据，可能持久登记动态失址并通知巡检。退出 3 时查看 JSON 的 risks、coverage 和 protection。普通页面刷新读取已保存证据，刷新失败后页面旧值只供追溯。
