@@ -1,4 +1,4 @@
-**Pending second M5A run and manual approval.** The [first draft results](https://github.com/c1emon/opnsense-external-nat/blob/main/docs/m5a.md#102-草稿定向验收) apply only to `5249a0e`. Verify this package and review Controller warnings before publication.
+**Pending review and manual approval.** The second isolated run passed the inspection, upgrade, restart and withdrawal checks. Review the read failures during firewall reloads and the continuing Controller warnings before publication.
 
 ## Changes in 1.0.2
 
@@ -13,8 +13,14 @@ The plugin rejects malformed rollback markers before recovery. When only the rol
 Gateway API v1, SQLite v11, local authorization limits and independent PF anchor support are unchanged. Upgrading from 1.0.1 requires no schema migration or anchor re-registration. See the [upgrade checks](https://github.com/c1emon/opnsense-external-nat/blob/main/docs/p8c.md).
 
 - [Gateway API v1 (stable)](https://github.com/c1emon/external-nat-controller/blob/f993a8e04e46499668cffcdb8cef836fcb0897e0/docs/gateway-api.md)
-- Planned pairing — [Controller 1.1.0](https://github.com/c1emon/external-nat-controller/releases/tag/v1.1.0) and Incus LB 0.4.0 in an isolated test environment.
-- Package — `os-external-nat-1.0.2.pkg` with its own attached `SHA256SUMS`.
+- Tested pairing — [Controller 1.1.0](https://github.com/c1emon/external-nat-controller/releases/tag/v1.1.0), Linux amd64 binary in VM mode, Kubernetes 1.37.0 envtest and Incus LB 0.4.0 with an in-memory store.
+- Tested gateway — OPNsense 26.7 CE Nano, FreeBSD:15:amd64, PHP and php85-sqlite3 8.5.8.
+- Draft target — `bb84610b3259721d46b71f684c665cd2f1e9ef32`.
+- Package — `os-external-nat-1.0.2.pkg`, SHA-256 `314acd0dab29efaa049dbcb8abaa3c973100e2d0e7241df755869dea7d5f2cd2`.
+
+During 30 minutes with eight firewall reloads, the gateway kept revision 18 and all 198 sampled new flows succeeded. The largest observed gap between inspection timestamps was 64 seconds. Three of 328 independent Gateway observe requests returned HTTP 503 during reloads. The Controller separately reported three probe failures and 558 state synchronization warnings. Four Claims remained protected throughout the sampled window. All four subsequently received Released / ReleaseComplete on withdrawal.
+
+After restart, the gateway reported Ready before the four endpoints recovered. Verify individual endpoints and new flows. The [isolated tests](https://github.com/c1emon/opnsense-external-nat/blob/main/docs/m5a.md#102-草稿定向验收) do not establish uninterrupted forwarding, real OVN behavior or coverage of production patch versions.
 
 ## Installation and recovery
 
