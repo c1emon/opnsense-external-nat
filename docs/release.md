@@ -1,5 +1,27 @@
 # 插件构建与发布
 
+## 1.0.2 候选版
+
+目标为 1.0.1 的稳定性补丁。当前处于本地准备阶段，尚无 1.0.2 安装包、摘要或设备验收结论。公开安装入口仍指向下方的 1.0.1。
+
+- **版本与资格。** Makefile 与 [VerifiedBuild](../net/external-nat/src/opnsense/mvc/app/library/Clemon/ExternalNat/VerifiedBuild.php) 同步为 1.0.2。[能力矩阵](c7-compatibility.md#102-候选构建资格)、初始额度和 pkg-descr 的功能范围沿用 1.0.1。保持 Gateway API v1、SQLite v11 和系统 pfctl。
+- **行为变化。** 指定查询仅在明确锁竞争时[有限等待](design.md#写入顺序与锁)，并改善[本机诊断](p8c.md#本机状态与故障判断)。校验配置回退交接标记，保留已登记撤销和紧急停用路径。现场查询失败的具体原因尚未证实。
+- **下一阶段。** 评审合入默认分支后再生成草稿。以同一候选包核对 [1.0.1 升级](p8c.md#同格式升级)、重载及查询竞争、停用与撤销、独立 Anchor 共存和双栈 TCP/UDP。用 Controller 1.1.0 完成定向 M5A 后再补齐[英文发行说明](release-notes.md)中的配对、平台、包摘要与验收范围。
+
+### 本地回归记录
+
+基于插件 `9e9a94f` 及本轮 1.0.2 版本和夹具调整。以下结果只覆盖本地源码。
+
+| 检查 | 结果 |
+| --- | --- |
+| 版本和交付脚本 | `release.sh check 1.0.2` 通过，错误输入 1.0.1 被拒绝。`tests/verify-dist.sh` 用模拟附件通过正反例 |
+| 插件 | 禁网 PHP 8.3、临时 SQLite 的 114 次本地回归通过。P8C 安装路径下的 CLI、查询诊断及备份恢复检查通过，测试库摘要不变 |
+| 管理页面 | 本地 Chrome 和模拟响应的 50 项测试通过 |
+| Gateway v1 | Controller 标签 `v1.1.0`（`e136c76`）的 `go test -mod=readonly -count=1 ./internal/gateway/...` 通过 |
+| 跨仓 | 同一 Controller 标签、LB `v0.4.0` 的 Claim 配置、本机 envtest 1.37.0 及禁网 [PHP 桥接](../tests/support/dual-wire.php)。双栈、IPv6 Firewall、改绑、Dynamic、共享多入口和 Resume 共 6 项通过 |
+
+联测使用标签源码临时副本和候选插件的实际 PHP 代码。设备元数据、接口和 PF 使用替身，未调用真实网关。版本资格的 Full 结果不能代替 FreeBSD 构建、实机升级或业务验收。
+
 ## 1.0.1 正式发布
 
 2026-12-31，[插件 1.0.1](https://github.com/c1emon/opnsense-external-nat/releases/tag/v1.0.1) 从已验收草稿 504882400 正式发布，标签指向 `29d003aa07a76638a66e257fb40aca8610ce737b`。配对 [Controller 1.1.0](https://github.com/c1emon/external-nat-controller/releases/tag/v1.1.0)，沿用 Gateway API v1、SQLite v11 和系统 pfctl。[定向补验及制品摘要](m5a.md#101-草稿定向补验)记录了升级、重载、独立租约、直接冲突、Claim 交接和临时控制面停止超时。业务场景限定通过。公开后匿名下载的[安装包](https://github.com/c1emon/opnsense-external-nat/releases/download/v1.0.1/os-external-nat-1.0.1.pkg)和[校验清单](https://github.com/c1emon/opnsense-external-nat/releases/download/v1.0.1/SHA256SUMS)与验收附件逐字节一致。另见[构建资格](c7-compatibility.md)与[升级风险](p8c.md)。
@@ -26,4 +48,4 @@
 
 ## 本地检查范围
 
-在仓库根目录运行 `sh tests/verify-dist.sh` 检查附件交接。按[测试说明](../tests/README.md)执行禁网回归，运行 `sh scripts/release.sh check 1.0.1` 核对候选源码及版本。只有兼容 FreeBSD 环境可验证实际构建。原候选和最终草稿验收结果见 [M5A](m5a.md)。
+在仓库根目录运行 `sh tests/verify-dist.sh` 检查附件交接。按[测试说明](../tests/README.md)执行禁网回归，运行 `sh scripts/release.sh check 1.0.2` 核对候选源码及版本。只有兼容 FreeBSD 环境可验证实际构建。历史发行包验收结果见 [M5A](m5a.md)。

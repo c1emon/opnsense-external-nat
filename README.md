@@ -4,6 +4,8 @@ Publish Kubernetes Services through one OPNsense gateway. This plugin receives m
 
 **Stable release** · [External NAT Controller 1.1.0](https://github.com/c1emon/external-nat-controller/releases/tag/v1.1.0) · [OPNsense plugin 1.0.1](https://github.com/c1emon/opnsense-external-nat/releases/tag/v1.0.1)
 
+**In development** · [Plugin 1.0.2](docs/release.md#102-候选版) improves query handling under contention and local diagnostics. Package and gateway acceptance are pending. The installation steps below refer to the stable release.
+
 The plugin and controller communicate over [Gateway API v1](docs/api.md) (stable). Both projects have used this protocol since 1.0.0. No plugin reinstall or database migration is needed to adopt the stable specification. The two projects release independently. Check the tested pairing in the release notes before upgrading.
 
 ## Why use it?
